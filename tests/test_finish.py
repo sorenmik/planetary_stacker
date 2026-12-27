@@ -1,0 +1,287 @@
+"""The finishing against pictures with a known truth: a drawn Jupiter, blurred, with noise twice (two halves)."""
+import time
+from dataclasses import replace
+
+import cv2
+import numpy as np
+import pytest
+
+from planetary_stacker.finish import colour, detail, disk, trial, wavelets
+from planetary_stacker.finish.blur import Blur, aperture_otf, freq_grid, from_spectrum
+from planetary_stacker.finish.finish import Finisher, finish, keep_weight
+from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
+
+TRUE_BLUR = Blur(3.0, 5 / 3, (0.30, 0.35, 0.40), 0.3)  # a telescope with a secondary mirror, and some seeing
+
+
+@pytest.fixture(scope="module")
+def jupiter():
+    truth, outline, scale = trial.planet("jupiter", 100)
+    meta = Meta()
+    meta.put("object", "jupiter", "typed in")
+    # the stacker's outline is a little off, as a real one would be
+    stack = trial.observed(truth, TRUE_BLUR, noise=0.004, outline=Outline(outline.cx + 1.5, outline.cy - 1, 97), scale=scale, meta=meta)
+    return truth, outline, stack, Finisher(stack)
+
+
+def _unbalanced(f: Finisher, s: FinishSettings) -> np.ndarray:
+    lin, used, _ = f.linear(s)
+    return lin / np.array(used.balance, np.float32) if lin.ndim == 3 else lin
+
+
+# ---------------------------------------------------------------- the parts
+def test_blur_has_the_width_it_is_given_and_a_telescope_cuts_off():
+    for shape in (1.0, 5 / 3, 2.0):
+        assert Blur(4.0, shape).fwhm() == pytest.approx(4.0, abs=0.05)
+    assert Blur(0.0, cutoff=(0.25,)).fwhm() == pytest.approx(1.03 / 0.25, rel=0.03)  # the Airy disk: 1.03 lambda / D
+    k = np.array([0.0, 0.5, 1.0, 1.2], np.float32)
+    assert aperture_otf(k, 0.0) == pytest.approx([1.0, 0.391, 0.0, 0.0], abs=0.01)  # the textbook value at half the cut-off
+    assert aperture_otf(np.array([0.5], np.float32), 0.4)[0] < 0.391  # an obstruction costs contrast in the middle sizes
+    psf = Blur(3.0).psf(33)
+    assert psf.sum() == pytest.approx(1.0, abs=1e-4) and psf.argmax() == psf.size // 2
+
+
+def test_layers_add_up_to_the_picture():
+    rng = np.random.default_rng(2)
+    img = rng.random((70, 90, 3), np.float32)
+    layers, rest = wavelets.split(img)
+    assert len(layers) == 6 and np.allclose(sum(layers) + rest, img, atol=1e-5)
+    assert np.allclose(sum(wavelets.response((64, 64))), 1.0, atol=1e-5)
+    one = wavelets.split(img[..., :1])[0][0]
+    assert one.shape == (70, 90, 1)
+
+
+def test_the_halves_agree_on_what_is_real_and_not_on_noise():
+    rng = np.random.default_rng(3)
+    real = cv2.GaussianBlur(rng.standard_normal((160, 160)).astype(np.float32), (0, 0), 3.0)
+    real *= 0.05 / real.std()
+    sigma = 0.01
+    a = real + sigma * rng.standard_normal(real.shape).astype(np.float32)
+    b = real + sigma * rng.standard_normal(real.shape).astype(np.float32)
+    window = disk.soft_window(np.ones(real.shape, bool), 4, 12)
+    d = detail.compare(a, b, window, scale=0.2)
+    assert d.agreement[1] > 0.95 and abs(float(np.mean(d.agreement[-8:]))) < 0.1
+    # the noise of the whole stack is half that of a half (in power), whatever the window
+    assert float(np.median(d.noise)) == pytest.approx(sigma ** 2 / 2, rel=0.15)
+    # a blur of sigma 3 px leaves nothing finer than about 8 px
+    assert 4 < d.detail_px < 20 and d.detail_arcsec == pytest.approx(d.detail_px * 0.2)
+    assert np.all(d.agreement_whole[:3] >= d.agreement[:3])
+    assert set(d.curve()) >= {"period_px", "agreement", "limit", "detail_px"}
+    nothing = detail.compare(sigma * rng.standard_normal(real.shape).astype(np.float32),
+                             sigma * rng.standard_normal(real.shape).astype(np.float32), window)
+    assert nothing.detail_px > 20  # two pictures of noise share nothing
+    same = detail.compare(a, a, window)
+    assert same.cut is None and same.detail_px == 2.0
+
+
+def test_shared_patterns_are_not_taken_for_detail():
+    # both halves hold the same fine pattern (as a camera's fixed pattern would be) on top of blurred detail
+    rng = np.random.default_rng(4)
+    blur = Blur(6.0)
+    scene = rng.standard_normal((200, 200)).astype(np.float32)
+    k = freq_grid(scene.shape)
+    natural = np.fft.irfft2(np.fft.rfft2(scene) / np.maximum(k, 1e-3) ** 1.5, s=scene.shape)  # power ~ k^-3
+    real = trial.blurred((natural / natural.std() * 0.05).astype(np.float32), blur)
+    pattern = 0.0006 * rng.standard_normal(scene.shape).astype(np.float32)
+    a = real + pattern + 0.0005 * rng.standard_normal(scene.shape).astype(np.float32)
+    b = real + pattern + 0.0005 * rng.standard_normal(scene.shape).astype(np.float32)
+    d = detail.compare(a, b, disk.soft_window(np.ones(scene.shape, bool), 4, 12))
+    assert d.cut is None or d.detail_px < 3  # the halves "agree" down to the pixels
+    d.trust(blur.otf(d.freq.astype(np.float32)))
+    assert d.detail_px > 5 and d.cut_halves != d.cut  # but a blur of 6 px cannot have left that
+    w = keep_weight(d, np.array([0.02, 0.4], np.float32))
+    assert w[0] > 0.9 and w[1] < 0.05
+
+
+def test_outline_and_blur_are_found_on_the_limb(jupiter):
+    truth, outline, stack, f = jupiter
+    p = f.prepared()
+    o = p["outline"]
+    assert abs(o.cx - outline.cx) < 0.5 and abs(o.cy - outline.cy) < 0.5
+    assert o.radius == pytest.approx(outline.radius, abs=1.0) and o.ratio == pytest.approx(outline.ratio, abs=0.012)
+    assert p["blurs"][1].fwhm(1) == pytest.approx(TRUE_BLUR.fwhm(1), rel=0.25)
+    # the model leaves little at the limb: a few per cent of the disk's brightness
+    rest = (p["img"] - p["model_blur"]).mean(axis=2)
+    ring = trial.inside(o, rest.shape, 0.97, 1.06)
+    assert np.sqrt(np.mean(rest[ring] ** 2)) < 0.03 * p["level"]
+
+
+def test_blur_from_the_detail_alone():
+    truth, outline, scale = trial.planet("jupiter", 100)
+    blur = Blur(5.0, 2.0)
+    stack = trial.observed(truth, blur, noise=0.001, outline=outline)
+    p = Finisher(stack).prepared()
+    d = p["detail"]
+    found = from_spectrum(d.freq, d.signal, d.noise, d.modes, Blur(3.0))
+    assert found is not None and found.fwhm() == pytest.approx(5.0, rel=0.3)
+
+
+# ---------------------------------------------------------------- the whole
+def test_auto_brings_the_picture_closer_to_the_truth_at_every_size(jupiter):
+    truth, outline, stack, f = jupiter
+    where = trial.inside(outline, truth.shape, 0, 0.9)
+    before = trial.error_by_size(stack.image - stack.black, truth, where)
+    after = trial.error_by_size(_unbalanced(f, FinishSettings()), truth, where)
+    assert all(a < b for a, b in zip(after, before)), (before, after)
+    assert after[1] < 0.65 * before[1] and after[2] < 0.5 * before[2] and after[3] < 0.5 * before[3]
+
+
+def test_the_limb_has_no_ring(jupiter):
+    truth, outline, stack, f = jupiter
+    before = trial.limb_ringing(stack.image - stack.black, truth, outline)
+    after = trial.limb_ringing(_unbalanced(f, FinishSettings()), truth, outline)
+    assert after < 0.035 and after < 0.5 * before
+    # and the sky stays empty
+    pic = f.finish(FinishSettings())
+    sky = trial.inside(outline, truth.shape, 1.15, 9.0)
+    assert float(pic.image[sky].max()) < 0.03
+
+
+def test_auto_strength_is_where_the_other_half_agrees_best(jupiter):
+    truth, outline, stack, f = jupiter
+    cv = f.cross_validation()
+    assert abs(cv["best"]) <= 0.25
+    e = dict(zip(np.round(cv["strength"], 2), cv["error"]))
+    assert e[-1.0] > min(cv["error"]) and e[1.0] > min(cv["error"])
+    # the same the direct way, in the picture: filter half A, look through the blur again, compare with half B in the disk
+    p = f.prepared()
+    a, b = (p["a"] - p["model_blur"])[..., 1], (p["b"] - p["model_blur"])[..., 1]
+    d, blur, window = p["detail"], p["blurs"][1], p["window"]
+    pad = cv2.copyMakeBorder(a, 16, 16, 16, 16, cv2.BORDER_REFLECT)
+    k = freq_grid(pad.shape)
+    errors = []
+    for t in (-1.0, -0.5, 0.0, 0.5, 1.0):
+        seen = np.fft.irfft2(np.fft.rfft2(pad) * keep_weight(d, k, t, half=True), s=pad.shape)[16:-16, 16:-16]
+        errors.append(float(np.sum(window * (seen - b) ** 2)))
+    assert int(np.argmin(errors)) in (1, 2, 3) and errors[0] > min(errors) and errors[-1] > min(errors)
+    # stronger than found is further from the truth again
+    where = trial.inside(outline, truth.shape, 0, 0.9)
+    auto = trial.error_by_size(_unbalanced(f, FinishSettings()), truth, where)
+    over = trial.error_by_size(_unbalanced(f, FinishSettings(strength=1.0)), truth, where)
+    assert sum(over[:4]) > sum(auto[:4])
+
+
+def test_an_empty_disk_stays_empty():
+    flat = disk.Limb(Outline(160, 150, 100, 0.94, 10.0), [0.8] * 3, np.full((3, disk.N_ANGLES), 0.5, np.float32),
+                     np.zeros(disk.N_ANGLES, np.float32), TRUE_BLUR, [3.0] * 3).sharp((300, 320), 3)
+    stack = trial.observed(flat, TRUE_BLUR, noise=0.004, outline=Outline(160, 150, 100, 0.94, 10.0))
+    lin, used, _ = Finisher(stack).linear(FinishSettings())
+    lin = lin / np.array(used.balance, np.float32)
+    where = trial.inside(stack.outline, flat.shape, 0, 0.85)
+    grain_before = np.sqrt(sum(float(np.mean(b[where] ** 2)) for b in trial.bands(stack.image - stack.black, 3)))
+    grain_after = np.sqrt(sum(float(np.mean(b[where] ** 2)) for b in trial.bands(lin, 3)))
+    assert grain_after < 0.5 * grain_before  # nothing is invented: less texture than the noise the stack came with
+
+
+def test_the_picture_and_what_comes_with_it(jupiter):
+    truth, outline, stack, f = jupiter
+    pic = f.finish(FinishSettings())
+    assert pic.image.shape == stack.image.shape and pic.image.dtype == np.float32
+    assert 0.0 <= float(pic.image.min()) and 0.85 < float(pic.image.max()) <= 1.0
+    assert float(np.mean(pic.image >= 0.999)) < 1e-4  # nothing clipped
+    s = pic.settings
+    assert s.psf_fwhm == pytest.approx(TRUE_BLUR.fwhm(1) * stack.scale, rel=0.25) and len(s.layers) == 6 and len(s.balance) == 3
+    assert s.white > 0 and s.gamma and s.black == pytest.approx(stack.black, abs=0.003)
+    assert s.layers[1][0] > 1.2 and s.layers[5][0] == pytest.approx(1.0, abs=0.15)  # fine layers raised, coarse ones left
+    assert pic.detail_arcsec == pytest.approx(pic.curve["detail_px"] * stack.scale) and 3 < pic.curve["detail_px"] < 8
+    assert pic.certainty.shape == stack.image.shape[:2] and 0 <= pic.certainty.min() and pic.certainty.max() <= 1
+    inside, sky = trial.inside(outline, truth.shape, 0, 0.7), trial.inside(outline, truth.shape, 1.2, 9)
+    assert pic.certainty[inside].mean() > 0.3 and pic.certainty[sky].max() == 0
+    assert pic.info["blur_from"] == "limb" and pic.info["limb_model"] and not pic.info["past_agreement"]
+    assert finish(stack).image.shape == pic.image.shape
+
+
+def test_a_slider_is_live_after_the_first_run(jupiter):
+    truth, outline, stack, f = jupiter
+    f.finish(FinishSettings())
+    for s in (FinishSettings(strength=0.37), FinishSettings(strength=0.37, denoise=0.6), FinishSettings(strength=0.37, gamma=1.9),
+              FinishSettings(strength=0.37, saturation=1.4, local_contrast=0.4)):
+        t = time.perf_counter()
+        f.finish(s)
+        assert time.perf_counter() - t < 1.0
+
+
+def test_colour_comes_from_the_object_and_shifted_colours_are_laid_back(jupiter):
+    truth, outline, stack, f = jupiter
+    lin, used, info = f.linear(FinishSettings())
+    lit = f.prepared()["lit"]
+    sums = np.array([lin[..., c][lit].sum() for c in range(3)])
+    assert sums / sums[1] == pytest.approx(colour.disk_colour("jupiter"), rel=0.03) and info["balance_from"] == "the object's known colour"
+    assert colour.balance([2.0, 1.0, 0.5], None)[1] == "the average is taken as grey"
+    # the air near the horizon: red one way, blue the other and further
+    moved = stack.image - stack.black
+    move = lambda c, dx, dy: cv2.warpAffine(np.ascontiguousarray(c), np.array([[1, 0, dx], [0, 1, dy]], np.float32), c.shape[::-1])
+    moved[..., 0], moved[..., 2] = move(moved[..., 0], 1.0, -0.6), move(moved[..., 2], -1.22, 0.73)
+    outlines = [disk.find_outline(np.ascontiguousarray(moved[..., c])) for c in range(3)]
+    shifts = colour.channel_shifts(moved, outlines=outlines)
+    assert shifts[0] == pytest.approx((1.0, -0.6), abs=0.15) and shifts[2] == pytest.approx((-1.22, 0.73), abs=0.15)
+    back = colour.shift_channel(moved[..., 2], *shifts[2])
+    was = stack.image[..., 2] - stack.black
+    assert np.abs(back - was)[20:-20, 20:-20].mean() < 0.5 * np.abs(moved[..., 2] - was)[20:-20, 20:-20].mean()
+    by_detail = colour.channel_shifts(moved, disk.soft_window(f.prepared()["lit"], 8, 8))  # without a disk: from the detail
+    assert 0.2 < by_detail[2][1] < 0.9 and -0.75 < by_detail[0][1] < -0.15  # the right way, rather too little than too much
+    # a shift of one colour alone is not the air's doing: at most a part of it is taken out, never more
+    one = stack.image - stack.black
+    one[..., 2] = move(one[..., 2], 1.6, 0.0)
+    alone = colour.channel_shifts(one, outlines=[disk.find_outline(np.ascontiguousarray(one[..., c])) for c in range(3)])
+    assert abs(alone[2][0]) < 1.6 and abs(alone[0][0]) < 0.9
+    assert f.prepared(align_colours=False)["shifts"][2] == (0.0, 0.0)
+
+
+def test_six_versions_to_choose_from(jupiter):
+    truth, outline, stack, f = jupiter
+    for what in ("sharpness", "noise", "contrast", "colour"):
+        v = f.versions(what, FinishSettings(), 1.0)
+        assert len(v) == 6 and len({label for label, _, _ in v}) == 6
+        assert all(pic.image.shape == stack.image.shape for _, _, pic in v)
+        assert len({str(s) for _, s, _ in v}) == 6
+    sharp = f.versions("sharpness", FinishSettings(), 1.0)
+    assert [s.strength for _, s, _ in sharp] == sorted(s.strength for _, s, _ in sharp)
+    assert "halves agree" in sharp[2][0] and not sharp[2][2].info["past_agreement"]
+    assert sharp[5][2].info["past_agreement"] and "past what the two halves agree on" in sharp[5][0]
+    with pytest.raises(ValueError):
+        f.versions("taste")
+
+
+def test_by_hand_the_six_layers_do_what_they_say(jupiter):
+    truth, outline, stack, f = jupiter
+    plain = _unbalanced(f, FinishSettings(auto=False, clean_limb=False, align_colours=False))
+    assert np.allclose(plain, stack.image - np.array(f.prepared(False)["black"]), atol=1e-5)  # all layers at 1: the stack itself
+    where = trial.inside(outline, truth.shape, 0, 0.9)
+    auto = f.finish(FinishSettings())
+    hand = _unbalanced(f, FinishSettings(auto=False, layers=auto.settings.layers))
+    before = trial.error_by_size(stack.image - stack.black, truth, where)
+    after = trial.error_by_size(hand, truth, where)
+    assert after[1] < before[1] and after[2] < before[2]  # auto's values, set by hand, sharpen too
+    more = _unbalanced(f, FinishSettings(auto=False, layers=[[1, 0], [3, 0], [1, 0], [1, 0], [1, 0], [1, 0]]))
+    fine = lambda x: float(np.std(trial.bands(x, 2)[1][where]))
+    assert fine(more) > 1.4 * fine(plain)
+
+
+@pytest.mark.slow
+def test_richardson_lucy_sharpens_too(jupiter):
+    truth, outline, stack, f = jupiter
+    where = trial.inside(outline, truth.shape, 0, 0.9)
+    lin, used, info = f.linear(FinishSettings(method="richardson-lucy"))
+    after = trial.error_by_size(lin / np.array(used.balance, np.float32), truth, where)
+    before = trial.error_by_size(stack.image - stack.black, truth, where)
+    assert after[1] < before[1] and after[2] < 0.6 * before[2] and info["richardson_lucy_rounds"] >= 2
+    assert float(lin.min()) > -0.02
+
+
+def test_one_colour_and_a_surface_without_sky(jupiter):
+    truth, outline, stack, f = jupiter
+    mono = Stack(stack.image[..., 1].copy(), stack.half_a[..., 1].copy(), stack.half_b[..., 1].copy(), stack.weight, black=stack.black,
+                 outline=stack.outline)
+    fm = Finisher(mono)
+    pic = fm.finish()
+    assert pic.image.shape == mono.image.shape and pic.settings.balance is None and pic.detail_arcsec == pytest.approx(pic.curve["detail_px"])
+    where = trial.inside(outline, truth.shape, 0, 0.9)
+    lin, _, _ = fm.linear()
+    assert trial.error_by_size(lin, truth[..., 1], where)[2] < 0.6 * trial.error_by_size(mono.image - stack.black, truth[..., 1], where)[2]
+    cut = (slice(90, 210), slice(100, 230))  # the middle of the disk: no sky, no limb
+    surf = Stack(stack.image[cut].copy(), stack.half_a[cut].copy(), stack.half_b[cut].copy(), stack.weight[cut], surface=True)
+    pic = finish(surf, FinishSettings(local_contrast=0.3, even_limb=0.5))
+    assert pic.image.shape == surf.image.shape and pic.info["surface"] and not pic.info["limb_model"]
+    fine = lambda x: float(np.std(trial.bands(x.mean(axis=2), 3)[2][8:-8, 8:-8]))
+    assert fine(pic.image) > 1.3 * fine(np.clip(surf.image / pic.settings.white, 0, 1) ** (1 / pic.settings.gamma))
