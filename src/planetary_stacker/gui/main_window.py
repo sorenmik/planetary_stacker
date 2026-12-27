@@ -510,7 +510,7 @@ class MainWindow(QMainWindow):
         if night is not None:
             for k, span in enumerate(night.nights):
                 n = sum(i.light for i in span.items)
-                box.addItem(f"{span.label} · {n} recording{'s' if n != 1 else ''}", k)
+                box.addItem(f"{span.title} · {n} recording{'s' if n != 1 else ''}", k)
             if not night.nights:
                 box.addItem(Path(night.folder).name or str(night.folder), 0)
             box.setCurrentIndex(max(0, box.findData(s.span)))

@@ -33,18 +33,34 @@ def find(night: Night, tile_lists: list[Path]) -> None:
 
 
 def spans(items: list[Item]) -> list[Span]:
+    """The Sun has its own, however short the break to the planets of that evening is."""
+    timed = [i for i in by_time(items) if i.start is not None]
+    of_sun = _of_the_sun(timed)
     out: list[Span] = []
-    for i in by_time(items):
-        if i.start is None:
-            break
-        if not out or i.start - out[-1].end > NIGHT_GAP_S:
-            out.append(Span(utc_date(i.start), [], i.start, i.start))
-        out[-1].items.append(i)
-        out[-1].end = max(out[-1].end, i.end or i.start)
+    for sun in (True, False):
+        side: list[Span] = []
+        for i in timed:
+            if of_sun[id(i)] != sun:
+                continue
+            if not side or i.start - side[-1].end > NIGHT_GAP_S:
+                side.append(Span(utc_date(i.start), [], i.start, i.start, sun))
+            side[-1].items.append(i)
+            side[-1].end = max(side[-1].end, i.end or i.start)
+        out += side
+    out.sort(key=lambda s: s.start)
     without = [i for i in items if i.start is None]
     if without:
         out.append(Span(NO_TIME, without))
     return out
+
+
+def _of_the_sun(timed: list[Item]) -> dict[int, bool]:
+    """By id. What does not say what it shows goes with the recording that does and is nearest in time."""
+    known = [i for i in timed if i.light and i.object]
+
+    def apart(a: Item, b: Item) -> float:
+        return max(a.start - (b.end or b.start), b.start - (a.end or a.start), 0.0)
+    return {id(i): (i if i.object or not known else min(known, key=lambda k: apart(i, k))).object == "sun" for i in timed}
 
 
 # --- captures cut into several files ------------------------------------------------------------------------------------------

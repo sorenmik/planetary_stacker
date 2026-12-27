@@ -194,12 +194,18 @@ class Mosaic:
 
 @dataclass
 class Span:
-    """One night: recordings without a break of more than some six hours."""
+    """One night: recordings without a break of more than some six hours. The Sun by day is one of its own, apart from the
+    planets of that evening."""
 
     label: str  # the date it began, in UTC: "2026-12-26"
     items: list[Item]
     start: float | None = None
     end: float | None = None
+    sun: bool = False  # recordings of the Sun, and their flats and darks
+
+    @property
+    def title(self) -> str:
+        return f"{self.label} · Sun" if self.sun else self.label
 
 
 @dataclass

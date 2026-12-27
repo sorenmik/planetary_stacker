@@ -198,6 +198,29 @@ def test_nights_are_split_at_long_breaks(tmp_path):
     assert [(s.label, len(s.items)) for s in n.nights] == [("2026-12-26", 2), ("2026-12-27", 2)]
 
 
+def test_the_day_is_a_night_of_its_own(tmp_path):
+    """The Sun's, however short the break to the evening is. Its flat goes with it, and so does a file that does not say what it shows."""
+    # (the path must not have "sun" in it: that would say what is in the files)
+    noon = T0 - 9 * 3600
+    record(tmp_path, noon - 4 * 3600)  # Jupiter in the morning: with the evening's it would be one night through the Sun's
+    for t in (noon, noon + 4 * 3600):
+        record(tmp_path, t, target="Sun")
+    record(tmp_path, noon + 300, 5, 50, "Sun", "flat", Kind="flat", log=False)
+    record(tmp_path, noon + 600, name="capture1", target="", txt=False, log=False)
+    record(tmp_path, T0)
+    record(tmp_path, T0 + 600, name="capture2", target="", txt=False, log=False)
+    n = scan_folder(tmp_path)
+    assert [(s.title, len(s.items)) for s in n.nights] == [("2026-12-26", 1), ("2026-12-26 · Sun", 4), ("2026-12-26", 2)]
+    assert [i.path.stem for i in n.nights[1].items if not i.object] == ["capture1"]
+    assert [i.path.stem for i in n.nights[2].items if not i.object] == ["capture2"]
+
+
+def test_a_day_without_an_evening(tmp_path):
+    record(tmp_path, T0, target="Sun")
+    record(tmp_path, T0 + 3600, name="capture", target="", txt=False, log=False)
+    assert [(s.sun, len(s.items)) for s in scan_folder(tmp_path).nights] == [(True, 2)]
+
+
 # --- names --------------------------------------------------------------------------------------------------------------------
 
 

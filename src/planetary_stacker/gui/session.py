@@ -167,6 +167,7 @@ class Session(QObject):
     def set_night(self, night, opened: Sequence[str]) -> None:
         """A night was read. The same one again (⟳): what was made here stays."""
         same = list(opened) == self.opened
+        before = self.night.nights[self.span] if same and self.night is not None and self.night.nights else None
         self.night, self.opened = night, list(opened)
         if not same:
             self.pieces, self.extras, self.chosen, self.current_key, self.tries = {}, [], [], "", {}
@@ -183,6 +184,9 @@ class Session(QObject):
                 _say(self.pieces[key])
             else:
                 self.pieces[key] = self._piece_of(i)
+        if before is not None:  # (what is new in the folder can put a night before this one)
+            self.span = next((k for k, n in enumerate(night.nights) if (n.label, n.sun) == (before.label, before.sun)
+                              and n.start == before.start), self.span)
         self.span = min(self.span, max(0, len(night.nights) - 1))
         if self.object and self.object not in self.objects():
             self.object = ""
