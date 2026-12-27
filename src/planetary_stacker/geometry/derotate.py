@@ -294,6 +294,32 @@ def _body_of(stacks: list[Stack], body) -> str:
     return key if isinstance(key, str) else key.key
 
 
+LONGEST_APART_H = 12.0  # hours: stacks further apart are of different nights
+
+
+def belong_together(stacks: list[Stack], body, time: float | None = None) -> None:
+    """Raises ValueError, in words for the user, when the stacks cannot be turned onto each other: they are of different
+    objects, or further apart in time than half a turn of the planet (then they show different sides) or than a night."""
+    from .planet import as_body
+    named = sorted({str(s.meta.get_value("object")).lower() for s in stacks if s.meta.get_value("object")})
+    if len(named) > 1:
+        raise ValueError(f"These stacks are of different objects ({', '.join(named)}): they cannot be turned onto each other. "
+                         "Choose stacks of one planet.")
+    times = [s.time for s in stacks if s.time is not None] + ([] if time is None else [time])
+    if len(times) < 2:
+        return
+    b = as_body(body)
+    half_turn = 12.0 * 360.0 / max(abs(b.w_rate()), 1e-9)  # hours
+    limit, span = min(half_turn, LONGEST_APART_H), (max(times) - min(times)) / 3600.0
+    if span > limit:
+        far = f"{span:.1f} hours" if span < 48 else f"{span / 24:.0f} days" if span < 2 * 8766 else f"{span / 8766:.1f} years"
+        why = "they are of different nights"
+        if half_turn <= LONGEST_APART_H:
+            why = f"{b.name} turns half round in {half_turn:.1f} hours, so they show different sides"
+        raise ValueError(f"These stacks do not belong together: they are {far} apart, and {why}. Choose stacks taken within "
+                         f"{limit:.0f} hours of each other.")
+
+
 def view_of(stack: Stack, body=None, time: float | None = None) -> PlanetView:
     """The view of a stack that has its outline (see fit.find_outline)."""
     if stack.outline is None or stack.time is None:
@@ -477,6 +503,7 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
         raise ValueError("A stack has no time: the planet cannot be turned.")
     if time is None:
         time = 0.5 * (min(times) + max(times))
+    belong_together(stacks, key, time)
     ref = min(range(len(stacks)), key=lambda i: abs(times[i] - time))
     views = [view_of(s, key) for s in stacks]
     to = views[ref].at(time) if onto is None else view_of(onto, key).at(time)
@@ -587,7 +614,7 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
     result = Stack(out["image"], out["half_a"], out["half_b"], light, time=float(time),
                    first=min(s.first or s.time for s in stacks),
                    last=max(s.last or s.time for s in stacks), frames_used=sum(s.frames_used for s in stacks),
-                   frames_total=sum(s.frames_total for s in stacks), black=r.black, scale=r.scale, outline=to.outline,
+                   frames_total=sum(s.frames_total for s in stacks), black=r.black, scale=(onto or r).scale, outline=to.outline,
                    surface=False, meta=meta, settings=r.settings, info=dict(r.info))
     if moons and patches:
         from .moons import put_moons

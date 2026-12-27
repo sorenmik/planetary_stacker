@@ -270,3 +270,60 @@ def test_winjupos_comparison_is_prepared(tmp_path):
     late, _ = sim.picture("jupiter", res.time + 60.0, o, shape)  # a picture for a time one minute off
     c = compare_pictures(res, late)
     assert 0.3 < abs(c["shift_along_px"]) < 1.0 and abs(c["shift_axis_px"]) < 0.1  # (0.63 px at the very middle)
+
+
+def test_filters_of_different_nights_are_not_put_together():
+    o = outline_for("jupiter", T0, 22.6 / 60.0, 20.0, False, (80.0, 75.0))
+    stacks = [sim.stack("jupiter", T0 + k * 86400.0, o, (150, 160), colour=k, filter_name=f, seed=k) for k, f in enumerate("RGB")]
+    with pytest.raises(ValueError, match="do not belong together"):
+        combine_filters(stacks)
+
+
+def test_a_moon_keeps_its_surroundings_between_a_mirrored_and_a_plain_picture():
+    """A moon's piece is laid from one stack into another picture: what lies beside the moon must land beside it there too,
+    also when one of the two pictures is mirrored and north is not up."""
+    from planetary_stacker.geometry.moons import MoonPlace, Patch, put_moons
+    from planetary_stacker.model import Stack
+    shape = (200, 200)
+    for mir_from, mir_to in ((False, True), (True, False), (False, False), (True, True)):
+        v = PlanetView.for_time("jupiter", T0, outline_for("jupiter", T0, 22.6 / 30.0, 40.0, mir_from, (100.0, 100.0)))
+        to = PlanetView.for_time("jupiter", T0, outline_for("jupiter", T0, 22.6 / 30.0, 10.0, mir_to, (100.0, 100.0)))
+        moon, beside = np.array([60.0, 50.0]), np.array([64.0, 50.0])
+        img = np.zeros(shape, np.float32)
+        img[int(beside[1]), int(beside[0])] = 1.0
+        img = cv2.GaussianBlur(img, (0, 0), 1.2)
+        there = [np.array(to.sky_to_pixel(*v.pixel_to_sky(*p)), float) for p in (moon, beside)]
+        patch = Patch("Io moon", "moon", MoonPlace("Io", "moon", *moon, 2.0, False, True),
+                      MoonPlace("Io", "moon", *there[0], 2.0, False, True), 14.0)
+        empty = np.zeros(shape, np.float32)
+        result = Stack(empty.copy(), empty.copy(), empty.copy(), empty + 1)
+        put_moons(result, [Stack(img, img, img, empty + 1)], [v], to, [(0, patch)], [1.0])
+        y, x = np.unravel_index(int(np.argmax(result.image)), shape)
+        assert np.hypot(x - there[1][0], y - there[1][1]) < 1.0, (mir_from, mir_to)
+
+
+def test_maps_do_not_mix_the_two_poles():
+    """A map is closed round the seam at 0 and 360 degrees, but the north pole is not next to the south pole."""
+    w, h = 180, 90
+    lon, lat = np.radians((np.arange(w) + 0.5) * 360 / w)[None, :], np.radians(90.0 - (np.arange(h) + 0.5) * 180 / h)[:, None]
+
+    def surface(lon, lat):
+        return 0.5 + 0.2 * np.sin(lat) + 0.2 * np.cos(lat) * np.cos(lon)
+
+    from planetary_stacker.geometry.maps import PlanetMap
+    from planetary_stacker.model import Outline
+    from planetary_stacker.geometry.limb import shading
+    pm = PlanetMap(surface(lon, lat).astype(np.float32), np.ones((h, w), np.float32), "uranus", T0, None,
+                   limb={"k": [1.0], "blur": 0.0})
+    north, _ = polar_map(pm, "north", 181)
+    south, _ = polar_map(pm, "south", 181)
+    assert north[90, 90] == pytest.approx(0.7, abs=0.01) and south[90, 90] == pytest.approx(0.3, abs=0.01)  # (both were 0.5)
+    # Uranus shows its pole, and with it every longitude: the seam too
+    v = PlanetView.for_time("uranus", T0, Outline(100.0, 100.0, 90.0, 1.0, 0.0, False))
+    assert abs(v.tilt) > 50
+    drawn, _ = globe(pm, v, (200, 200))
+    xs, ys = v.grid((200, 200))
+    lo, la = v.lonlat(xs, ys)
+    mu, _ = v.cosines(xs, ys)
+    err = np.abs(drawn / np.maximum(shading(v, (200, 200), 1.0, 0.0), 1e-6) - surface(np.radians(lo), np.radians(la)))
+    assert np.abs(la[mu > 0.3]).max() > 89 and float(err[mu > 0.3].max()) < 0.01  # (0.13 at the pole before)

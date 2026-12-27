@@ -499,12 +499,12 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
                 turned = abs(d_p) > max(3.0, 3 * pole_sigma)
                 ok = ok and not turned
                 if turned:
+                    found_north = north_deg_for(bv, outline.pole_deg, mir)
                     res.question = (f"North seems to be {abs(d_p):.0f}° away from where the imager wrote it "
-                                    f"(found {north_deg_for(bv, outline.pole_deg,
-                                                            mir):.0f}°, written {north_deg % 360:.0f}°). Which is right?")
+                                    f"(found {found_north:.0f}°, written {north_deg % 360:.0f}°). Which is right?")
         if abs(d_r) >= max(0.02, 3 * res.radius_sigma / outline.radius):
-            notes.append(f"{name} is {abs(d_r) * 100:.1f} % {'larger' if d_r > 0
-                                                             else 'smaller'} than the image scale from the imager "
+            size = "larger" if d_r > 0 else "smaller"
+            notes.append(f"{name} is {abs(d_r) * 100:.1f} % {size} than the image scale from the imager "
                          f"says ({scale:.4f}″ per pixel written, {found_scale:.4f}″ measured). The measured scale is used.")
         res.agrees = bool(ok)
     return res
@@ -604,10 +604,11 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
     which changes very little on a planet that is hardly tilted: both are good for derotation, but which end is north
     is only sure when `mirrored` is given (the imager writes it) or the tilt makes one fit clearly better.
     apply: the outlines of all the stacks given are set to the best."""
-    from .derotate import _along, _body_of, source_positions
+    from .derotate import _along, _body_of, belong_together, source_positions
     if len(stacks) < 2:
         raise ValueError("Two stacks taken at different times are needed.")
     key = _body_of(stacks, body)
+    belong_together(stacks, key)
     a, b = min(stacks, key=lambda s: s.time), max(stacks, key=lambda s: s.time)
     scores: dict[str, float] = {}
     shape = b.image.shape[:2]
@@ -647,8 +648,8 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
         if north_sure:
             text += f" The picture is {'mirrored' if mir else 'not mirrored'}."
         else:
-            text += (f" Whether the picture is mirrored is not: it was taken as {'mirrored' if mir
-                                                                                 else 'not mirrored'}. If it is the "
+            taken = "mirrored" if mir else "not mirrored"
+            text += (f" Whether the picture is mirrored is not: it was taken as {taken}. If it is the "
                      f"other, north and south are swapped; the turning is right either way.")
         if apply:
             for s in stacks:

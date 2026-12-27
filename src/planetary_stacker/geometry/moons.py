@@ -203,8 +203,8 @@ def put_moons(result: Stack, stacks: list[Stack], views: list[PlanetView], to: P
             for i, p in group:
                 v = views[i]
                 zoom = to.outline.radius / v.outline.radius * (v.bv.radius_arcsec / to.bv.radius_arcsec)
-                turn = to.north_deg - v.north_deg
                 mirror = to.outline.mirrored != v.outline.mirrored
+                turn = to.north_deg + v.north_deg if mirror else to.north_deg - v.north_deg  # (_cut mirrors first, then turns)
                 target = MoonPlace(p.target.name, p.target.kind, tx, ty, p.target.radius, p.target.on_disk, True)
                 black = np.asarray(stacks[i].black, np.float32)
                 moved = _cut(getattr(stacks[i], n) - black, p.source, target, zoom, turn, mirror, shape)[y0:y1, x0:x1]

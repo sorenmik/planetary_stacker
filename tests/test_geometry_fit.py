@@ -182,3 +182,10 @@ def test_real_jupiter_stacks_line_up():
     before = np.corrcoef(detail(moved)[m], detail(b.image)[m])[0, 1]
     after = np.corrcoef(detail(turned)[m], detail(b.image)[m])[0, 1]
     assert before < 0.92 and after > 0.985  # measured: 0.887 and 0.993
+
+
+def test_orientation_is_not_looked_for_between_stacks_of_different_years():
+    o = outline_for("jupiter", T0, 22.6 / 60.0, 20.0, False, (80.0, 75.0))
+    stacks = [sim.stack("jupiter", T0 + k * 400 * 86400.0, o, (150, 160), seed=k) for k in range(2)]
+    with pytest.raises(ValueError, match="do not belong together"):
+        find_orientation(stacks)

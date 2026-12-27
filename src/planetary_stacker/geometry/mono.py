@@ -14,7 +14,7 @@ import numpy as np
 
 from ..jobs import Job
 from ..model import Meta, Stack
-from .derotate import derotate
+from .derotate import _body_of, belong_together, derotate
 from .limb import luminance
 
 FILTER_NAMES = {"r": "R", "red": "R", "g": "G", "green": "G", "b": "B", "blue": "B", "l": "L", "lum": "L", "luminance": "L",
@@ -66,14 +66,15 @@ def combine_filters(stacks: list[Stack], time: float | None = None, job: Job | N
     wanted = list(channels) + ([sharp] if sharp else [])
     missing = [c for c in wanted if c not in groups]
     if missing:
-        raise ValueError(f"There is no stack through the filter {', '.join(missing)}. Found: {', '.join(sorted(groups))
-                                                                                              or 'none'}.")
+        found = ", ".join(sorted(groups)) or "none"
+        raise ValueError(f"There is no stack through the filter {', '.join(missing)}. Found: {found}.")
     used = [s for c in dict.fromkeys(wanted) for s in groups[c]]
     times = [s.time for s in used]
     if any(t is None for t in times):
         raise ValueError("A stack has no time: the planet cannot be turned.")
     if time is None:
         time = 0.5 * (min(times) + max(times))
+    belong_together(used, _body_of(used, body), time)
     onto = min(used, key=lambda s: abs(s.time - time))
     turned: dict[str, Stack] = {}
     names = list(dict.fromkeys(wanted))

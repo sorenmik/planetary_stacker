@@ -450,3 +450,35 @@ def test_unequal_stacks_come_out_as_sharp_as_the_best_and_lie_on_each_other():
     assert info["equalised"] and not plain.info["derotation"]["equalised"]
     # the lift does not hide stacks that do not fit: `fit` is judged before it
     assert h.fit > 0.9
+
+
+def test_stacks_that_do_not_belong_together_are_refused():
+    """Another planet, another year or the planet's other side: said in plain words, nothing is joined."""
+    o = _outline()
+    a = sim.stack("jupiter", T0, o, SHAPE, seed=1)
+    years_later = sim.stack("jupiter", T0 + 4 * 365 * 86400.0, o, SHAPE, seed=2)
+    years_later.meta.pop("object")  # (as a recording of another program: no object written)
+    with pytest.raises(ValueError, match="do not belong together.*years apart"):
+        derotate([a, years_later], moons=False)
+    other_side = sim.stack("jupiter", T0 + 6 * 3600.0, o, SHAPE, seed=3)
+    with pytest.raises(ValueError, match="6.0 hours apart.*turns half round in 5.0 hours"):
+        derotate([a, other_side], moons=False)
+    with pytest.raises(ValueError, match="do not belong together"):
+        derotate([a], time=T0 + 86400.0, moons=False)
+    saturn = sim.stack("saturn", T0 + 300.0, _outline("saturn"), SHAPE, seed=4)
+    with pytest.raises(ValueError, match="different objects .jupiter, saturn."):
+        derotate([a, saturn], moons=False)
+    mars = [sim.stack("mars", T0 + k * 13 * 3600.0, _outline("mars"), SHAPE, seed=k) for k in range(2)]
+    with pytest.raises(ValueError, match="13.0 hours apart, and they are of different nights"):
+        derotate(mars, moons=False)
+
+
+def test_result_drawn_on_another_picture_has_that_pictures_scale():
+    big, small = _outline(radius=80.0), _outline(radius=60.0, centre=(80.0, 70.0))
+    stacks = [sim.stack("jupiter", T0 + 240.0 * i, big, SHAPE, seed=i) for i in range(2)]
+    onto = sim.stack("jupiter", T0 + 120.0, small, (150, 160), seed=5)
+    for s, o in zip(stacks + [onto], (big, big, small)):
+        s.scale = PlanetView.for_time("jupiter", s.time, o).scale
+    res = derotate(stacks, time=onto.time, moons=False, onto=onto)
+    assert res.image.shape[:2] == (150, 160) and res.outline.radius == pytest.approx(small.radius, rel=1e-3)
+    assert res.scale == pytest.approx(view_of(res).scale, rel=1e-3)  # (it was that of the larger stacks: a third off)

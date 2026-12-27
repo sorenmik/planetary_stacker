@@ -162,7 +162,7 @@ def polar_map(planet_map: PlanetMap, pole: str = "north", size: int = 720, to_la
     # seen from above the north pole, east longitudes grow counter-clockwise
     lon = (ang if (east_lon == north) else -ang) % 360.0
     mx = (lon * w / 360.0 - 0.5).astype(np.float32)
-    my = ((90.0 - lat) * h / 180.0 - 0.5).astype(np.float32)
+    my = np.clip((90.0 - lat) * h / 180.0 - 0.5, 0.0, h - 1.0).astype(np.float32)  # (not round the pole into the other one)
     img = cv2.remap(planet_map.image, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
     wgt = cv2.remap(planet_map.weight, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
     inside = r <= 1.0
@@ -188,11 +188,13 @@ def globe(planet_map: PlanetMap, view: PlanetView, shape: tuple[int, int], limb:
     lon3 = lon - system_offset(view.bv, view.system) - _epoch_shift(view, rot, lat, planet_map.epoch)
     lon_map = (lon3 + system_offset(epoch_view.bv, planet_map.system)) % 360.0
     mx = (lon_map * w / 360.0 - 0.5).astype(np.float32)
-    my = ((90.0 - lat) * h / 180.0 - 0.5).astype(np.float32)
+    my = np.clip((90.0 - lat) * h / 180.0 - 0.5, 0.0, h - 1.0).astype(np.float32)  # (not round the pole into the other one)
     known = planet_map.weight > 0
     fill = float(np.median(planet_map.image[known])) * missing if known.any() else 0.0
     src = np.where(known if planet_map.image.ndim == 2 else known[..., None], planet_map.image, fill).astype(np.float32)
-    flat = cv2.remap(src, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_WRAP)
+    # (round the seam at 0 and 360, but not over a pole into the other one: two rows more at each pole)
+    flat = cv2.remap(cv2.copyMakeBorder(src, 2, 2, 0, 0, cv2.BORDER_REPLICATE), mx, my + np.float32(2.0), cv2.INTER_CUBIC,
+                     borderMode=cv2.BORDER_WRAP)
     wgt = cv2.remap(planet_map.weight, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP) * on
     out = [ch * limb.shade(view, shape, c) for c, ch in enumerate(_channels(flat))]
     return _join(out), wgt.astype(np.float32)
