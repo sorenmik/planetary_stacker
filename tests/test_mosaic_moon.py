@@ -1,0 +1,189 @@
+"""The Moon's map under a mosaic, names and grid, the light at the edge of night, and finishing in blocks."""
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timezone
+
+import cv2
+import numpy as np
+import pytest
+
+from planetary_stacker.model import FinishSettings, Meta, Stack
+from planetary_stacker.mosaic import make, moonmap
+from planetary_stacker.mosaic.large import best_piece, finish_large
+from planetary_stacker.mosaic.lunar_light import LunarLight, lunar_light
+from planetary_stacker.mosaic.names import draw, moon_overlay
+from planetary_stacker.mosaic.trial import make_trial, moon_picture
+
+WHEN = datetime(2026, 12, 18, 19, 0, tzinfo=timezone.utc)
+needs_maps = pytest.mark.skipif(moonmap.moon_maps() is None, reason="Planetary Imager's Moon maps are not on this computer")
+
+
+def _frame(n: int = 1500):
+    from planetary_imager.lunar.ephemeris import Site, moon_view
+    from planetary_imager.lunar.frame import MoonFrame
+    v = moon_view(WHEN, Site(50.0, 0.0))
+    s = 2 * v.radius_arcsec * 1.04 / n
+    return MoonFrame(v, np.array([[-s, 0], [0, -s]]), ((n - 1) / 2, (n - 1) / 2)), s
+
+
+@needs_maps
+@pytest.mark.slow
+def test_mosaic_lies_on_the_map():
+    from planetary_imager.lunar.render import render
+    f, scale = _frame()
+    moon = render(f.view, moonmap.moon_maps(), f.px_to_sky, f.centre, (1500, 1500))
+    moon = (moon * 0.8 / np.percentile(moon[moon > 0], 99.5)).astype(np.float32)
+    t = make_trial(moon, 620, 440, phase=f.view.illuminated, limb_pa_deg=f.view.bright_limb_pa, scale=scale,
+                   time0=WHEN.timestamp() - 400, haze=0.0)
+    for s in t.tiles:
+        s.meta.put("north_deg", 0.0, "measured")
+        s.meta.put("mirrored", False, "file")
+    m = make.join(t.tiles, t.hints, make.MosaicOptions(workers=4))
+    assert m.frame is not None, m.notes
+    used = sorted(p.source for p in m.placed if p.source is not None)
+    off = []
+    for k, place in zip(used, m.places):
+        x, y = (g.ravel() for g in np.meshgrid(np.linspace(20, 600, 9), np.linspace(20, 420, 7)))
+        lat, lon, on = f.selen_of(*t.true[k].to_truth(x, y))
+        u, v, _ = m.frame.px_of_selen(lat, lon)
+        a, b = place.to_mosaic(x, y)
+        flat = np.hypot(*(np.array(t.true[k].to_truth(x, y)) - 749.5)) < 0.95 * 1500 / 1.04 / 2
+        off.append(np.hypot(u - a, v - b)[on & flat])
+    off = np.concatenate(off)
+    assert np.sqrt((off**2).mean()) < 1.5  # px of 2.3 km
+    assert abs(m.frame.arcsec_per_px / scale - 1) < 0.003
+    # kept with the stack, and found again
+    again = moonmap.moon_frame(m.stack)
+    assert np.allclose(again.px_of_selen(9.6, -20.1), m.frame.px_of_selen(9.6, -20.1))
+
+
+def test_scale_from_the_size_of_the_moon():
+    from planetary_imager.lunar.ephemeris import moon_view
+    from planetary_stacker.mosaic.place import Place, Placing, look_at
+    t = make_trial(moon_picture(1500), 620, 440)
+    looks = [look_at(s) for s in t.tiles]
+    placing = Placing([Place(q.matrix, (620, 440)) for q in t.true], 0, [], 0.0, ["craters"] * len(looks))
+    home = moon_view(WHEN)
+    s = moonmap._scale_by_limb(looks, placing, list(range(len(looks))), home)
+    assert s == pytest.approx(home.radius_arcsec / (1500 / 1.04 / 2), rel=0.01)
+
+
+def test_without_maps_neighbours_are_enough(monkeypatch):
+    monkeypatch.setattr(moonmap, "moon_maps", lambda: None)
+    t = make_trial(moon_picture(1500), 620, 440)
+    m = make.join(t.tiles[3:6], t.hints, make.MosaicOptions(workers=4))
+    assert m.frame is None and sum(p.state == "placed" for p in m.placed) == 3
+    assert any("maps are not on this computer" in n for n in m.notes)
+    assert moon_overlay(m.stack) is None
+
+
+def test_names_grid_and_scale():
+    f, _ = _frame()
+    o = moon_overlay(f, 1500, 1500)
+    at = {t.text: t for t in o.texts}
+    assert {"Copernicus", "Tycho", "Mare Imbrium", "Apollo 11", "equator", "500 km"} <= set(at)
+    x, y, _ = f.px_of_selen(9.62, -20.08)
+    rim = next(c for c in o.circles if c.name == "Copernicus")
+    assert abs(rim.x - x) < 2 and abs(rim.y - y) < 2
+    assert np.ptp(rim.points[:, 1]) * f.km_per_px == pytest.approx(96, rel=0.1)
+    assert o.bar.length * f.km_per_px == pytest.approx(500, rel=1e-3)
+    assert "Aristarchus" not in at  # it is still night there
+    boxes = [(t.x - 0.25 * t.size * len(t.text), t.y - 0.4 * t.size, t.x + 0.25 * t.size * len(t.text), t.y + 0.4 * t.size)
+             for t in o.texts]
+    assert not any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+                   for i, a in enumerate(boxes) for b in boxes[i + 1:])
+    assert all(b[0] > 0 and b[1] > 0 and b[2] < 1500 and b[3] < 1500 for b in boxes)
+    grey = np.full((1500, 1500), 0.4, np.float32)
+    d = draw(grey, o)
+    assert d.shape == (1500, 1500, 3) and 0.005 < (np.abs(d - 0.4).max(axis=2) > 0.1).mean() < 0.2 and (grey == 0.4).all()
+    part = moon_overlay(f.offset(400, 500), 300, 300, grid=False, scale=False)
+    assert not part.lines and part.bar is None and len(part.texts) < len(o.texts)
+
+
+def test_terminator_is_lifted_and_rays_stay_white():
+    moon = moon_picture(1400) / 0.8
+    moon = np.clip(moon, 0, 1) ** (1 / 1.6)
+    cv2.circle(moon, (1050, 700), 10, 0.98, -1)  # a small bright crater in full light
+    out = lunar_light(moon, LunarLight(lift=0.7))
+    slow = cv2.GaussianBlur(moon, (0, 0), 8)
+    gain = cv2.GaussianBlur(out, (0, 0), 8) / np.maximum(slow, 1e-3)
+    dim, full = (slow > 0.12) & (slow < 0.25), slow > 0.65
+    assert dim.sum() > 1000 and np.median(gain[dim]) > 1.25
+    assert abs(np.median(gain[full]) - 1) < 0.02 and out[700, 1050] == pytest.approx(moon[700, 1050], rel=0.02)
+    night = moon < 0.004
+    assert out[night].max() < 0.02 and out.max() <= 1
+    # no bright seam along the limb
+    assert (out / np.maximum(moon, 0.05))[full].max() < 1.3
+    # shadows inside craters stay shadows: nothing changes from px to px, it is all multiplied by a slow number
+    k = out[moon > 0.1] / moon[moon > 0.1]
+    assert k.max() < 3 and np.array_equal(lunar_light(moon, LunarLight(lift=0)), moon)
+    colour = lunar_light(np.dstack([moon] * 3), LunarLight(lift=0.7))
+    assert np.allclose(colour[..., 1], out, atol=1e-4)
+    LunarLight.from_json(LunarLight(0.3).to_json())
+
+
+def _noisy(moon: np.ndarray, colour: bool = False) -> Stack:
+    rng = np.random.default_rng(0)
+    clean = cv2.GaussianBlur(moon, (0, 0), 1.3)
+    clean = np.dstack([clean, clean * 0.9, clean * 0.8]) if colour else clean
+    a, b = (clean + rng.normal(0, 0.004, clean.shape).astype(np.float32) for _ in range(2))
+    meta = Meta()
+    meta.put("object", "moon", "file")
+    return Stack((a + b) / 2, a, b, np.ones(moon.shape, np.float32), 1.7e9, black=[0.0] * 3 if colour else 0.0, surface=True,
+                 meta=meta)
+
+
+@pytest.fixture(scope="module")
+def big() -> Stack:
+    s = _noisy(moon_picture(2600)[300:1900, 900:2500])
+    s.weight[:200] = 0
+    return s
+
+
+def test_blocks_look_like_one_piece(big):
+    from planetary_stacker.finish.finish import finish
+    s = FinishSettings(local_contrast=0.25)
+    whole, one = finish(big, s), finish_large(big, s, block=600, workers=4)
+    two = finish_large(big, s, block=900, workers=2)
+    # where the blocks end does not matter
+    assert np.abs(one.image - two.image).max() < 0.03 and np.abs(one.image - two.image).mean() < 5e-4
+    lit = whole.image > 0.1
+    lit[:260] = False
+    assert np.abs(whole.image - one.image)[lit].mean() < 0.012
+    assert (one.image[:200] == 0).all() and one.info["in_blocks"] > 4 and one.settings.psf_fwhm and one.curve
+    y, x = best_piece(big, 512)
+    assert (big.image[y, x] > 0.1).mean() > 0.6
+
+
+def test_no_lines_along_a_missing_tile():
+    """The sharpening must not take the end of the picture for a sharp edge."""
+    from planetary_stacker.finish.finish import finish
+    from planetary_stacker.mosaic.large import finish_mosaic
+    whole = _noisy(moon_picture(2600)[700:1500, 1400:2200])
+    on = np.ones(whole.weight.shape, bool)
+    on[500:, 300:600] = False
+    s = replace(whole, weight=on.astype(np.float32), **{k: getattr(whole, k) * on for k in ("image", "half_a", "half_b")})
+    truth, plain = finish(whole).image, finish(s).image
+    tiny = cv2.erode(on.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    beside = tiny & ~(cv2.erode(on.astype(np.uint8), np.ones((17, 17), np.uint8)) > 0)
+    beside[[0, 1, 2, 3, 4, 5, 6, 7, -1, -2, -3, -4, -5, -6, -7, -8]] = False
+    beside[:, [0, 1, 2, 3, 4, 5, 6, 7, -1, -2, -3, -4, -5, -6, -7, -8]] = False
+    before = float(np.sqrt(np.mean((plain - truth)[beside] ** 2)))
+    for p in (finish_mosaic(s), finish_large(s, block=450, workers=2)):
+        assert (p.image[~on] == 0).all()
+        off = p.image - truth
+        off -= np.median(off[beside])
+        assert float(np.sqrt(np.mean(off[beside] ** 2))) < 0.5 * before
+
+
+@pytest.mark.parametrize("s", [FinishSettings(auto=False, layers=[(2.0, 0.3), (1.5, 0.1)]),
+                               FinishSettings(method="richardson-lucy"), FinishSettings(method="none")])
+def test_other_methods_in_blocks(big, s):
+    p = finish_large(big, s, block=800, workers=4)
+    assert np.isfinite(p.image).all() and p.image.max() > 0.6
+
+
+def test_colour_in_blocks():
+    p = finish_large(_noisy(moon_picture(1400)[200:1100, 500:1300], colour=True), FinishSettings(), block=500, workers=4)
+    assert p.image.shape == (900, 800, 3) and np.isfinite(p.image).all()
