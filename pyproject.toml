@@ -1,0 +1,40 @@
+[project]
+name = "planetary-stacker"
+dynamic = ["version"]
+description = "Turns the recordings of Planetary Imager into finished pictures and animations: align, stack, derotate, sharpen"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+urls = { Homepage = "https://github.com/sorenmik/planetary_stacker" }
+dependencies = [
+    "numpy>=1.26",
+    "opencv-python-headless>=4.12",
+    # the SER reader, ephemeris, limb fit, Moon maps, simulator and theme; at a fixed version, so that it cannot change unseen
+    "planetary-imager @ git+https://github.com/sorenmik/planetary_imager@3b3c9ad66a35a75a392fc01bc1a205c696d7697b",
+]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.7", "pyqtgraph>=0.13"]
+dev = ["pytest>=8"]
+build = ["pyinstaller>=6.10"]
+
+[project.scripts]
+planetary-stacker = "planetary_stacker.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/planetary_stacker/__init__.py"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/planetary_stacker"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["real: needs the recordings in training_data/ (not in the repository)", "slow: takes more than about 10 seconds"]

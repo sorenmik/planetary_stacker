@@ -4,3 +4,13 @@
 
 # Recordings of other people, to test with. Only on this computer: never commit or upload them
 /training_data/
+
+# made by running it
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+/build/
+/dist/
+*.egg-info/
+/out/

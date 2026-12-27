@@ -1,0 +1,209 @@
+"""What the parts of the program hand to each other. Everything else may change; these are agreed.
+
+**Pictures** are float32, linear (twice the light is twice the number), 1.0 = the sensor's full scale, black level not
+taken out unless it says so. Shape (h, w) for one colour, (h, w, 3) for red, green, blue in this order (OpenCV and the imager
+use blue first: turn them at the border). Pixel centres are at whole numbers, x to the right, y down.
+
+**Times** are UTC seconds (time.time()), of the middle of the exposure where that is known.
+
+**Angles on the picture** are degrees clockwise from up, as the imager writes them.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+# where a value came from, the most trusted first
+SOURCES = ("typed in", "imager", "capture program", "measured", "file", "assumed")
+
+
+@dataclass(frozen=True)
+class Value:
+    value: Any
+    source: str  # one of SOURCES
+
+
+class Meta(dict):
+    """What is known about a recording: name -> Value. `meta.get_value("scale")` gives the value alone.
+
+    The names, all optional:
+
+    object        bodies.catalog key of the imager: "jupiter", "saturn", "mars", "moon", "sun", "venus", ...
+    target        free text (the name the user gave it)
+    camera, telescope, observer, software, filter      text ("R", "G", "B", "L", "IR", "CH4", "Ha" ... for filter when known)
+    scale         arcseconds per pixel of the recording (binned px)
+    pixel_um, binning, focal_mm, aperture_mm, obstruction (0..1, of the diameter)
+    exposure_ms, gain, offset, temperature_c
+    north_deg, north_end_deg   where celestial north is, at the first and at the last frame; mirrored: bool
+    north_from    "plate solve" | "calibration" | "by hand" | "assumed"
+    mount         "eq" | "altaz"
+    seeing, seeing_best        arcsec FWHM at 500 nm
+    start, mid, end            UTC seconds
+    clock_error_s, time_correction_s
+    kind          "light" | "flat" | "dark"; made_for: file name
+    sequence      an id shared by the recordings of one sequence; sequence_index, sequence_count, sequence_interval_s
+    segment, segment_length_s
+    mosaic_tile   "3/17"
+    lookback_s, dropped
+    """
+
+    def put(self, name: str, value: Any, source: str) -> None:
+        """Keep it, unless something better is known already."""
+        if value is None:
+            return
+        assert source in SOURCES, source
+        old = self.get(name)
+        if old is None or SOURCES.index(source) <= SOURCES.index(old.source):
+            self[name] = Value(value, source)
+
+    def get_value(self, name: str, default: Any = None) -> Any:
+        v = self.get(name)
+        return default if v is None else v.value
+
+    def source(self, name: str) -> str | None:
+        v = self.get(name)
+        return None if v is None else v.source
+
+    def to_json(self) -> dict:
+        return {k: [v.value, v.source] for k, v in self.items()}
+
+    @classmethod
+    def from_json(cls, d: dict) -> Meta:
+        return cls({k: Value(*v) for k, v in d.items()})
+
+
+@dataclass(frozen=True)
+class Outline:
+    """The planet's outline on a picture: an ellipse (Saturn: the globe, without the rings)."""
+
+    cx: float
+    cy: float
+    radius: float  # equatorial, px
+    ratio: float = 1.0  # polar / equatorial radius as seen (1 for a round disk)
+    pole_deg: float = 0.0  # where the planet's north pole points on the picture, degrees clockwise from up
+    mirrored: bool = False  # the picture is mirrored against the sky seen directly (north up, east left)
+
+    def moved(self, dx: float, dy: float) -> Outline:
+        return replace(self, cx=self.cx + dx, cy=self.cy + dy)
+
+    def scaled(self, k: float) -> Outline:
+        """On a picture enlarged k times (pixel centres at whole numbers)."""
+        return replace(self, cx=(self.cx + 0.5) * k - 0.5, cy=(self.cy + 0.5) * k - 0.5, radius=self.radius * k)
+
+
+@dataclass
+class StackSettings:
+    """What the user can choose for a stack. None: found by itself."""
+
+    percent: float | None = None  # how many of the frames, per patch
+    surface: bool | None = None  # Moon or Sun close up (no disk to find); None: from the object, then from the picture
+    patch: int | None = None  # side of an alignment patch, px of the recording
+    enlarge: float = 1.0  # 1, 1.5, 2 or 3
+    same_frames: bool = False  # one choice of frames for the whole picture
+    rounds: int = 2  # how often the reference is made anew from the stack
+    colour: str = "auto"  # "auto" | "debayer" | "raw" (each raw pixel put where it belongs, "Bayer drizzle")
+    align_colours: bool = True  # red and blue shifted onto green
+    derotate: str = "off"  # "off" | "frames" (each frame turned to the stack's time while stacking)
+    use_flat: bool = True
+    use_dark: bool = True
+    method: str = "patches"  # "patches" | "flow" | "maximum" (experiments that must prove themselves on the bench)
+    device: str = "auto"  # "auto" | "cpu" | "gpu"
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, d: dict) -> StackSettings:
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
+
+@dataclass
+class Stack:
+    """One recording (or several) added up: linear, not sharpened. `half_a` and `half_b` are two stacks of different frames, made
+    apart from each other all the way: what both show is real."""
+
+    image: np.ndarray  # (h, w) or (h, w, 3)
+    half_a: np.ndarray
+    half_b: np.ndarray
+    weight: np.ndarray  # (h, w): how many frames' worth of light each pixel has; 0 where nothing was
+    time: float | None = None  # what moment it shows: the light's middle time
+    first: float | None = None
+    last: float | None = None
+    frames_used: int = 0
+    frames_total: int = 0
+    black: float | list = 0.0  # the sky's level in `image` (of each colour)
+    scale: float | None = None  # arcseconds per pixel of this picture
+    outline: Outline | None = None
+    surface: bool = False
+    meta: Meta = field(default_factory=Meta)
+    settings: StackSettings = field(default_factory=StackSettings)
+    info: dict = field(default_factory=dict)  # numbers and notes for the user and the log; JSON only
+
+    ARRAYS = ("image", "half_a", "half_b", "weight")
+
+    @property
+    def colour(self) -> bool:
+        return self.image.ndim == 3
+
+    def save(self, path: str | Path) -> Path:
+        path = Path(path)
+        head = {k: getattr(self, k) for k in ("time", "first", "last", "frames_used", "frames_total", "black", "scale", "surface", "info")}
+        head |= {"outline": asdict(self.outline) if self.outline else None, "meta": self.meta.to_json(), "settings": self.settings.to_json()}
+        part = path.with_name(path.name + ".part")
+        with open(part, "wb") as f:
+            np.savez(f, head=np.array(json.dumps(head)), **{k: getattr(self, k) for k in self.ARRAYS})
+        part.replace(path)
+        return path
+
+    @classmethod
+    def load(cls, path: str | Path) -> Stack:
+        with np.load(path, allow_pickle=False) as z:
+            head = json.loads(str(z["head"]))
+            arrays = {k: z[k] for k in cls.ARRAYS}
+        o = head.pop("outline")
+        return cls(**arrays, outline=Outline(**o) if o else None, meta=Meta.from_json(head.pop("meta")),
+                   settings=StackSettings.from_json(head.pop("settings")), **head)
+
+
+@dataclass
+class FinishSettings:
+    """From a stack to a picture to look at. None: found by itself. Everything here can be changed without stacking again."""
+
+    auto: bool = True  # sharpening as far as the two halves agree
+    strength: float = 0.0  # -1 softer .. +1 sharper than found by itself
+    psf_fwhm: float | None = None  # the blur to take out, arcsec (px when the scale is not known)
+    method: str = "wiener"  # "wiener" | "richardson-lucy" | "none"
+    layers: list | None = None  # six of (amount, denoise), finest first; None: found by itself
+    denoise: float = 1.0  # 0 none .. 1 as measured .. 2
+    clean_limb: bool = True
+    balance: list | None = None  # factors for red, green, blue; None: from the object's known colour
+    saturation: float = 1.0
+    black: float | None = None
+    white: float | None = None
+    gamma: float | None = None
+    local_contrast: float = 0.0
+    even_limb: float = 0.0  # 0..1: limb darkening evened out
+    align_colours: bool = True
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, d: dict) -> FinishSettings:
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
+
+@dataclass
+class Picture:
+    """Finished: 0..1 for the screen (gamma is in it), (h, w) or (h, w, 3) red, green, blue."""
+
+    image: np.ndarray
+    settings: FinishSettings  # as used, with everything filled in that was found by itself
+    detail_arcsec: float | None = None  # the finest detail both halves agree on (px when the scale is not known)
+    curve: dict = field(default_factory=dict)  # for the graph: {"period_px": [...], "agreement": [...], "limit": 0.143}
+    certainty: np.ndarray | None = None  # (h, w) 0..1: how sure the fine detail is, place by place
+    info: dict = field(default_factory=dict)
