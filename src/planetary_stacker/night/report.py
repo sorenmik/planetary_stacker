@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import html
 import math
+import re
 import time
 from pathlib import Path
 
@@ -21,7 +22,8 @@ from .judge import rank, score
 from .plan import Piece, Plan, Row, size_text, time_text
 
 MARK = '<meta name="generator" content="Planetary Stacker'
-LARGE, SMALL = 760, 170  # px: the longer side of the first picture of an object, and of the others
+# px: the longer side of the first picture of an object, of the first one beside an animation, and of the others
+LARGE, BESIDE, SMALL = 760, 520, 170
 FILM_BYTES = 12e6  # a larger animation is not put into the page
 W, LEFT, RIGHT = 1100, 88, 14  # the timeline
 LANE = 40  # px: height of the seeing's and of the height's lane
@@ -160,14 +162,17 @@ def _pictures(r: Row) -> str:
             out.append(f"<figure><figcaption>{_t(p.title)}: {_t(f.name)}, too large for this page</figcaption></figure>")
     shown = {}
     for k, p in enumerate(still):
-        large = k == 0 and not films
-        src = _jpeg(p.files["picture"], LARGE if large else SMALL, whole=large or p.what == "mosaic")
+        large = k == 0 and (not films or p.what != "picture")
+        src = _jpeg(p.files["picture"], SMALL if not large else BESIDE if films else LARGE, whole=large or p.what == "mosaic")
         if src:
             shown[id(p)] = _figure(src, p, "large" if large else "small")
-    first = [shown.pop(id(still[0]))] if still and not films and id(still[0]) in shown else []
+    first = [shown.pop(id(still[0]))] if still and (not films or still[0].what != "picture") and id(still[0]) in shown else []
     out += first
+    # how the joined ones were made; of the single ones the table tells
+    told = [*films, *(still[:1] if first and still[0].what != "picture" else [])]
+    lines = "".join(f"<p class=muted>{_t(t)}</p>" for p in told for t in p.notes)
     small = [shown[id(p)] for p in sorted(still, key=lambda p: (order[p.what], p.sources[0].start or 0.0)) if id(p) in shown]
-    text = f"<div class=pics>{''.join(out)}</div>" if out else ""
+    text = f"<div class=pics>{''.join(out)}</div>{lines}" if out else ""
     return text + (f"<div class=pics style='margin-top:10px'>{''.join(small)}</div>" if small else "")
 
 
@@ -346,5 +351,10 @@ def _table(items: list[Item], of: dict[str, Piece], clock=None) -> str:
     return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
 
 
+# the folders in front of a name, and the drive or computer: "C:\\a\\b.ser", "\\\\nas\\a\\b.ser", "/a/b.ser"
+FOLDERS = re.compile(r"""(?<![\w.:/\\])(?:(?:[A-Za-z]:[\\/]|\\\\)(?:[^\\/:*?"<>|\r\n]+[\\/])*|/(?:[^/\s:"]+/)+)(?=[^\s\\/])""")
+
+
 def _t(s) -> str:
-    return html.escape(str(s), quote=True)
+    """Any text as it goes into the page: escaped, and with nothing of this computer's folders in it but the last name."""
+    return html.escape(FOLDERS.sub("", str(s)), quote=True)

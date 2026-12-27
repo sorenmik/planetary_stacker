@@ -12,7 +12,8 @@ import os
 import time
 from pathlib import Path
 
-from .plan import WORK, Piece, Plan, recipe_of
+from .items import DARK, FLAT
+from .plan import WORK, Piece, Plan, recipe_of, stacking_of
 
 log = logging.getLogger(__name__)
 
@@ -25,12 +26,18 @@ class BusyError(Exception):
 
 
 def key_of(p: Piece, options, store=None) -> str:
-    """Raises OSError when a recording is gone. What is made from stacks goes on without that one."""
+    """Raises OSError when a recording is gone. What is made from stacks goes on without that one. The flats and darks of the
+    recordings and what the user said about them count as well."""
     from ..pipeline import work_key
-    r = recipe_of(p.sources[0], store)
+    r, stacking = recipe_of(p.sources[0], store), stacking_of(p, store)
     files = [i.path for i in p.sources if not p.needs or i.path.exists()]
-    return work_key(files, {"what": p.what, "stack": r.stack.to_json(), "finish": r.finish.to_json(),
-                                                  "keep": sorted(p.keep), "same look": options.same_look if p.look else "each"})
+    use = [k for k, on in ((FLAT, stacking.use_flat), (DARK, stacking.use_dark)) if on]
+    files += {i.uses[k] for i in p.sources for k in use if k in i.uses and i.uses[k].exists()}
+    settings = {"what": p.what, "stack": stacking.to_json(), "finish": r.finish.to_json(), "keep": sorted(p.keep),
+                "same look": options.same_look if p.look else "each"}
+    said = {i.path.name: d for i in p.sources if (d := {k: v for k, v in (options.said.get(i.path) or {}).items()
+                                                        if v is not None})}
+    return work_key(files, {**settings, "said": said} if said else settings)
 
 
 def recipe_mark(recipe) -> str:
@@ -121,7 +128,7 @@ class State:
                 name = f.name
                 half = name.endswith(".part") or Path(name).stem.endswith(".part")  # (videos: film.part.mp4)
                 # (those choose their names)
-                ours = name.startswith(stem) or (what in ("animation", "mosaic") and f"-{what}" in name)
+                ours = name.startswith(stem) or (what in ("animation", "mosaic") and what in name)
                 with contextlib.suppress(OSError):
                     if half and ours and not name.startswith(".") and f.is_file() and f.stat().st_mtime > w.get("since", 0) - 5:
                         f.unlink()

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from statistics import median
 
@@ -52,16 +52,27 @@ class Options:
     page: bool = True  # a page about the night at the end
     off: list[str] = field(default_factory=list)  # rows not to make, by Row.id
     skip: list[str] = field(default_factory=list)  # recordings to leave out, by Item.name
+    # what the user knows better than the files, by the recording's path: any of "mid" (UTC seconds of its middle), "object",
+    # "north_deg", "mirrored", "scale" (arcsec per pixel)
+    said: dict[Path, dict] = field(default_factory=dict)
 
     def to_json(self) -> dict:
-        return asdict(self)
+        return {**asdict(self), "said": {str(p): dict(d) for p, d in self.said.items()}}
 
     @classmethod
     def from_json(cls, d: dict) -> Options:
         d = dict(d)
         if d.get("results") in ("beside", "folder"):  # (as the window keeps it, in two settings)
             d["results"] = str(d.get("results_folder") or "") if d["results"] == "folder" else ""
+        d["said"] = {Path(p): dict(v) for p, v in (d.get("said") or {}).items()}
         return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__ and v is not None})
+
+    def known(self, i: Item) -> dict[str, tuple]:
+        """What is known about a recording besides its files, for `pipeline.stack_file`: name -> (value, source)."""
+        out = {k: (v, "typed in") for k, v in (self.said.get(i.path) or {}).items() if v is not None}
+        if i.object and "object" not in out:
+            out["object"] = i.object, "file"  # (from the name of a folder)
+        return out
 
     @property
     def kept(self) -> tuple[str, ...]:
@@ -85,6 +96,7 @@ class Piece:
     units: float = 0.0  # how much work, see `units_of`
     seconds: float = 0.0  # estimated
     bytes: float = 0.0  # estimated: what it leaves on the disk
+    tile: bool = False  # one of a mosaic's: stacked as a surface, whatever is on it
     on: bool = True
     waits: str = ""  # why it is not made yet although it is on (watching: more recordings may belong to it)
     # filled in by run_plan
@@ -265,7 +277,9 @@ class Plan:
 
 def make_plan(night: Night, options: Options | None = None, store=None, speeds: Speeds | None = None) -> Plan:
     """store: the user's recipes (finish.recipe.Store); None: those that come with the program. Nothing is written."""
+    from .scan import as_said
     options, speeds = options or Options(), speeds or Speeds()
+    night = as_said(night, options.said) if options.said else night
     plan = Plan(night, options)
     for i in night.recordings:
         if not i.usable and i.name not in options.skip:
@@ -287,6 +301,10 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
             p.bytes = bytes_of(p, store)
     from .state import mark_finished
     mark_finished(plan, store)
+    if night.now:
+        names = [p.name for p in night.now]
+        plan.notes.append(f"{plural(len(names), 'recording is', 'recordings are')} still being written or copied, and left "
+                          f"out: {', '.join(names[:MANY])}{' ...' if len(names) > MANY else ''}")
     if not speeds.measured and plan.pieces:
         plan.notes.append("The time is a guess: this computer's speed is measured on the first recording")
     return plan
@@ -452,7 +470,7 @@ def _mosaic_row(m: Mosaic, span: Span, night: Night, options: Options) -> Row:
     skip = set(options.skip)
     keep = tuple(k for k in options.kept if k != "picture")  # (a tile alone is nothing to look at)
     tiles = [Piece("picture", f"Tile {t.index + 1} of {len(m.tiles)}", [t.best], _folder(t.best, row, options),
-                   _name_of(t.best), keep)
+                   _name_of(t.best), keep, tile=True)
              for t in m.tiles if t.best is not None and t.best.name not in skip]
     items = [i for p in tiles for i in p.sources]
     row.pieces = list(tiles)
@@ -534,6 +552,12 @@ def recipe_of(i: Item, store=None):
     from ..pipeline import object_key
     m, key = i.meta.get_value, object_key(i.meta, i.path.stem) if i.object == "sun" else i.object
     return store.best(key, m("telescope"), m("camera")) if store is not None else built_in(key)
+
+
+def stacking_of(p: Piece, store=None):
+    """The StackSettings a piece is stacked with."""
+    s = recipe_of(p.sources[0], store).stack
+    return replace(s, surface=True) if p.tile else s
 
 
 def _out_px(i: Item, store) -> float:

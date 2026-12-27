@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from ..io.names import object_of
 from ..jobs import Job
-from . import groups, judge
+from . import groups, judge, masters
 from .items import DARK, FLAT, TIMES, Item, Night, Problem, Result, body_name, by_time
 from .quick import PART, read_item, stamp_of
 
@@ -26,6 +27,7 @@ RECORDINGS = (".ser", ".avi")
 RESULTS = "stacked"  # our results beside the recordings: not looked at for recordings
 SKIP = {"$RECYCLE.BIN", "System Volume Information", RESULTS}
 QUIET_S = 120.0  # a file that nobody has written to for so long is not being recorded any more
+SETTLED_S = 10.0  # ... an .avi: whether it is whole cannot be seen quickly
 THREADS = 6
 
 
@@ -73,11 +75,50 @@ def scan_folder(folder: str | Path, job: Job | None = None, previous: Night | No
     job.step(0.92, "What belongs together")
     judge.look(night)
     groups.find(night, tiles)
+    masters.find(night, previous)
     night.results = _results(projects, previous)
     _mark_finished(night)
     night.seconds = time.perf_counter() - t0
     job.step(1.0)
     return night
+
+
+def as_said(night: Night, said: dict) -> Night:
+    """The night as it is with what the user said about recordings: path -> {"mid": UTC seconds, "object": ...}. What the night
+    has already (the window puts it there itself) changes nothing; else the groups are found anew, in a copy."""
+    told = {Path(p): d for p, d in said.items()}
+    new = {id(i): _told(i, told[i.path]) for i in night.recordings if told.get(i.path)}
+    if all(v is None for v in new.values()):
+        return night
+    wanted = {i.path for s in night.nights for i in s.items}
+    items = [new.get(id(i)) or replace(i) for i in night.recordings]
+    for i in items:
+        i.problems, i.finished = list(i.found), []
+    out = replace(night, recordings=by_time(items), notes=[])
+    out.calibration = [i for i in out.recordings if i.kind in (FLAT, DARK)]
+    _heights(out, same=True)
+    judge.look(out)
+    groups.find(out, [m.file for m in night.mosaics if m.file is not None])
+    masters.find(out, night)
+    out.notes = list(dict.fromkeys([*night.notes, *out.notes]))
+    out.nights = [s for s in out.nights if any(i.path in wanted for i in s.items)]  # (perhaps only one of them was asked for)
+    _mark_finished(out)
+    return out
+
+
+def _told(i: Item, d: dict) -> Item | None:
+    """The recording with what was said about it; None when it is known like that already."""
+    mid, body = d.get("mid"), d.get("object") or i.object
+    moved = mid is not None and (i.mid is None or abs(i.mid - mid) > 0.001)
+    if not moved and body == i.object:
+        return None
+    out = replace(i, object=body, height=None)
+    if moved:
+        before = i.mid if i.mid is not None else mid
+        out.mid = mid
+        out.start, out.end = (mid if t is None else t + mid - before for t in (i.start, i.end))
+        out.found = tuple(p for p in i.found if p.kind != TIMES)
+    return out
 
 
 def _find(root: Path, results: Path | None, night: Night) -> tuple[list[Path], list[Path], list[Path]]:
@@ -110,27 +151,39 @@ def _projects(folder: Path) -> Iterator[Path]:
 
 
 def _growing(path: Path) -> bool:
-    """Somebody is still writing it: the imager gives its files their name at the end, other programs write the header last."""
+    """Somebody is still writing or copying it. The imager gives its files their name at the end, other programs write the
+    number of frames last, and of a copy a part is missing. Nothing that rested for two minutes counts as growing: then it is
+    a recording that was broken off."""
     try:
         st = os.stat(path)
-    except OSError:
-        return False
-    if path.name.lower().endswith(PART):
-        return time.time() - st.st_mtime < QUIET_S
-    if time.time() - st.st_mtime > QUIET_S or path.suffix.lower() != ".ser" or path.with_suffix(".txt").exists():
-        return False
-    try:
+        if time.time() - st.st_mtime > QUIET_S:
+            return False
+        if path.name.lower().endswith(PART):
+            return True
+        if path.suffix.lower() != ".ser":
+            return time.time() - st.st_mtime < SETTLED_S
         with open(path, "rb") as f:
-            head = f.read(42)
+            head = f.read(178)
+            if len(head) < 178:
+                return True
+            colour, _, w, h, bits, n = struct.unpack("<6i", head[18:42])
+            if n <= 0:
+                return True
+            if st.st_size < 178 + n * w * h * (3 if colour in (100, 101) else 1) * (2 if bits > 8 else 1):
+                return head.startswith(b"LUCAM")
+            f.seek(-min(4096, st.st_size), os.SEEK_END)
+            return not any(f.read(4096))  # (Windows gives a copy its full size at once; what has not come yet is zero)
+    except FileNotFoundError:
+        return False
     except OSError:  # (locked by the program that writes it)
         return True
-    return len(head) < 42 or int.from_bytes(head[38:42], "little", signed=True) <= 0
 
 
 def _still_changing(item: Item) -> Item:
     """It was written to while it was read: what was read may be wrong, and it must be read again the next time."""
     item.stamp = ()
-    item.notes.append("The file changed while it was read. It is looked at again at the next refresh")
+    if item.usable:
+        item.notes.append("The file changed while it was read. It is looked at again at the next refresh")
     return item
 
 

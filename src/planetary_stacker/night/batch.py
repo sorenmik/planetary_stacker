@@ -28,7 +28,7 @@ from ..jobs import Job, Stopped
 from ..model import FinishSettings, Stack
 from . import judge
 from .items import plural
-from .plan import SPARE, WORK, Piece, Plan, Row, free_bytes, recipe_of, size_text, time_text
+from .plan import SPARE, WORK, Piece, Plan, Row, free_bytes, recipe_of, size_text, stacking_of, time_text
 from .speed import Speeds
 from .state import BusyError, State, key_of
 
@@ -67,7 +67,8 @@ class Report:
     failed: list[Piece] = field(default_factory=list)  # `piece.problem` says why
     left_out: list[Piece] = field(default_factory=list)  # because what they need failed
     stopped: bool = False  # by the user
-    halted: str = ""  # why the whole was given up (the disk is full, another program works here)
+    halted: str = ""  # why the whole was given up (the disk is full or gone, another program works here)
+    away: bool = False  # ... because the disk is gone: it may come back
     seconds: float = 0.0
     page: Path | None = None  # the page about the night
 
@@ -124,15 +125,16 @@ class _Run:
             r.stopped = True
             self._tell("stopped", "Stopped. The next run goes on from here")
         except _Halt as e:
-            r.halted = str(e)
+            r.halted, r.away = str(e), e.away
             self._tell("note", str(e))
         finally:
             with contextlib.suppress(OSError):
                 self._clear_work()
             for s in self.states.values():
-                s.close()
+                with contextlib.suppress(OSError):
+                    s.close()
         r.seconds = time.perf_counter() - t0
-        if self.plan.options.page and (r.made or r.before) and not r.stopped:
+        if self.plan.options.page and (r.made or r.before) and not r.stopped and not r.away:
             self._page()
         if not r.stopped:
             with contextlib.suppress(Stopped):
@@ -153,6 +155,8 @@ class _Run:
                     self.report.before.insert(0, p)
                     continue
             except OSError as e:
+                if gone := self._away(p):
+                    raise _Halt(gone, away=True) from e
                 self._failed(p, e)
                 continue
             needed |= {id(q) for q in p.needs}
@@ -205,8 +209,9 @@ class _Run:
             except BusyError as e:
                 raise _Halt(str(e)) from e
             except OSError as e:
-                raise _Halt(f"The results cannot be written to {p.folder} ({e.strerror or e}). Choose another folder for "
-                            f"them") from e
+                gone = self._away(p)
+                raise _Halt(gone or f"The results cannot be written to {p.folder} ({e.strerror or e}). Choose another folder "
+                                    f"for them", away=bool(gone)) from e
             self.states[p.folder] = s
         return self.states[p.folder]
 
@@ -240,8 +245,11 @@ class _Run:
         except Exception as e:  # noqa: BLE001  (whatever it is, the others are still made)
             with contextlib.suppress(OSError):
                 state.broken_off()
+            if below(e) is not None and (gone := self._away(p)):
+                p.state = "waiting"  # (it is not the recording's fault)
+                raise _Halt(gone, away=True) from e
             self._failed(p, e)
-            if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+            if is_full(e):
                 raise _Halt(f"The disk with {p.folder} is full. Make room and start again: what is finished stays") from e
             return
         p.state = "done"
@@ -250,6 +258,13 @@ class _Run:
             self.speeds.learn(p.what, p.units, p.took)
         said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else [])
         self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({p.took:.0f} s)", *said]), p)
+
+    def _away(self, p: Piece) -> str:
+        """Why nothing at all can be read or written any more, "" when it can."""
+        night = self.plan.night.folder
+        gone = night if not _there(night) else p.folder if not any(_there(d) for d in (p.folder, *p.folder.parents)) else None
+        return "" if gone is None else (f"{gone} is not there any more: was the disk taken out, or the connection lost? Start "
+                                        f"again when it is back: what is finished stays")
 
     def _failed(self, p: Piece, e: BaseException) -> None:
         p.state, p.problem = "failed", in_words(e)
@@ -284,10 +299,8 @@ class _Run:
     def _picture(self, p: Piece, job: Job, state: State, key: str) -> None:
         from .. import pipeline
         i, recipe = p.sources[0], self._recipe(p, state)
-        stack, notes = pipeline.stack_file(i.path, recipe.stack, job.part(0.0, 0.9))
-        if i.object and not stack.meta.get_value("object"):  # (known here from the name of a folder)
-            stack.meta.put("object", i.object, "file")
-            notes += pipeline.place(stack)
+        recipe = replace(recipe, stack=stacking_of(p, self.store))
+        stack, notes = pipeline.stack_file(i.path, recipe.stack, job.part(0.0, 0.9), known=self.plan.options.known(i))
         self._finish(p, job.part(0.9, 1.0), state, key, stack, recipe, notes)
 
     def _derotated(self, p: Piece, job: Job, state: State, key: str) -> None:
@@ -331,8 +344,13 @@ class _Run:
         tiles = [q for q in p.needs if q.project is not None]
         files = [p.mosaic.file] if p.mosaic is not None and p.mosaic.file is not None else []
         made = make_mosaic([*files, *(q.project for q in tiles)], p.folder, job)
+        for kind in set(made.files) - set(p.keep):  # (it writes them all)
+            made.files.pop(kind).unlink(missing_ok=True)
         p.files = {k: Path(f) for k, f in made.files.items()}
-        p.notes += list(getattr(made, "notes", []))
+        notes = [t for t in made.notes if not t.startswith("The mosaic will be ")]  # (it is there now)
+        p.notes += notes[-1:] + notes[:-1]  # (how well the tiles fit is said last)
+        detail = made.picture.detail_arcsec
+        p.detail, p.detail_px = detail if detail and math.isfinite(detail) else None, not made.stack.scale
         gone = [q.title for q in p.needs if q.project is None]
         if gone:
             p.notes.append(f"Missing in it: {', '.join(gone)}")
@@ -418,6 +436,10 @@ def _which_way(stacks: list[Stack], job: Job) -> list[str]:
 class _Halt(Exception):
     """The rest would fail as well."""
 
+    def __init__(self, text: str, away: bool = False) -> None:
+        super().__init__(text)
+        self.away = away
+
 
 class _Pacer:
     """Leaves the computer to the imager while it records: fewer threads, and pauses between the pieces of the work."""
@@ -470,6 +492,28 @@ def judge_text(p: Piece) -> str:
     return f"detail to {p.detail:.1f} px" if p.detail_px else f"detail to {p.detail:.2f}″"
 
 
+def _there(folder: Path) -> bool:
+    try:
+        os.stat(folder)
+        return True
+    except OSError:
+        return False
+
+
+def below(e: BaseException | None) -> OSError | None:
+    """The system's own error in or under an error of ours."""
+    while e is not None and not isinstance(e, OSError):
+        e = e.__cause__
+    return e
+
+
+def is_full(e: BaseException) -> bool:
+    """The disk is full, or what the user may use of it."""
+    o = below(e)
+    full = errno.ENOSPC, getattr(errno, "EDQUOT", -1)
+    return o is not None and (o.errno in full or getattr(o, "winerror", 0) in (39, 112, 1295))
+
+
 def is_plain(e: BaseException) -> bool:
     """The other parts' own errors, and ValueErrors, are written for the user."""
     return isinstance(e, (OSError, MemoryError, ValueError)) or (type(e).__module__.startswith("planetary_stacker")
@@ -484,7 +528,7 @@ def in_words(e: BaseException) -> str:
         return f"No permission to read or write {e.filename or 'a file'}. Is it open in another program?"
     if isinstance(e, FileNotFoundError):
         return f"{e.filename or 'A file'} is not there any more. Was it moved, or the disk taken out?"
-    if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+    if is_full(e):
         return "The disk is full"
     if isinstance(e, OSError):
         return e.strerror or str(e)

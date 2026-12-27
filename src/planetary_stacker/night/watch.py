@@ -125,7 +125,7 @@ class Watcher:
                 new.append(i)
         plan = make_plan(night, self.options, self.store, self.speeds)
         for r in plan.rows:
-            why = self._incomplete(r)
+            why = self._incomplete(r, plan.night)
             for p in r.pieces:
                 if any(i.path not in self.arrived for i in p.sources):
                     p.waits = "It is still being written"
@@ -145,16 +145,16 @@ class Watcher:
             return self.clock() - i.stamp[0][2] / 1e9 > SETTLED_S
         return self.clock() - self._stamps[i.path][1] >= SETTLED_S
 
-    def _incomplete(self, r: Row) -> str:
+    def _incomplete(self, r: Row, night: Night) -> str:
         """Why more recordings may still belong to this object, "" when they do not."""
-        if self.night.now:
+        if night.now:
             return "Something is being recorded"
         last = max((self.arrived.get(i.path, 0.0) for i in r.items), default=0.0)
         if r.mosaic is not None:
             return "" if _whole(r.mosaic) or self.clock() - last > QUIET_S else "The mosaic is not complete yet"
         mine = {id(i) for i in r.items}
         wait = QUIET_S
-        for s in self.night.sequences:
+        for s in night.sequences:
             if id(s.items[-1]) in mine:
                 if s.planned and (s.items[-1].meta.get_value("sequence_index")
                                   or 0) >= s.planned and s.items[-1] is r.items[-1]:
@@ -218,7 +218,7 @@ def watch(folder: str | Path, options: Options | None = None, on_text: Callable[
                 w.failed(report.failed + report.left_out)
                 if report.stopped:
                     return 0
-                if report.halted:
+                if report.halted and not report.away:  # (when the disk is gone the next look waits for it)
                     return 1
             _wait(job, max(every, 0.0 if any(p.state == "done" for p in plan.pieces) else 20 * (time.monotonic() - t0)))
     except Stopped:

@@ -83,6 +83,7 @@ class Item:
     notes: list[str] = field(default_factory=list)
     meta: Meta = field(default_factory=Meta)
     finished: list[Path] = field(default_factory=list)  # pictures made from this recording alone earlier
+    uses: dict[str, Path] = field(default_factory=dict)  # the flat and the dark that belong to it: "flat", "dark"
     found: tuple[Problem, ...] = ()  # those of the problems that the file itself shows (the others come from comparing)
     stamp: tuple = ()  # sizes and dates of its files: the same stamp, the same content
 
@@ -216,6 +217,7 @@ class Night:
     notes: list[str] = field(default_factory=list)
     site: tuple[float, float] | None = None  # latitude, longitude (east positive) the heights were worked out for
     seconds: float = 0.0  # how long the reading took
+    beside: dict = field(default_factory=dict)  # recordings of neighbouring folders, looked at for flats and darks (masters.py)
 
     @property
     def lights(self) -> list[Item]:

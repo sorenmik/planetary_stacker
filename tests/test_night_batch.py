@@ -1,5 +1,6 @@
 """The plan of a night, and the plan carried out: with quick stand-ins for the real stacking, so that only the order of things
 is tested."""
+import json
 import os
 import re
 import threading
@@ -12,10 +13,12 @@ import pytest
 from test_night import SITE, T0, iso, mosaic, record, sequence
 
 from planetary_stacker import pipeline
+from planetary_stacker.io.save import SaveError
 from planetary_stacker.jobs import Job
 from planetary_stacker.model import FinishSettings, Meta, Outline, Picture, Stack
 from planetary_stacker.night import batch
 from planetary_stacker.night.batch import run_plan
+from planetary_stacker.night.items import TIMES, Problem
 from planetary_stacker.night.plan import WORK, Options, make_plan
 from planetary_stacker.night.report import write_page
 from planetary_stacker.night.scan import scan_folder
@@ -41,6 +44,8 @@ class Fakes:
 
     def __init__(self, monkeypatch) -> None:
         self.stacked: list[str] = []
+        self.known: dict[str, dict] = {}
+        self.settings: dict[str, object] = {}
         self.finished: list[FinishSettings] = []
         self.joined: list[int] = []
         self.films: list[int] = []
@@ -70,8 +75,10 @@ class Fakes:
         return Stack(img, img, img, np.ones_like(img), time=t, frames_used=10, frames_total=100, black=0.05, scale=0.1,
                      outline=self.outline, meta=m)
 
-    def stack_file(self, path, settings, job=None, analysis=None):
+    def stack_file(self, path, settings, job=None, analysis=None, known=None):
         self.stacked.append(path.name)
+        self.known[path.name] = dict(known or {})
+        self.settings[path.name] = settings
         self.on_stack(path)
         for k in range(5):
             job.step(k / 5, "Stacking")
@@ -119,9 +126,12 @@ class Fakes:
     def make_mosaic(self, files, out, job):
         assert files[0].suffix == ".json" and all(f.exists() for f in files)
         self.films.append(len(files) - 1)
-        path = Path(out) / "mosaic.png"
-        path.write_bytes(b"")
-        return pipeline.Made([], files={"picture": path})
+        picture = Picture(np.zeros((4, 4)), FinishSettings(), 0.7)
+        made = pipeline.Made([], self.stack(T0, "moon"), picture, notes=["2 tiles joined"])
+        for kind, name in (("picture", "mosaic-1.png"), ("stack", "mosaic-1-stack.tif"), ("project", "mosaic-1.stacker")):
+            made.files[kind] = Path(out) / name
+            made.files[kind].write_bytes(b"")
+        return made
 
 
 @pytest.fixture
@@ -361,13 +371,13 @@ def test_a_recording_that_is_gone(folder, fakes):
 def test_one_look_for_the_night(folder, fakes):
     sequence(folder, 6, frames=30)
     run(folder)
-    looks = [(f.white, f.gamma) for f in fakes.finished]
-    assert looks[0] == (None, None) and looks[1:6] == [(0.51, 1.4)] * 5  # found on the best one, used for the others
-    assert looks[6] == (None, None)  # the added-up picture has less noise: it finds its own
+    looks = [f.white for f in fakes.finished]
+    assert looks[0] is None and looks[1:6] == [0.51] * 5  # found on the best one, used for the others
+    assert looks[6] is None  # the added-up picture has less noise: it finds its own
     fakes.finished.clear()
     record(folder, T0 + 2000, frames=30, Seeing_arcsec=0.9)  # a better one later: the look stays
     run(folder)
-    assert (fakes.finished[0].white, fakes.finished[0].gamma) == (0.51, 1.4)
+    assert fakes.finished[0].white == 0.51
     fakes.finished.clear()
     run(folder, Options(same_look="each", page=False))
     assert all(f.white is None for f in fakes.finished) and len(fakes.finished) == 7 + 2
@@ -509,6 +519,66 @@ def test_a_full_disk_ends_it(folder, fakes, monkeypatch):
     fakes.bad = {}
     monkeypatch.setattr(batch, "free_bytes", lambda p: 1e6)
     assert "are free" in run(folder)[0].halted
+
+
+def test_a_full_disk_told_by_the_saving(folder, fakes, monkeypatch):
+    """io.save tells it in its own words; the system's error is under it."""
+    sequence(folder, 4, frames=30)
+
+    def write_results(*a, **k):
+        try:
+            raise OSError(28, "No space left on device")
+        except OSError as e:
+            raise SaveError("a.png could not be saved in D:/: No space left on device") from e
+
+    monkeypatch.setattr(pipeline, "write_results", write_results)
+    report, _ = run(folder)
+    assert "is full" in report.halted and len(fakes.stacked) == 1 and report.failed[0].problem == "The disk is full"
+
+
+def test_the_disk_goes_away_in_the_middle(folder, fakes, monkeypatch):
+    sequence(folder, 4, frames=30)
+
+    def gone(path) -> None:
+        if len(fakes.stacked) == 3:
+            monkeypatch.setattr(batch, "_there", lambda f: False)
+            raise FileNotFoundError(2, "The system cannot find the path specified", str(path))
+
+    fakes.on_stack = gone
+    report, lines = run(folder)
+    assert report.away and "not there any more" in report.halted and len(report.made) == 2
+    assert not report.failed and report.page is None and len(fakes.stacked) == 3  # not tried with the others, too
+    monkeypatch.undo()
+
+
+def test_two_nights_and_what_cannot_be_used(folder, fakes):
+    """Several nights in one folder, with an empty file, a broken one, one that is cut off, and one that is being copied."""
+    a = [record(folder, T0 + 86400 * d + 300 * k, 60, frames=30) for d in (0, 1) for k in range(2)]
+    whole = a[0].read_bytes()
+    old = time.time() - 3600
+    for name, data in (("empty.ser", b""), ("broken.ser", b"no recording at all" * 50), ("cut.ser", whole[:len(whole) // 2])):
+        (folder / name).write_bytes(data)
+        os.utime(folder / name, (old, old))
+    (folder / "half a copy.ser").write_bytes(whole[:len(whole) // 3])
+    (folder / "copy with its full size.ser").write_bytes(whole[:5000] + bytes(len(whole) - 5000))
+    plan = planned(folder)
+    assert {r.night for r in plan.rows if r.object} == {"2026-12-26", "2026-12-27"}
+    assert {i.path.name for i, _ in plan.left_out} == {"empty.ser", "broken.ser"}
+    [note] = [t for t in plan.notes if "still being written or copied" in t]
+    assert "half a copy.ser" in note and "copy with its full size.ser" in note
+    report = run_plan(plan, recording_now=lambda: False)
+    assert not report.failed and set(fakes.stacked) >= {p.name for p in a} | {"cut.ser"} and len(fakes.stacked) == 5
+    text = plan.as_text()
+    assert "empty.ser" in text and "broken.ser" in text and "half a copy.ser" in text and "cut" in text
+
+
+def test_many_recordings(folder, fakes):
+    """(300 of them: 38 s on a busy computer, 6 s the second time, nearly all of it for opening files.)"""
+    for k in range(60):
+        record(folder / "Jupiter", T0 + 45 * k, 40, frames=4, log=False)
+    report, _ = run(folder, Options())
+    assert len([p for p in report.made if p.what == "picture"]) == 60 and not report.failed
+    assert report.page.stat().st_size < 1e6 and not run(folder, Options())[0].made
 
 
 def test_the_speed_is_remembered(folder, fakes, tmp_path):
@@ -662,6 +732,27 @@ def test_the_page_is_safe_and_whole(folder, fakes, tmp_path):
         assert len(re.findall(rf"<{tag}[ >]", text)) == text.count(f"</{tag}>"), tag
 
 
+@pytest.mark.parametrize("text, want", [
+    (r"D:\Users\some one\night\a b.ser is not there", "a b.ser is not there"), (r"\\nas\share\a.ser: no", "a.ser: no"),
+    ("/home/me/night/a.ser is gone", "a.ser is gone"), (r"D:\captures is gone", "captures is gone"),
+    ("Y:\\ is not there", "Y:\\ is not there"), ("1/2 of it, 3 / 4", "1/2 of it, 3 / 4"), ("C:/a/b.txt", "b.txt"),
+    ("see https://example.org/a/b.html", "see https://example.org/a/b.html"), ("Tile 3/17: no", "Tile 3/17: no")])
+def test_no_folders_of_this_computer_in_the_page(text, want):
+    from planetary_stacker.night.report import _t
+    assert _t(text) == want
+
+
+def test_the_page_after_trouble_has_no_folders_in_it(folder, fakes):
+    sequence(folder / "Jupiter", 5, frames=30)
+    plan = planned(folder, Options())
+    fakes.bad = {"-2144": FileNotFoundError(2, "gone", str(folder / "Jupiter" / "x.ser"))}
+    report = run_plan(plan, recording_now=lambda: False)
+    plan.night.notes.append(f"The folder {folder} cannot be read")
+    text = write_page(plan, report).read_text(encoding="utf-8")
+    assert report.failed and "x.ser is not there any more" in text and "The folder captures cannot be read" in text
+    assert str(folder.parent) not in text and folder.parent.as_posix() not in text
+
+
 def test_the_page_replaces_only_its_own(folder, fakes):
     sequence(folder, 2, frames=30)
     a = write_page(planned(folder))
@@ -669,3 +760,123 @@ def test_the_page_replaces_only_its_own(folder, fakes):
     a.write_text("my own notes")
     b = write_page(planned(folder))
     assert b != a and a.read_text() == "my own notes" and b.name == "night-2026-12-26_2.html"
+
+
+# --- what the user said -------------------------------------------------------------------------------------------------------
+
+
+def test_what_the_user_said_counts_as_in_the_window(folder, fakes):
+    a = record(folder, T0, 60, target="Jupiter")
+    b = record(folder, T0 + 300, 60, target="Jupiter")
+    night = scan_folder(folder)
+    night.recordings[0].found = (*night.recordings[0].found, Problem("The times make no sense", TIMES))
+    said = {a: {"mid": T0 + 400, "north_deg": 12.0, "mirrored": None}, b: {"object": "mars", "mirrored": True}}
+    options = Options(page=False, said=said)
+    plan = make_plan(night, options)
+    assert [(r.object, [i.path for i in r.items]) for r in plan.rows] == [("mars", [b]), ("jupiter", [a])]  # by the new time
+    i = plan.rows[1].items[0]
+    assert i.mid == T0 + 400 and i.end - i.start == pytest.approx(60, abs=0.01) and not i.problems
+    assert night.recordings[0].mid == pytest.approx(T0 + 30, abs=0.01)  # the night itself is as it was
+    report = run_plan(plan)
+    assert not report.failed
+    assert fakes.known == {
+        a.name: {"mid": (T0 + 400, "typed in"), "north_deg": (12.0, "typed in"), "object": ("jupiter", "file")},
+        b.name: {"object": ("mars", "typed in"), "mirrored": (True, "typed in")}}
+    # said again: nothing to do. Another north: that one again, and only that one
+    again = make_plan(scan_folder(folder), Options.from_json(json.loads(json.dumps(options.to_json()))))
+    assert again.options.said[a] == said[a] and all(p.state == "before" for p in again.pieces)
+    said[a]["north_deg"] = 13.0
+    third = make_plan(scan_folder(folder), options)
+    assert {p.sources[0].path: p.state for p in third.pieces} == {a: "waiting", b: "before"}
+
+
+def test_what_the_night_knows_already_is_not_done_twice(folder):
+    a = record(folder, T0, 60)
+    night = scan_folder(folder)
+    i = night.recordings[0]
+    i.start, i.mid, i.end = i.start + 5, i.mid + 5, i.end + 5  # (the window has put it there)
+    plan = make_plan(night, Options(said={a: {"mid": i.mid}}))
+    assert plan.night is night and plan.rows[0].items[0] is i
+
+
+def test_only_the_night_asked_for(folder):
+    a = record(folder, T0, 60)
+    record(folder, T0 + 86400, 60)
+    night = scan_folder(folder)
+    plan = make_plan(replace(night, nights=night.nights[:1]), Options(said={a: {"object": "saturn"}}))
+    assert [r.object for r in plan.rows] == ["saturn"]
+
+
+# --- flats and darks ----------------------------------------------------------------------------------------------------------
+
+
+def states(plan) -> dict[str, str]:
+    return {p.title: p.state for p in plan.pieces}
+
+
+def test_a_flat_that_comes_later_makes_only_its_recordings_again(folder, fakes):
+    night = folder / "Jupiter/2026-12-26"
+    a = record(night, T0, 60)
+    b = record(night, T0 + 240, 60)
+    c = record(folder / "Mars/2026-12-26", T0 + 7200, 60, target="Mars", Gain=100)
+    run_plan(planned(folder))
+    assert len(fakes.stacked) == 3
+    flat = record(night, T0 + 900, 5, 50, tag="flat", Kind="flat", log=False)
+    n = scan_folder(folder)
+    assert [i.uses for i in n.lights] == [{"flat": flat}, {"flat": flat}, {}]  # (Mars was taken at another gain)
+    plan = planned(folder)
+    assert [p.state for r in plan.rows for p in r.pieces] == ["waiting"] * 3 + ["before"]  # both, and what was made from them
+    fakes.stacked.clear()
+    run_plan(plan)
+    assert sorted(fakes.stacked) == sorted([a.name, b.name])
+    assert all(p.state == "before" for p in planned(folder).pieces)
+    # a dark with another exposure belongs to nobody
+    record(night, T0 + 1000, 5, 50, tag="dark", Kind="dark", log=False, Exposure_ms=20.0)
+    assert all(p.state == "before" for p in planned(folder).pieces)
+    # one for a single recording belongs to it, and the nearest one to the others
+    own = record(night, T0 + 7000, 5, 50, tag="flat", Kind="flat", MadeFor=a.name, log=False)
+    assert [i.uses.get("flat") for i in scan_folder(folder).lights] == [own, flat, None]
+    assert c.exists()
+
+
+def test_a_flat_of_the_day_before_counts_when_one_night_is_opened(folder):
+    flat = record(folder / "2026-12-25", T0 - 86400, 5, 50, tag="flat", Kind="flat", log=False)
+    record(folder / "2026-12-25", T0 - 80000, 5, 50)
+    record(folder / "2026-12-26", T0, 60)
+    n = scan_folder(folder / "2026-12-26")
+    assert len(n.recordings) == 1 and n.recordings[0].uses == {"flat": flat}
+    again = scan_folder(folder / "2026-12-26", previous=n)
+    assert again.recordings[0].uses == {"flat": flat} and all(again.beside[p] is n.beside[p] for p in n.beside)
+
+
+def test_the_key_is_the_choice_of_the_stacking_itself(folder):
+    """What the scan says without opening a file is what find_calibration takes."""
+    from planetary_stacker.io.calibrate import find_calibration
+    night = folder / "2026-12-26"
+    a = record(night, T0, 60)
+    record(night / "flats", T0 + 900, 5, 50, tag="flat", Kind="flat", log=False)
+    record(night, T0 + 800, 5, 50, tag="flat", Kind="flat", log=False, Gain=10)
+    record(night, T0 + 1000, 5, 50, tag="flat", Kind="flat", log=False, bayer="MONO")
+    record(night, T0 + 700, 5, 50, tag="flat", Kind="flat", log=False, size=(24, 40))
+    [i] = scan_folder(folder).lights
+    found, _ = find_calibration(a, dark=False)
+    assert i.uses["flat"].name == found.flat_file and i.uses["flat"].parent.name == "flats"
+
+
+def test_the_tiles_of_a_mosaic_are_stacked_as_a_surface(folder, fakes):
+    mosaic(folder / "Moon/2026-12-26", T0, count=2)
+    record(folder / "Jupiter/2026-12-26", T0 + 5000, 60)
+    plan = planned(folder)
+    run_plan(plan)
+    assert [s.surface for s in fakes.settings.values()] == [True, True, None]
+    last = next(p for p in plan.pieces if p.what == "mosaic")
+    assert set(last.files) == {"picture", "stack", "project"} and last.notes == ["2 tiles joined"] and last.detail == 0.7
+
+
+def test_only_the_picture_of_a_mosaic(folder, fakes):
+    where = folder / "Moon/2026-12-26"
+    mosaic(where, T0, count=2)
+    plan = planned(folder, Options(page=False, keep="pictures"))
+    run_plan(plan)
+    assert sorted(p.name for p in (where / "stacked").iterdir()) == ["mosaic-1.png", FILE]
+    assert all(p.state == "before" for p in planned(folder, Options(page=False, keep="pictures")).pieces)

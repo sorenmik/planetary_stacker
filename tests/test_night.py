@@ -295,6 +295,7 @@ def test_broken_and_cut_off_files(tmp_path):
     os.utime(tmp_path / "text.ser", (T0, T0))
     cut = tmp_path / "cut.ser"
     cut.write_bytes(ok.read_bytes()[:178 + 100 * 24 * 32 + 50])
+    os.utime(cut, (T0, T0))
     n = scan_folder(tmp_path)
     of = {i.path.name: i for i in n.recordings}
     assert not of["text.ser"].usable and not of["empty.ser"].usable and kinds(of["text.ser"]) == {BROKEN}
@@ -365,6 +366,35 @@ def test_files_that_change_while_they_are_read(tmp_path, monkeypatch):
     assert not n.recordings[0].stamp
     monkeypatch.setattr(scan, "read_item", read_item)
     assert scan_folder(tmp_path, previous=n).recordings[0].stamp  # read again
+
+
+def test_a_file_another_program_holds_is_tried_again(tmp_path, monkeypatch):
+    from planetary_stacker.night import quick
+    record(tmp_path, T0, 60, 30)
+
+    def held(*_):
+        raise PermissionError(13, "Permission denied")
+
+    with monkeypatch.context() as m:
+        m.setattr(quick, "_Headers", held)
+        n = scan_folder(tmp_path)
+    assert n.recordings[0].has(BROKEN) and "another program" in n.recordings[0].problems[0]
+    n = scan_folder(tmp_path, previous=n)
+    assert n.recordings[0].frames == 30 and not n.recordings[0].has(BROKEN)
+
+
+def test_a_copy_that_is_not_whole_yet_is_left_out(tmp_path):
+    data = record(tmp_path / "a", T0, 60, 30).read_bytes()
+    zeros = bytes(len(data) - 9000)
+    for name, part in (("begun.ser", data[:100]), ("half.ser", data[:9000]), ("full size.ser", data[:9000] + zeros),
+                       ("whole.ser", data)):
+        (tmp_path / name).write_bytes(part)
+    n = scan_folder(tmp_path)
+    assert sorted(p.name for p in n.now) == ["begun.ser", "full size.ser", "half.ser"] and len(n.recordings) == 2
+    for p in n.now:  # nobody has written to them for a while
+        os.utime(p, (time.time() - 600,) * 2)
+    n = scan_folder(tmp_path)
+    assert not n.now and len(n.recordings) == 5
 
 
 def test_recordings_are_only_read(tmp_path):
