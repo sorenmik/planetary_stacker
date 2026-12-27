@@ -89,6 +89,27 @@ def false_colour(screen: np.ndarray, name: str) -> np.ndarray:
 
 
 @dataclass
+class Look:
+    """The levels of one finished picture, each against the brightness of the quiet Sun (the median of the disk, its limb
+    evened out), so that they can be given to the other pictures of a film: thin clouds dim the disk and the prominences
+    alike, and left to itself each picture would bring its own brightest place to the same brightness. None: found in the
+    picture itself. `finish_sun` puts the look that a picture got into Picture.info["look"] (as JSON, with "quiet": the
+    quiet Sun's brightness in that stack)."""
+
+    white: float | None = None  # the brightest place of the disk's curve (1.2: a fifth brighter than the quiet Sun)
+    dark: float | None = None  # the dark end of the disk's curve, below the quiet Sun (0.6: at 0.4 of its brightness)
+    top: float | None = None  # the brightest prominences
+    noise: float | None = None  # the noise beside the disk: what is below it stays dark
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, d: dict) -> Look:
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
+
+@dataclass
 class Outside:
     """What is beside the disk, without the glow around it."""
 
@@ -197,7 +218,8 @@ def _sharpened(stack: Stack, img, a, b, base, inside, fs: FinishSettings, c: Cir
     guess = tel.with_seeing(3.0)
     # (the limb is no help: the Sun's own edge is a few thousand km deep. Its surface has as much detail at every size down to
     # the granules, so its power falls more slowly toward small sizes than a planet's)
-    found = blur_.from_spectrum(d.freq, d.signal, d.noise, d.modes, guess, slope=SLOPE, sure=5.0) or guess
+    found = (blur_.from_frames(guess, stack.meta.get_value("seeing"), scale)
+             or blur_.from_spectrum(d.freq, d.signal, d.noise, d.modes, guess, slope=SLOPE, sure=5.0) or guess)
     if fs.psf_fwhm:
         found = found.with_seeing(float(fs.psf_fwhm) / (scale or 1.0))
     ring_k = d.freq.astype(np.float32)
@@ -223,9 +245,10 @@ def _sharpened(stack: Stack, img, a, b, base, inside, fs: FinishSettings, c: Cir
 
 
 def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: FinishSettings | None = None, job: Job | None = None,
-               steps: Steps | None = None) -> Picture:
+               steps: Steps | None = None, look: Look | None = None) -> Picture:
     """A finished picture of the Sun. steps: from `prepare` with the same settings for the light and the sharpening, when only
-    the rest was changed (then it is quick)."""
+    the rest was changed (then it is quick). look: the levels of another picture, for a film (see Look)."""
+    look = look or Look()
     s, fs, job = settings or SunSettings(), finish or FinishSettings(), job or Job()
     halpha = is_sun_halpha(stack.meta) if s.halpha is None else s.halpha
     st = steps or prepare(stack, s, fs, job.part(0.0, 0.85))
@@ -241,7 +264,8 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
         inner = (d < 0.97) & seen
     else:
         disk, d, inner = x, None, seen
-    screen, white = _disk_curve(disk, inner, s.contrast, halpha, fs)
+    screen, white, quiet, dark = _disk_curve(disk, inner, s.contrast, halpha, fs, look)
+    got = Look(white / quiet, dark)
     if s.invert:
         screen = np.where(d < 1.0 if d is not None else True, 0.98 - 0.9 * screen, screen)
     info = {"sun": s.to_json(), "halpha": halpha, "blur_px": st.blur_px, "detail_px": st.detail_px,
@@ -250,12 +274,18 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
         info["rings"] = {"strength": st.rings.strength, "period_px": st.rings.period_px, "share": st.rings.share}
     info["uneven"] = float(np.percentile(st.even[inner], 98) / np.percentile(st.even[inner], 2) - 1) if inner.any() else 0.0
     if st.outside is not None:
-        outside = _prominences(x, st.outside, s.prominences)
+        o = st.outside
+        if look.top is not None:
+            o = replace(o, top=look.top * quiet, noise=(look.noise if look.noise is not None else o.noise / quiet) * quiet)
+        got.top, got.noise = o.top / quiet, o.noise / quiet
+        # in white light there is nothing to see beside the disk: lifting it would only show the noise
+        outside = _prominences(x, o, s.prominences) if halpha else np.zeros_like(screen)
         soft = max(1.5, c.width) / c.radius
         t = np.clip((d - 1) / soft, 0, 1)
         t = t * t * (3 - 2 * t)
         screen = screen * (1 - t) + outside * t
-        info["prominences_top"] = st.outside.top / st.outside.middle  # against the middle of the disk
+        info["prominences_top"] = o.top / o.middle  # against the middle of the disk
+    info["look"] = {**got.to_json(), "quiet": quiet}
     screen = np.where(seen, np.clip(screen, 0, 1), 0).astype(np.float32)
     colour = s.colour if s.colour != "auto" else ("gold" if halpha else "yellow")
     out = false_colour(screen, colour).astype(np.float32)
@@ -269,10 +299,10 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
     return Picture(out, used, st.detail_px * scale if scale else st.detail_px, {}, None, info)
 
 
-def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bool,
-                fs: FinishSettings) -> tuple[np.ndarray, float]:
+def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bool, fs: FinishSettings,
+                look: Look | None = None) -> tuple[np.ndarray, float, float, float]:
     """The disk on the screen: the quiet Sun at a middle brightness, spots dark, bright areas not burnt out. And the white
-    level."""
+    level, the quiet Sun's brightness and the dark end of the curve (below the quiet Sun, as a part of it)."""
     v = disk[inner]
     v = v[:: max(1, v.size // 400000)]
     quiet = float(np.median(v))
@@ -282,6 +312,10 @@ def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bo
     up, dn = max(0.03, hi / quiet - 1), max(0.03, 1 - lo / quiet)
     if fs.white:
         up = max(0.01, float(fs.white) / quiet - 1)
+    if look is not None and look.white is not None:
+        up = max(0.01, float(look.white) - 1)
+    if look is not None and look.dark is not None:
+        dn = max(0.03, float(look.dark))
     # steep around the quiet Sun, bending toward the brightest and the darkest places
     slope = contrast * (1.6 if halpha else 1.1)
     top, low = 0.97 - mid, mid - 0.02
@@ -289,11 +323,17 @@ def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bo
     def bend(z, room, reach):  # from 0 with the slope wanted to `room` at `reach`
         k = max(1e-3, slope / room - 1 / reach)
         return room * z * (1 + k * reach) / (reach * (1 + k * z)) if slope * reach > room else slope * z
-    out = np.where(q >= 0, mid + bend(np.minimum(np.maximum(q, 0), 3 * up), top, up),
-                   mid - bend(np.minimum(np.maximum(-q, 0), 1.0), low, max(dn, 0.35)))
+    def held(v, room):
+        # the last part of the way to black or white is never reached: the middle of a pore or a spot, and what the
+        # sharpening made darker than it was, keeps its shades and soft edges and is not cut off flat
+        start = 0.8 * room
+        return np.where(v > start, start + (room - start) * (1 - np.exp(-(v - start) / (room - start))), v)
+
+    out = np.where(q >= 0, mid + held(bend(np.minimum(np.maximum(q, 0), 3 * up), top, up), top),
+                   mid - held(bend(np.minimum(np.maximum(-q, 0), 1.5), low, max(dn, 0.35)), low))
     if fs.gamma:
         out = np.power(np.clip(out, 0, 1), 2.2 / float(fs.gamma))
-    return np.clip(out, 0, 1).astype(np.float32), quiet * (1 + up)
+    return np.clip(out, 0, 1).astype(np.float32), quiet * (1 + up), quiet, dn
 
 
 def _outside(x: np.ndarray, c: Circle, d: np.ndarray, seen: np.ndarray) -> Outside:

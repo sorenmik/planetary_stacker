@@ -19,7 +19,8 @@ WHEN = datetime(2026, 1, 10, 22, 0, tzinfo=timezone.utc)  # Jupiter at oppositio
 
 def planet(key: str = "jupiter", radius_px: float = 100.0, shape: tuple[int, int] = (300, 320), when: datetime = WHEN,
            level: float = 0.6) -> tuple[np.ndarray, Outline, float]:
-    """(truth, outline, arcsec per pixel): the planet drawn sharp, linear, red-green-blue, brightest value `level`. North is up."""
+    """(truth, outline, arcsec per pixel): the planet drawn sharp, linear, red-green-blue, brightest value `level`. North is
+    up."""
     from planetary_imager.bodies.ephemeris import view
     from planetary_imager.bodies.render import render
     bv = view(key, when)

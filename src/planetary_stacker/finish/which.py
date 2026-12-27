@@ -2,7 +2,8 @@
 
     finisher_for(stack).finish(settings)      a planet, a part of the Moon: finish.Finisher
                                               the Sun: sun.finish (its limb evened out, prominences, its usual colour)
-                                              a mosaic with empty places: these are filled in for the sharpening, then black again
+                                              a mosaic with empty places: these are filled in for the sharpening, then black
+                                              again
                                               a mosaic too large for one piece: mosaic.large, block by block
 
 All of them have `finish`, `versions` (choose by eye) and `before` (the stack with the same light and colour, not sharpened).

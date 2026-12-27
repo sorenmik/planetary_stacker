@@ -2,8 +2,9 @@
 
 The blur is described by its transfer function (how much of the contrast of a pattern is left, for each pattern size):
 
-* the telescope: a round opening with a round shadow in the middle (the secondary mirror). Its transfer function follows from the
-  aperture, the obstruction and the wavelength (the autocorrelation of the opening; Goodman, "Introduction to Fourier Optics");
+* the telescope: a round opening with a round shadow in the middle (the secondary mirror). Its transfer function follows from
+  the aperture, the obstruction and the wavelength (the autocorrelation of the opening; Goodman, "Introduction to Fourier
+  Optics");
 * the air and what is left of the frames' movement: exp(-(k / k0) ** shape). shape 5/3 is the long-exposure blur of Kolmogorov
   turbulence (Fried 1966), 2 a Gaussian; stacks of chosen frames lie in between and below (a sharp core with a wide skirt).
 
@@ -67,7 +68,7 @@ class Blur:
     shape: float = 5 / 3
     cutoff: tuple[float, ...] | None = None
     obstruction: float = 0.0
-    source: str = "assumed"  # "limb" | "detail" | "telescope" | "typed in" | "assumed"
+    source: str = "assumed"  # "limb" | "detail" | "seeing" | "telescope" | "typed in" | "assumed"
 
     def otf(self, k: np.ndarray, channel: int = 0) -> np.ndarray:
         """How much contrast is left at |k| cycles per pixel."""
@@ -100,7 +101,11 @@ class Blur:
         # the profile through the centre of a round blur: Hankel transform, here by summing rings
         r = np.arange(0, 400) * 0.125
         otf = self.otf(k.astype(np.float32), channel).astype(np.float64)
-        prof = np.array([np.sum(otf * k * _j0(2 * math.pi * k * ri)) for ri in r])
+        prof = np.zeros(0)
+        for i in range(0, len(r), 40):  # (outwards only as far as needed)
+            prof = np.append(prof, _j0(2 * math.pi * r[i:i + 40, None] * k[None, :]) @ (otf * k))
+            if (prof < 0.5 * prof[0]).any():
+                break
         prof /= prof[0]
         below = np.nonzero(prof < 0.5)[0]
         if not len(below):
@@ -149,6 +154,32 @@ def from_telescope(aperture_mm: float | None, obstruction: float | None, scale_a
     return Blur(seeing_px, shape, None, 0.0, "assumed")
 
 
+STACKED = 0.42  # the air's blur left in a stack, of the seeing of its frames, when the telescope is not known
+STACKED_PER = 0.135  # the same for each time that the seeing is wider than the telescope's own blur
+STACKED_SHAPE = 1.2
+
+
+def from_frames(base: Blur, seeing_arcsec: float | None, scale_arcsec: float | None) -> Blur | None:
+    """The air's blur left in a stack, from the seeing that Planetary Imager measured while recording; None when it is not
+    known.
+
+    A stack is made of the better frames, laid on each other piece by piece, which takes out the part of the seeing that
+    moves the picture: a sharp core is left, with wide wings. How much is left depends on how many times wider the seeing
+    is than the telescope's own blur (Fried 1966: with a small telescope most of the seeing is movement). For where
+    there is no limb to measure (surfaces, Saturn with open rings): there the detail alone cannot say how wide the blur is.
+    The numbers are set on the test bench's recordings against the truth: the Sun with 150 mm (seeing 1.8 times the
+    telescope's blur: a quarter of it left), the Moon and Saturn with 280 mm (3 times: 0.4 left). That is three recordings,
+    and one way of making them: a rule of thumb. (At 3 times, 0.5 costs the Moon and Saturn 4 points of 100, 0.6 ten.)"""
+    if not seeing_arcsec or not scale_arcsec:
+        return None
+    seeing = float(seeing_arcsec) / float(scale_arcsec)
+    part = STACKED
+    if base.cutoff:
+        middle = base.cutoff[min(1, len(base.cutoff) - 1)]
+        part = float(np.clip(STACKED_PER * seeing * middle / 1.03, 0.2, 0.6))
+    return replace(base, seeing=part * seeing, shape=STACKED_SHAPE, source="seeing")
+
+
 def nelder_mead(f, x0: list[float], step: list[float], iters: int = 200, tol: float = 1e-5) -> tuple[np.ndarray, float]:
     """A small downhill simplex search (Nelder & Mead 1965): the lowest point of f near x0."""
     n = len(x0)
@@ -193,15 +224,16 @@ def from_spectrum(freq: np.ndarray, signal: np.ndarray, noise: np.ndarray, modes
     resort where there is no limb, and a check on the limb's answer where there is one. Only sizes where the signal is `sure`
     times above the noise are used: what two halves share falsely (see detail.Detail.trust) is weak and does not count there.
     None when too few sizes carry that much detail."""
-    ok = (signal > sure * noise) & (freq > 0.01)
-    # only up to the first size without real detail
-    bad = np.nonzero(~ok & (freq > 0.02))[0]
-    if len(bad):
-        ok[bad[0]:] = False
-    if ok.sum() < 5:
+    # how sure each size is, 0..1 without a step, and only up to the first size without real detail
+    snr = np.maximum(signal, 0).astype(np.float64) / np.maximum(noise, 1e-30)
+    t = np.clip(np.log(np.maximum(snr, 1e-9) / (0.5 * sure)) / math.log(4.0), 0.0, 1.0) * (freq > 0.01)
+    far = freq > 0.02
+    t[far] = np.minimum.accumulate(t[far])
+    ok = t > 0
+    if t.sum() < 4.0:
         return None
     k, s = freq[ok].astype(np.float64), np.log(signal[ok].astype(np.float64))
-    wgt = np.sqrt(modes[ok])
+    wgt = np.sqrt(modes[ok]) * t[ok]
 
     def cost(p):
         fw = abs(p[0])

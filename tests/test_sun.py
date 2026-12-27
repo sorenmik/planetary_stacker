@@ -171,3 +171,43 @@ def test_real_h_alpha_disk():
     p = finish_sun(s, SunSettings(halpha=True))
     assert p.info["circle"]["arc_deg"] > 300 and p.info["circle"]["rms"] < 0.5
     assert 0.02 < p.info["prominences_top"] < 0.5
+
+
+def test_pores_and_spots_keep_their_shades():
+    """What is much darker than the quiet Sun (a spot, and a pore that the sharpening made darker still) is not cut to black."""
+    from planetary_stacker.model import FinishSettings
+    import cv2
+    from planetary_stacker.sun.finish import _disk_curve
+    rng = np.random.default_rng(3)
+    disk = (1.0 + 0.03 * cv2.GaussianBlur(rng.standard_normal((200, 200)), (0, 0), 3.0) * 6).astype(np.float32)
+    yy, xx = np.mgrid[0:200, 0:200]
+    depth = np.exp(-((xx - 100) ** 2 + (yy - 100) ** 2) / (2 * 6.0 ** 2))
+    disk -= (1.15 * depth).astype(np.float32)  # its middle is below zero, as after sharpening
+    screen = _disk_curve(disk, np.ones(disk.shape, bool), 1.0, False, FinishSettings())[0]
+    spot = depth > 0.3
+    assert screen[spot].min() > 0.0 and screen.max() < 1.0  # nothing cut off
+    row = screen[100, 100:116]
+    assert (np.diff(row) > 0).mean() > 0.9  # brighter and brighter outwards: no flat black middle with a hard edge
+    assert screen[100, 100] < 0.1 and abs(float(np.median(screen)) - 0.70) < 0.02  # dark all the same, the quiet Sun as before
+
+
+def test_one_look_for_a_film_and_nothing_lifted_beside_the_disk_in_white_light(whole):
+    """A picture taken through thin cloud (everything dimmer) gets the same look when it is given the first one's levels."""
+    from dataclasses import replace
+
+    from planetary_stacker.sun.finish import Look
+    whole = stack_of(whole, tilt=0.05)
+    first = finish_sun(whole, SunSettings(halpha=True))
+    look = Look.from_json(first.info["look"])
+    assert look.white > 1.0 and 0.03 <= look.dark <= 1.0 and look.top > look.noise >= 0.0 and first.info["look"]["quiet"] > 0
+    dim = replace(whole, image=whole.image * 0.7, half_a=whole.half_a * 0.7, half_b=whole.half_b * 0.7,
+                  black=np.asarray(whole.black) * 0.7)
+    same = finish_sun(dim, SunSettings(halpha=True), look=look)
+    assert np.abs(same.image - first.image).mean() < 0.002
+    other = finish_sun(dim, SunSettings(halpha=True), look=Look(white=look.white * 1.5, dark=1.0, top=look.top * 3))
+    assert np.abs(other.image - first.image).mean() > 0.005  # (the levels given are the ones used)
+    white = finish_sun(whole, SunSettings(halpha=False))
+    c = white.info["circle"]
+    yy, xx = np.mgrid[:white.image.shape[0], :white.image.shape[1]]
+    beside = np.hypot(xx - c["cx"], yy - c["cy"]) > 1.06 * c["radius"]
+    assert white.image[beside].max() == 0.0

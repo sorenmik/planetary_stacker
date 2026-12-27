@@ -1,4 +1,5 @@
 """The finishing against pictures with a known truth: a drawn Jupiter, blurred, with noise twice (two halves)."""
+import math
 import time
 from dataclasses import replace
 
@@ -20,7 +21,8 @@ def jupiter():
     meta = Meta()
     meta.put("object", "jupiter", "typed in")
     # the stacker's outline is a little off, as a real one would be
-    stack = trial.observed(truth, TRUE_BLUR, noise=0.004, outline=Outline(outline.cx + 1.5, outline.cy - 1, 97), scale=scale, meta=meta)
+    rough = Outline(outline.cx + 1.5, outline.cy - 1, 97)
+    stack = trial.observed(truth, TRUE_BLUR, noise=0.004, outline=rough, scale=scale, meta=meta)
     return truth, outline, stack, Finisher(stack)
 
 
@@ -194,7 +196,8 @@ def test_the_picture_and_what_comes_with_it(jupiter):
 def test_a_slider_is_live_after_the_first_run(jupiter):
     truth, outline, stack, f = jupiter
     f.finish(FinishSettings())
-    for s in (FinishSettings(strength=0.37), FinishSettings(strength=0.37, denoise=0.6), FinishSettings(strength=0.37, gamma=1.9),
+    for s in (FinishSettings(strength=0.37), FinishSettings(strength=0.37, denoise=0.6),
+              FinishSettings(strength=0.37, gamma=1.9),
               FinishSettings(strength=0.37, saturation=1.4, local_contrast=0.4)):
         t = time.perf_counter()
         f.finish(s)
@@ -206,11 +209,13 @@ def test_colour_comes_from_the_object_and_shifted_colours_are_laid_back(jupiter)
     lin, used, info = f.linear(FinishSettings())
     lit = f.prepared()["lit"]
     sums = np.array([lin[..., c][lit].sum() for c in range(3)])
-    assert sums / sums[1] == pytest.approx(colour.disk_colour("jupiter"), rel=0.03) and info["balance_from"] == "the object's known colour"
+    assert sums / sums[1] == pytest.approx(colour.disk_colour("jupiter"), rel=0.03)
+    assert info["balance_from"] == "the object's known colour"
     assert colour.balance([2.0, 1.0, 0.5], None)[1] == "the average is taken as grey"
     # the air near the horizon: red one way, blue the other and further
     moved = stack.image - stack.black
-    move = lambda c, dx, dy: cv2.warpAffine(np.ascontiguousarray(c), np.array([[1, 0, dx], [0, 1, dy]], np.float32), c.shape[::-1])
+    move = lambda c, dx, dy: cv2.warpAffine(np.ascontiguousarray(c), np.array([[1, 0, dx], [0, 1, dy]], np.float32),
+                                            c.shape[::-1])
     moved[..., 0], moved[..., 2] = move(moved[..., 0], 1.0, -0.6), move(moved[..., 2], -1.22, 0.73)
     outlines = [disk.find_outline(np.ascontiguousarray(moved[..., c])) for c in range(3)]
     shifts = colour.channel_shifts(moved, outlines=outlines)
@@ -220,11 +225,11 @@ def test_colour_comes_from_the_object_and_shifted_colours_are_laid_back(jupiter)
     assert np.abs(back - was)[20:-20, 20:-20].mean() < 0.5 * np.abs(moved[..., 2] - was)[20:-20, 20:-20].mean()
     by_detail = colour.channel_shifts(moved, disk.soft_window(f.prepared()["lit"], 8, 8))  # without a disk: from the detail
     assert 0.2 < by_detail[2][1] < 0.9 and -0.75 < by_detail[0][1] < -0.15  # the right way, rather too little than too much
-    # a shift of one colour alone is not the air's doing: at most a part of it is taken out, never more
+    # with a disk each colour is laid on green by itself: a shift of one colour alone is found too, and the other left alone
     one = stack.image - stack.black
     one[..., 2] = move(one[..., 2], 1.6, 0.0)
     alone = colour.channel_shifts(one, outlines=[disk.find_outline(np.ascontiguousarray(one[..., c])) for c in range(3)])
-    assert abs(alone[2][0]) < 1.6 and abs(alone[0][0]) < 0.9
+    assert alone[2] == pytest.approx((1.6, 0.0), abs=0.15) and abs(alone[0][0]) < 0.15
     assert f.prepared(align_colours=False)["shifts"][2] == (0.0, 0.0)
 
 
@@ -246,7 +251,8 @@ def test_six_versions_to_choose_from(jupiter):
 def test_by_hand_the_six_layers_do_what_they_say(jupiter):
     truth, outline, stack, f = jupiter
     plain = _unbalanced(f, FinishSettings(auto=False, clean_limb=False, align_colours=False))
-    assert np.allclose(plain, stack.image - np.array(f.prepared(False)["black"]), atol=1e-5)  # all layers at 1: the stack itself
+    # all layers at 1: the stack itself
+    assert np.allclose(plain, stack.image - np.array(f.prepared(False)["black"]), atol=1e-5)
     where = trial.inside(outline, truth.shape, 0, 0.9)
     auto = f.finish(FinishSettings())
     hand = _unbalanced(f, FinishSettings(auto=False, layers=auto.settings.layers))
@@ -271,17 +277,181 @@ def test_richardson_lucy_sharpens_too(jupiter):
 
 def test_one_colour_and_a_surface_without_sky(jupiter):
     truth, outline, stack, f = jupiter
-    mono = Stack(stack.image[..., 1].copy(), stack.half_a[..., 1].copy(), stack.half_b[..., 1].copy(), stack.weight, black=stack.black,
-                 outline=stack.outline)
+    mono = Stack(stack.image[..., 1].copy(), stack.half_a[..., 1].copy(), stack.half_b[..., 1].copy(), stack.weight,
+                 black=stack.black, outline=stack.outline)
     fm = Finisher(mono)
     pic = fm.finish()
-    assert pic.image.shape == mono.image.shape and pic.settings.balance is None and pic.detail_arcsec == pytest.approx(pic.curve["detail_px"])
+    assert pic.image.shape == mono.image.shape and pic.settings.balance is None
+    assert pic.detail_arcsec == pytest.approx(pic.curve["detail_px"])
     where = trial.inside(outline, truth.shape, 0, 0.9)
     lin, _, _ = fm.linear()
-    assert trial.error_by_size(lin, truth[..., 1], where)[2] < 0.6 * trial.error_by_size(mono.image - stack.black, truth[..., 1], where)[2]
+    before = trial.error_by_size(mono.image - stack.black, truth[..., 1], where)[2]
+    assert trial.error_by_size(lin, truth[..., 1], where)[2] < 0.6 * before
     cut = (slice(90, 210), slice(100, 230))  # the middle of the disk: no sky, no limb
     surf = Stack(stack.image[cut].copy(), stack.half_a[cut].copy(), stack.half_b[cut].copy(), stack.weight[cut], surface=True)
     pic = finish(surf, FinishSettings(local_contrast=0.3, even_limb=0.5))
     assert pic.image.shape == surf.image.shape and pic.info["surface"] and not pic.info["limb_model"]
     fine = lambda x: float(np.std(trial.bands(x.mean(axis=2), 3)[2][8:-8, 8:-8]))
     assert fine(pic.image) > 1.3 * fine(np.clip(surf.image / pic.settings.white, 0, 1) ** (1 / pic.settings.gamma))
+
+
+# ---------------------------------------------------------------- the second round
+def test_the_picture_has_all_its_colours_and_only_the_disk_counts(jupiter):
+    truth, outline, stack, f = jupiter
+    pic = f.finish(FinishSettings())
+    disk_mean = pic.image[trial.inside(outline, truth.shape, 0, 0.8)].mean(axis=0)
+    assert disk_mean.min() > 0.35 and disk_mean[0] > disk_mean[2]  # warm, and no colour lost on the way to the screen
+    # a date burnt into the frames, in red, beside the planet: it changes neither the colour nor the place of the colours
+    marked = replace(stack, image=stack.image.copy(), half_a=stack.half_a.copy(), half_b=stack.half_b.copy())
+    for a in (marked.image, marked.half_a, marked.half_b):
+        a[-14:-4, 20:150, 0] += 0.9
+    other = Finisher(marked)
+    assert not other.prepared()["lit"][-14:-4, 20:150].any()
+    assert other.finish(FinishSettings()).settings.balance == pytest.approx(pic.settings.balance, rel=0.01)
+    assert np.allclose(other.prepared()["shifts"], f.prepared()["shifts"], atol=0.05)
+
+
+def test_linked_layers_work_on_top_of_each_other():
+    rng = np.random.default_rng(4)
+    img = cv2.GaussianBlur(rng.standard_normal((96, 128)).astype(np.float32), (0, 0), 1.5)
+    noise = np.zeros_like(img)
+    ones = [(1.0, 0.0)] * 6
+    for linked in (False, True):
+        assert np.allclose(wavelets.by_hand(img, noise, ones, linked)[0], img, atol=1e-5)
+    amounts = [(1.0, 0.0), (2.0, 0.0), (2.0, 0.0), (1.0, 0.0), (1.0, 0.0), (1.0, 0.0)]
+    plain, linked = (wavelets.by_hand(img, noise, amounts, v)[0] for v in (False, True))
+    assert np.std(linked - img) > 1.15 * np.std(plain - img)  # the same numbers sharpen more
+    # and it does to every pattern what `linked_response` says (away from the picture's edge)
+    wrapped = np.fft.irfft2(np.fft.rfft2(img) * wavelets.linked_response(img.shape, [a for a, _ in amounts]), s=img.shape)
+    assert np.abs(linked - wrapped)[40:-40, 40:-40].max() < 0.02 * np.abs(linked).max()
+
+
+def test_the_six_layers_closest_to_a_filter(jupiter):
+    rng = np.random.default_rng(6)
+    power = np.abs(np.fft.rfft2(cv2.GaussianBlur(rng.standard_normal((128, 128)).astype(np.float32), (0, 0), 2.0))) ** 2
+    fit = wavelets.Closest([power])
+    bands = wavelets.response((128, 128))
+    for linked in (False, True):
+        given = [0.5, 2.0, 3.0, 1.5, 1.0, 1.2]
+        want = wavelets.linked_response((128, 128), given) if linked else sum(a * b for a, b in zip(given, bands)) + bands[-1]
+        found = fit.amounts([want], linked)
+        # a filter made of layers is found again, nearly: jumps between neighbours are held back a little
+        assert found == pytest.approx(given, abs=0.45) and fit.miss([want], found, linked) < 0.12
+        assert max(found) <= wavelets.MOST and min(found) >= 0
+    # switching Auto off: the picture changes less than it would with the layers left alone, and less than half-way back
+    truth, outline, stack, f = jupiter
+    by_hand, apart = f.by_hand(FinishSettings())
+    assert not by_hand.auto and len(by_hand.layers) == 6 and 0.0 < apart < 0.6
+    auto = f.finish(FinishSettings())
+    assert by_hand.layers == auto.settings.layers
+
+
+def test_the_curve_says_what_sets_the_limit():
+    rng = np.random.default_rng(8)
+    real = cv2.GaussianBlur(rng.standard_normal((200, 200)).astype(np.float32), (0, 0), 4.0)
+    real *= 0.05 / real.std()
+    pattern = 0.004 * rng.standard_normal(real.shape).astype(np.float32)  # the same in both halves, and as sharp as a pixel
+    a, b = (real + pattern + 0.004 * rng.standard_normal(real.shape).astype(np.float32) for _ in range(2))
+    d = detail.compare(a, b, np.ones(real.shape, np.float32))
+    assert d.limit_from == "halves"
+    before = d.detail_px
+    k = d.freq.astype(np.float32)
+    d.trust(Blur(8.0).otf(k))
+    c = d.curve()
+    assert d.limit_from == "blur" and c["limit_from"] == "blur" and d.detail_px > 1.5 * before
+    assert c["detail_px_halves"] == pytest.approx(before)
+    fine = np.array(c["period_px"]) < 0.7 * d.detail_px
+    # the curve for the graph is the one the limit was read from: no agreement left beyond the limit
+    assert np.max(np.array(c["agreement"])[fine]) < d.limit < np.max(np.array(c["agreement_halves"])[fine])
+
+
+def test_the_terminator_is_lifted_on_the_moon_only():
+    rng = np.random.default_rng(9)
+    ground = cv2.GaussianBlur(rng.standard_normal((160, 240)).astype(np.float32), (0, 0), 2.0)
+    light_ = np.clip(np.linspace(-0.15, 1.0, 240, dtype=np.float32), 0, 1)[None, :]
+    img = (0.5 + 0.08 * ground / ground.std()) * light_
+    halves = [img + 0.002 * rng.standard_normal(img.shape).astype(np.float32) for _ in range(2)]
+
+    def stack(obj):
+        meta = Meta()
+        meta.put("object", obj, "typed in")
+        return Stack(image=(halves[0] + halves[1]) / 2, half_a=halves[0], half_b=halves[1], black=0.0, meta=meta,
+                     weight=np.ones(img.shape, np.float32), surface=True)
+
+    f = Finisher(stack("moon"))
+    plain, lifted = f.finish(FinishSettings()).image, f.finish(FinishSettings(terminator=0.8)).image
+    dim, bright, night = (slice(None), slice(50, 80)), (slice(None), slice(200, 235)), (slice(None), slice(0, 20))
+    assert lifted[dim].mean() > 1.25 * plain[dim].mean()
+    assert lifted[bright].mean() == pytest.approx(plain[bright].mean(), rel=0.03) and lifted[night].mean() < 0.02
+    other = Finisher(stack("mars"))
+    assert np.array_equal(other.finish(FinishSettings(terminator=0.8)).image, other.finish(FinishSettings()).image)
+
+
+def test_the_sky_comes_out_black_with_a_cameras_pattern_and_a_faint_moon_stays(jupiter):
+    truth, outline, stack, f = jupiter
+    h, w = stack.image.shape[:2]
+    # columns that are the same in both halves (the halves do not call that noise), and a faint moon far from the planet
+    pattern = (0.0015 * np.random.default_rng(3).standard_normal(w)).astype(np.float32)[None, :, None]
+    moon = np.zeros((h, w), np.float32)
+    moon[20, 30] = 1.0
+    moon = (0.03 * cv2.GaussianBlur(moon, (0, 0), 2.0) / cv2.GaussianBlur(moon, (0, 0), 2.0).max())[..., None]
+    marked = replace(stack, image=stack.image + pattern + moon, half_a=stack.half_a + pattern + moon,
+                     half_b=stack.half_b + pattern + moon)
+    pic = Finisher(marked).finish(FinishSettings())
+    seen = pic.image.max(axis=2) * 255
+    yy, xx = np.mgrid[:h, :w]
+    sky = (np.hypot(xx - outline.cx, yy - outline.cy) > 1.3 * outline.radius) & (np.hypot(xx - 30, yy - 20) > 12)
+    assert np.percentile(seen[sky], 99) < 4.0 and np.median(seen[sky]) < 1.0
+    assert seen[20, 30] > 25
+
+
+def test_without_a_limb_the_blur_comes_from_the_seeing_of_the_frames(jupiter):
+    truth, outline, stack, f = jupiter
+    cut = (slice(70, 170), slice(70, 170))  # a piece of the disk: a surface without sky
+    meta = Meta()
+    meta.put("seeing", 1.5, "measured")
+    piece = Stack(stack.image[cut].copy(), stack.half_a[cut].copy(), stack.half_b[cut].copy(), stack.weight[cut], black=0.0,
+                  surface=True, scale=0.25, meta=meta)
+    info = finish(piece).info
+    assert info["blur_from"] == "seeing" and info["blur_shape"] == pytest.approx(1.2)
+    unknown = replace(piece, meta=Meta())
+    assert finish(unknown).info["blur_from"] != "seeing"
+
+
+def test_a_little_more_noise_changes_the_picture_a_little(jupiter):
+    truth, outline, stack, f = jupiter
+    base = f.finish(FinishSettings()).image
+    rng = np.random.default_rng(5)
+    most = 0.0
+    for amount in (0.02, 0.04, 0.06, 0.08, 0.10):  # of the stack's own noise, added to both halves apart
+        na, nb = (amount * 0.004 * math.sqrt(2) * rng.standard_normal(stack.image.shape).astype(np.float32) for _ in range(2))
+        other = replace(stack, image=stack.image + (na + nb) / 2, half_a=stack.half_a + na, half_b=stack.half_b + nb)
+        pic = Finisher(other).finish(FinishSettings()).image
+        most = max(most, float(np.sqrt(np.mean((pic - base)[f.prepared()["lit"]] ** 2))) * 255)
+    assert most < 1.0  # of 255 levels: no step anywhere on the way
+
+
+def test_red_and_blue_are_measured_each_for_itself_without_a_disk(jupiter):
+    truth, outline, stack, f = jupiter
+    one = stack.image - stack.black
+    move = np.array([[1, 0, 1.5], [0, 1, 0]], np.float32)
+    one[..., 0] = cv2.warpAffine(np.ascontiguousarray(one[..., 0]), move, one.shape[1::-1])
+    found = colour.channel_shifts(one, disk.soft_window(f.prepared()["lit"], 8, 8))
+    # the right way, rather too little than too much (as above); and blue is left where it is, which the air's rule alone
+    # would not do
+    assert 0.15 < found[0][0] < 1.9 and math.hypot(*found[2]) < 0.1
+    # when the stacker took the air's shift out already, what is left is not pulled anywhere
+    taken = [(-1.0, 0.0), (0.0, 0.0), (1.22, 0.0)]
+    still = colour.channel_shifts(stack.image - stack.black, disk.soft_window(f.prepared()["lit"], 8, 8), None, taken)
+    assert math.hypot(*still[0]) < 0.15 and math.hypot(*still[2]) < 0.15
+
+
+def test_before_is_the_stack_with_the_same_light_and_colour(jupiter):
+    truth, outline, stack, f = jupiter
+    pic = f.finish(FinishSettings())
+    before = f.before(pic.settings)
+    lit = f.prepared()["lit"]
+    assert before.shape == pic.image.shape and before.dtype == np.float32
+    assert before[lit].mean(axis=0) == pytest.approx(pic.image[lit].mean(axis=0), rel=0.05)  # as bright, the same colour
+    fine = lambda a: float(np.std((a - cv2.GaussianBlur(a, (0, 0), 2.0))[lit]))
+    assert fine(before) < 0.5 * fine(pic.image)  # and not sharpened

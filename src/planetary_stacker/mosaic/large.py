@@ -100,7 +100,7 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
                   weight=np.asarray(stack.weight[piece]), outline=None, info={})
     one = f_.Finisher(cut)
     _, used, info = one.linear(s)
-    p = one.prepared(s.align_colours)
+    p = one.prepared(s.align_colours, None, s.smear)
     sh = one._cache["sharpen"][1]
     nc, d, blurs = p["nc"], p["detail"], sh["blurs"]
     black = (np.asarray(p["black"], np.float32) if not np.any(stack.black) and p["has_sky"]
@@ -252,6 +252,9 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
             v = new if v.ndim == 2 else np.clip(v * (new / np.maximum(old, 1e-4))[..., None], 0, 1)
         on = np.asarray(stack.weight[y:y + 512]) > 0
         out[y:y + 512] = v * (on if v.ndim == 2 else on[..., None])
+    if s.terminator > 0 and stack.meta.get_value("object") == "moon":
+        from .lunar_light import LunarLight, lunar_light
+        lunar_light(out, LunarLight(lift=float(s.terminator)), out)
     used = replace(used, black=float(s.black) if s.black is not None else float(black.mean()), white=white, gamma=gamma)
     info = {**info, "in_blocks": len(todo), "measured_on": [piece[1].start, piece[0].start, piece[1].stop, piece[0].stop],
             "black": [float(v) for v in black]}

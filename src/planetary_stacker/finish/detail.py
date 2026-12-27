@@ -29,7 +29,7 @@ class Detail:
     """The comparison, one value for each ring of detail sizes (coarse first)."""
 
     freq: np.ndarray  # cycles per pixel, the ring's middle
-    agreement: np.ndarray  # of the two halves, -1..1 (noisy where there is little signal)
+    agreement: np.ndarray  # of the two halves as measured, -1..1 (noisy where there is little signal)
     signal: np.ndarray  # power of what both halves show, as it is in the whole stack (per pixel of the transform)
     noise: np.ndarray  # power of the whole stack's noise
     modes: np.ndarray  # how many independent values the ring holds
@@ -79,21 +79,23 @@ class Detail:
         `sure` times above the noise (no floor matters there), and nothing is trusted beyond `most` times that."""
         k, s, n = self.freq.astype(np.float64), np.asarray(self.signal, np.float64), np.asarray(self.noise, np.float64)
         o2 = np.maximum(np.asarray(otf, np.float64), 1e-8) ** 2
-        ok = (s > sure * n) & (o2 > 1e-5)
-        ok[0] = False  # the slow changes were taken out of the first ring
-        bad = np.nonzero(~ok[1:])[0]
-        if len(bad):
-            ok[bad[0] + 1:] = False
+        # (how sure a ring is goes from 0 to 1 without a step: a stack that differs a little gives a picture that differs
+        # a little)
+        t = sureness(s, n, sure) * (o2 > 1e-5)
+        t[0] = 0.0  # the slow changes were taken out of the first ring
+        t[1:] = np.minimum.accumulate(t[1:])
         self.cut_halves = self.cut
-        if ok.sum() < 4:
+        ok = t > 0
+        if t.sum() < 3.5:
             self.real = np.maximum(s, 0)
             return
-        x, y, w = np.log(k[ok]), np.log(s[ok] / o2[ok]), np.sqrt(self.modes[ok])
+        x, y, w = np.log(k[ok]), np.log(s[ok] / o2[ok]), np.sqrt(self.modes[ok]) * t[ok]
         slope, const = np.polyfit(x, y, 1, w=w)
         slope = float(np.clip(slope, -4.5, -2.0))
         const = float(np.sum(w * (y - slope * x)) / w.sum())
         model = np.exp(const + slope * np.log(k)) * o2
-        self.real = np.where(ok, np.maximum(s, 0), np.minimum(np.maximum(s, 0), most * model))
+        s0 = np.maximum(s, 0)
+        self.real = t * s0 + (1 - t) * np.minimum(s0, most * model)
         self.info["object_slope"] = -slope
         self.cut = _cut(self)
 
@@ -104,11 +106,23 @@ class Detail:
 
     def curve(self) -> dict:
         """For the graph in the Sharpen tab. JSON only."""
-        return {"period_px": [float(v) for v in self.period_px], "agreement": [float(v) for v in self.agreement],
-                "agreement_whole": [float(v) for v in self.agreement_whole], "limit": self.limit,
-                "detail_px": self.detail_px, "detail_arcsec": self.detail_arcsec,
-                "agreement_real": [float(v) for v in self.agreement_real],
+        real = np.clip(self.agreement_real, 0, 1) if self.real is not None else self.agreement
+        return {"period_px": [float(v) for v in self.period_px], "agreement": [float(v) for v in real],
+                "agreement_halves": [float(v) for v in self.agreement],
+                "agreement_whole": [float(v) for v in 2 * np.clip(real, 0, 1) / (1 + np.clip(real, 0, 1))],
+                "limit": self.limit, "detail_px": self.detail_px, "detail_arcsec": self.detail_arcsec,
+                "detail_px_halves": 1.0 / self.cut_halves if self.cut_halves else (2.0 if self.real is not None else None),
+                "limit_from": self.limit_from, "agreement_real": [float(v) for v in real],
                 "noise": [float(v) for v in self.noise], "signal": [float(max(v, 0.0)) for v in self.signal]}
+
+    @property
+    def limit_from(self) -> str:
+        """What sets the finest real detail: "halves" (the two halves stop agreeing there) or "blur" (the halves agree on
+        finer detail still, but it is too strong to have come through the blur: the camera's pattern or a trace of the
+        alignment that both halves share, see `trust`)."""
+        if self.real is None or not self.cut:
+            return "halves"
+        return "blur" if self.cut_halves is None or self.cut < 0.9 * self.cut_halves else "halves"
 
 
 def smooth_base(img: np.ndarray, window: np.ndarray, sigma: float) -> np.ndarray:
@@ -121,7 +135,8 @@ def smooth_base(img: np.ndarray, window: np.ndarray, sigma: float) -> np.ndarray
         num = cv2.resize(img * window, size, interpolation=cv2.INTER_AREA)
         den = cv2.resize(window, size, interpolation=cv2.INTER_AREA)
         num, den = cv2.GaussianBlur(num, (0, 0), sigma / step), cv2.GaussianBlur(den, (0, 0), sigma / step)
-        num, den = cv2.resize(num, (w, h), interpolation=cv2.INTER_LINEAR), cv2.resize(den, (w, h), interpolation=cv2.INTER_LINEAR)
+        num = cv2.resize(num, (w, h), interpolation=cv2.INTER_LINEAR)
+        den = cv2.resize(den, (w, h), interpolation=cv2.INTER_LINEAR)
     else:
         num, den = cv2.GaussianBlur(img * window, (0, 0), sigma), cv2.GaussianBlur(window, (0, 0), sigma)
     return num / np.maximum(den, 1e-6)
@@ -140,7 +155,8 @@ def _rings(shape: tuple[int, int], count: int) -> tuple[np.ndarray, np.ndarray, 
     return idx.ravel(), twice.ravel(), 0.5 * (edges[:-1] + edges[1:])
 
 
-def compare(half_a: np.ndarray, half_b: np.ndarray, window: np.ndarray, scale: float | None = None, base_sigma: float | None = None,
+def compare(half_a: np.ndarray, half_b: np.ndarray, window: np.ndarray, scale: float | None = None,
+            base_sigma: float | None = None,
             rings: int | None = None) -> Detail:
     """Compare two halves (h, w), both with the same level taken out, under `window` (0..1, soft).
 
@@ -159,8 +175,8 @@ def compare(half_a: np.ndarray, half_b: np.ndarray, window: np.ndarray, scale: f
         return Detail(np.array([0.25]), z, z, z + 1e-12, z + 1, scale=scale)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     win = window[y0:y1, x0:x1]
-    fa = np.fft.rfft2((a - base)[y0:y1, x0:x1] * win)
-    fb = np.fft.rfft2((b - base)[y0:y1, x0:x1] * win)
+    from .together import together
+    fa, fb = together([lambda v=v: np.fft.rfft2((v - base)[y0:y1, x0:x1] * win) for v in (a, b)])
     shape = win.shape
     count = rings or int(np.clip(min(shape) // 6, 12, 96))
     idx, twice, mid = _rings(shape, count)
@@ -176,8 +192,8 @@ def compare(half_a: np.ndarray, half_b: np.ndarray, window: np.ndarray, scale: f
                        max(float((win ** 4).sum()) * shape[0] * shape[1], 1e-9) / 2, 1.0)
     n = np.maximum(ring(np.ones(idx.shape).reshape(fa.shape)), 1.0)
     agreement = cross / np.maximum(np.sqrt(pa * pb), 1e-30)
-    d = Detail(mid, agreement, cross / n * norm * shape[0] * shape[1], diff / 4 / n * norm * shape[0] * shape[1], modes, scale=scale,
-               shape=shape, window_power=float((win * win).mean()))
+    d = Detail(mid, agreement, cross / n * norm * shape[0] * shape[1], diff / 4 / n * norm * shape[0] * shape[1], modes,
+               scale=scale, shape=shape, window_power=float((win * win).mean()))
     d.cut = _cut(d)
     return d
 
@@ -196,6 +212,12 @@ def single(img: np.ndarray, window: np.ndarray, scale: float | None = None) -> D
     d.info["halves"] = False
     d.cut = _cut(d)
     return d
+
+
+def sureness(signal: np.ndarray, noise: np.ndarray, sure: float) -> np.ndarray:
+    """0..1 for each ring: 0 where the signal is less than half of `sure` times the noise, 1 from twice that on."""
+    snr = np.maximum(np.asarray(signal, np.float64), 0) / np.maximum(np.asarray(noise, np.float64), 1e-30)
+    return np.clip(np.log(np.maximum(snr, 1e-9) / (0.5 * sure)) / float(np.log(4.0)), 0.0, 1.0)
 
 
 def _cut(d: Detail) -> float | None:

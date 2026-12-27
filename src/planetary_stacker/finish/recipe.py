@@ -53,13 +53,16 @@ _BUILT_IN: dict[str, Recipe] = {r.object or "": r for r in (
     _recipe("Venus", "venus", "A bright crescent without surface detail: gentle sharpening.",
             finish={"strength": -0.3, "saturation": 0.8}),
     _recipe("Mercury", "mercury", "Tiny and low in the sky: gentle sharpening.", finish={"strength": -0.3}),
-    _recipe("Uranus", "uranus", "Tiny and faint: gentle sharpening, more noise taken out.", finish={"strength": -0.3, "denoise": 1.3}),
-    _recipe("Neptune", "neptune", "Tiny and faint: gentle sharpening, more noise taken out.", finish={"strength": -0.3, "denoise": 1.3}),
+    _recipe("Uranus", "uranus", "Tiny and faint: gentle sharpening, more noise taken out.",
+            finish={"strength": -0.3, "denoise": 1.3}),
+    _recipe("Neptune", "neptune", "Tiny and faint: gentle sharpening, more noise taken out.",
+            finish={"strength": -0.3, "denoise": 1.3}),
     _recipe("Moon", "moon", "Surface: no disk to find, some local contrast, colour left nearly grey.",
             stack={"surface": True}, finish={"local_contrast": 0.25, "saturation": 1.0, "clean_limb": True}),
     _recipe("Sun, white light", "sun", "Surface with spots and granulation; the darker limb evened out a little.",
             stack={"surface": True}, finish={"local_contrast": 0.2, "even_limb": 0.35, "sun_light": "white"}),
-    _recipe("Sun, H-alpha", "sun-halpha", "Whole disk or surface in H-alpha: one colour, strong local contrast, limb evened out.",
+    _recipe("Sun, H-alpha", "sun-halpha",
+            "Whole disk or surface in H-alpha: one colour, strong local contrast, limb evened out.",
             stack={"surface": True}, finish={"local_contrast": 0.5, "even_limb": 0.8, "sun_light": "halpha"}),
 )}
 _SAME = {"sun_halpha": "sun-halpha", "sun h-alpha": "sun-halpha", "halpha": "sun-halpha", "sun-ha": "sun-halpha"}
@@ -71,8 +74,8 @@ def _key(obj: str | None) -> str:
 
 
 def built_in(object: str | None = None) -> Recipe:
-    """The program's own recipe for an object ("jupiter", "saturn", "mars", "venus", "mercury", "uranus", "neptune", "moon", "sun",
-    "sun-halpha"). None or an unknown object: the general one. A copy: changing it changes nothing else."""
+    """The program's own recipe for an object ("jupiter", "saturn", "mars", "venus", "mercury", "uranus", "neptune", "moon",
+    "sun", "sun-halpha"). None or an unknown object: the general one. A copy: changing it changes nothing else."""
     return copy.deepcopy(_BUILT_IN.get(_key(object), _BUILT_IN[""]))
 
 

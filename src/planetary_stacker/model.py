@@ -196,6 +196,7 @@ class FinishSettings:
     local_contrast: float = 0.0
     even_limb: float = 0.0  # 0..1: limb darkening evened out
     align_colours: bool = True
+    smear: bool = True  # the colour smear inside each colour, low in the sky, taken out (finish/smear.py)
     # only for the Moon
     terminator: float = 0.0  # 0..1: the dark side near the terminator lifted, bright rays kept (mosaic/lunar_light.py)
     # only for the Sun

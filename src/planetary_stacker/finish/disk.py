@@ -38,6 +38,22 @@ def lit_mask(lum: np.ndarray, part: float = 0.12) -> tuple[np.ndarray, float]:
     return soft > part * level, level
 
 
+def main_part(mask: np.ndarray, outline: Outline | None = None) -> np.ndarray:
+    """The mask without what does not belong to the object: only the piece that holds the outline's centre (without an
+    outline: the largest piece) stays. Moons, and writing burnt into the frames (a date), are other pieces."""
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    if count <= 2:
+        return mask
+    keep = 0
+    if outline is not None:
+        x, y = int(round(outline.cx)), int(round(outline.cy))
+        if 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1]:
+            keep = int(labels[y, x])
+    if keep == 0:
+        keep = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    return labels == keep
+
+
 def soft_window(mask: np.ndarray, margin: float, taper: float) -> np.ndarray:
     """0..1: 1 well inside the mask, falling smoothly to 0 at `margin` px from its edge (and at the picture's edge)."""
     m = np.zeros((mask.shape[0] + 2, mask.shape[1] + 2), np.uint8)
@@ -209,6 +225,15 @@ class Limb:
     seeing: list[float]  # the air's part of the blur for each colour, px
     slope: list[float] | None = None  # for each colour: how the brightness changes towards the centre (see profile_model)
     misfit: float = 0.0  # what the model leaves at the limb, as a part of the disk's brightness
+    grow: list[float] | None = None  # for each colour: how far its limb lies outside the outline, px (a planet with haze,
+    # or a lens that draws blue larger, has a disk of another size in each colour)
+
+    def _size(self, channel: int) -> float:
+        """The disk of this colour is this many times the outline."""
+        if not self.grow:
+            return 1.0
+        o = self.outline
+        return 1.0 + self.grow[min(channel, len(self.grow) - 1)] / (o.radius * math.sqrt(o.ratio))
 
     def blur_of(self, channel: int) -> Blur:
         return self.blur.with_seeing(self.seeing[min(channel, len(self.seeing) - 1)])
@@ -216,6 +241,7 @@ class Limb:
     def darkening(self, shape: tuple[int, int], channel: int = 0, floor: float = 0.25) -> np.ndarray:
         """mu ** q inside the disk (not below `floor`), 1 outside: for evening the limb darkening out."""
         rho, _, _ = self._grid(shape, 1)
+        rho = rho / self._size(channel)
         mu = np.sqrt(np.clip(1 - rho * rho, 0, 1))
         return np.where(rho < 1, np.maximum(np.power(mu, self.q[min(channel, len(self.q) - 1)]), floor), 1.0).astype(np.float32)
 
@@ -247,12 +273,13 @@ class Limb:
         """The model without blur: (h, w, colours)."""
         ss = supersample
         rho, ti, _ = self._grid(shape, ss)
-        mu = np.sqrt(np.clip(1 - rho * rho, 0, 1))
         blend = np.clip((rho - 0.45) / 0.4, 0, 1)
         blend = blend * blend * (3 - 2 * blend)
         ang = np.arange(N_ANGLES + 1, dtype=np.float32)
-        out = []
+        out, whole = [], rho
         for c in range(self.amp.shape[0]):
+            rho = whole / self._size(c)
+            mu = np.sqrt(np.clip(1 - rho * rho, 0, 1))
             amp = np.interp(ti, ang, np.append(self.amp[c], self.amp[c, 0]))
             amp = self.amp[c].mean() + (amp - self.amp[c].mean()) * blend
             if self.slope:
@@ -308,6 +335,17 @@ def _smooth_round(v: np.ndarray, wgt: np.ndarray, sigma: float) -> np.ndarray:
     return conv(v * wgt) / np.maximum(conv(wgt), 1e-9) if n else v
 
 
+def _slow_round(v: np.ndarray, wgt: np.ndarray, waves: int = 4) -> np.ndarray:
+    """The part of v (one value for each direction round the disk) that changes slowly: up to `waves` waves round the circle,
+    fitted with weights. A limb that is off its ellipse is so in this way (the centre, the flattening, a slight warp); what
+    changes faster is a belt or a zone meeting the limb, and following it would make the limb many-sided."""
+    t = np.arange(len(v)) * (2 * math.pi / len(v))
+    basis = np.stack([np.ones(len(v))] + [f(m * t) for m in range(1, waves + 1) for f in (np.cos, np.sin)], axis=1)
+    w = np.sqrt(np.maximum(wgt, 0.0))
+    sol, *_ = np.linalg.lstsq(basis * w[:, None], v * w, rcond=None)
+    return basis @ sol
+
+
 def _clip_params(q: float, see: float, shp: float) -> tuple[float, float, float]:
     # q between a flat disk (the Moon) and a matt ball lit from the front (mu ** 1)
     return min(max(q, 0.0), 1.0), min(max(abs(see), 0.05), 60.0), min(max(shp, 1.0), 2.0)
@@ -323,9 +361,23 @@ def _fit_profile(x: np.ndarray, target: np.ndarray, wx: np.ndarray, radius: floa
     return amp * (b[0] + slope * b[1]), amp, slope
 
 
-def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = True) -> Limb | None:
+def free_limb(lum: np.ndarray, outline: Outline, level: float) -> np.ndarray:
+    """For each of N_ANGLES directions: is the limb there seen against the empty sky? (Not where Saturn's rings pass.)"""
+    r = outline.radius
+    mx, my, _ = _rays(outline, np.arange(0.15 * r, 0.5 * r, 1.0))
+    beyond = cv2.remap(cv2.GaussianBlur(lum, (0, 0), 1.5), mx.astype(np.float32), my.astype(np.float32), cv2.INTER_LINEAR,
+                       borderMode=cv2.BORDER_REPLICATE)
+    free = (beyond.max(axis=1) < 0.12 * level).astype(np.uint8)
+    # not right beside a ring either
+    n = max(1, N_ANGLES // 36)
+    return np.array([free[np.arange(i - n, i + n + 1) % N_ANGLES].all() for i in range(N_ANGLES)])
+
+
+def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = True, use: np.ndarray | None = None,
+             ) -> Limb | None:
     """Fit the disk model to a picture (h, w) or (h, w, colours) with the sky's level taken out. `base` says what is known of
-    the telescope; its air part is the start value. None when the fit fails."""
+    the telescope; its air part is the start value. use: the directions (N_ANGLES of them) in which the limb counts; None:
+    all. None when the fit fails."""
     chans = img[..., None] if img.ndim == 2 else img
     lum = chans.mean(axis=2)
     nc = chans.shape[2]
@@ -347,7 +399,10 @@ def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = Tr
         return (mx + shift_[:, None] * ux / n).astype(np.float32), (my + shift_[:, None] * uy / n).astype(np.float32)
 
     shift = np.zeros(N_ANGLES)
-    wgt = np.ones(N_ANGLES)
+    wgt = np.ones(N_ANGLES) if use is None else np.asarray(use, float)
+    enough = N_ANGLES // 4 if use is None else max(N_ANGLES // 12, int(0.5 * wgt.sum()))
+    if wgt.sum() < N_ANGLES // 12:
+        return None
     best = np.array([0.0, 0.7, seeing0, base.shape])
     wx = near_limb(seeing0)
     for rnd in range(3):
@@ -358,7 +413,8 @@ def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = Tr
 
         def model(p):
             q, see, shp = _clip_params(p[1], p[2], p[3] if fit_shape else base.shape)
-            return _fit_profile(x, mean, wx, R, replace(base, seeing=see, shape=shp), 0 if nc == 1 else 1, q, p[0]), (q, see, shp)
+            tried = replace(base, seeing=see, shape=shp)
+            return _fit_profile(x, mean, wx, R, tried, 0 if nc == 1 else 1, q, p[0]), (q, see, shp)
 
         def cost(p):
             (m, _, _), _ = model(p)
@@ -379,31 +435,38 @@ def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = Tr
         resid = np.sqrt(np.mean((basis @ sol - pol[:, near].T) ** 2, axis=0)) / max(scale, 1e-9)
         d_i = np.clip(c_i / np.maximum(a_i, 0.2), -3, 3)
         wgt = ((a_i > 0.3) & (resid < 3 * np.median(resid) + 0.01)).astype(float)
-        if wgt.sum() < N_ANGLES // 4:
+        if use is not None:
+            wgt *= np.asarray(use, float)
+        if wgt.sum() < enough:
             return None
-        shift = shift + _smooth_round(d_i, wgt, 5.0)
+        shift = shift + _slow_round(d_i, wgt)
         shift -= np.average(shift, weights=wgt)
     blur = replace(base, seeing=see, shape=shp, source="limb")
     o_fit = replace(o, radius=o.radius * (1 + best[0] / R))
     R2 = o_fit.radius * math.sqrt(o_fit.ratio)
-    # each colour: its own darkening, blur and brightness around the limb; the outline is the same for all
+    # each colour: its own darkening, blur, size and brightness around the limb; the outline's shape is the same for all
     mxs, mys = rays_of(o_fit, shift)
     wx = near_limb(see)
-    qs, sees, amps, slopes = [], [], [], []
+    qs, sees, amps, slopes, grows = [], [], [], [], []
     for c in range(nc):
         pol = cv2.remap(np.ascontiguousarray(chans[..., c]), mxs, mys, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         mean = np.average(pol, axis=0, weights=wgt)
-        qc, sc = q, see
+        qc, sc, dr = q, see, 0.0
         if nc > 1:
+            far = 0.15 * R2
+
             def cost_c(p, mean=mean, c=c):
                 qq, ss, _ = _clip_params(p[0], p[1], shp)
-                mm, _, _ = _fit_profile(x, mean, wx, R2, replace(blur, seeing=ss), c, qq)
+                mm, _, _ = _fit_profile(x, mean, wx, R2, replace(blur, seeing=ss), c, qq, float(np.clip(p[2], -far, far)))
                 return float(np.mean((wx * (mm - mean)) ** 2)) + 10 * (max(0, -p[0]) + max(0, p[0] - 1.0))
-            pc, _ = nelder_mead(cost_c, [q, see], [0.1, 0.2 * see], iters=50, tol=1e-7)
+            pc, _ = nelder_mead(cost_c, [q, see, 0.0], [0.1, 0.2 * see, 0.5], iters=80, tol=1e-7)
             qc, sc, _ = _clip_params(pc[0], pc[1], shp)
-        m, amp, slope = _fit_profile(x, mean, wx, R2, replace(blur, seeing=sc), c, qc)
-        near = np.abs(x) < max(2.5 * sc, 4.0)
+            dr = float(np.clip(pc[2], -far, far))
+        m, amp, slope = _fit_profile(x, mean, wx, R2, replace(blur, seeing=sc), c, qc, dr)
+        grows.append(dr)
+        near = np.abs(x - dr) < max(2.5 * sc, 4.0)
         a_i = amp * (pol[:, near] @ m[near]) / max(float(m[near] @ m[near]), 1e-20)
         qs.append(float(qc)); sees.append(float(sc)); amps.append(_smooth_round(a_i, wgt, 4.0)); slopes.append(slope)
-    limb = Limb(o_fit, qs, np.array(amps, np.float32), shift.astype(np.float32), replace(blur, seeing=float(np.mean(sees))), sees, slopes)
+    limb = Limb(o_fit, qs, np.array(amps, np.float32), shift.astype(np.float32), replace(blur, seeing=float(np.mean(sees))),
+                sees, slopes, grow=grows if nc > 1 else None)
     return limb
