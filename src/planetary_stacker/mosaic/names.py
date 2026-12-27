@@ -121,7 +121,9 @@ def moon_overlay(where, width: int | None = None, height: int | None = None, nam
                         take(p[0], p[1], w, h)
                         break
     if names:
-        found = features.labels(f, width, height, min_px=max(1.2 * size, 14.0), kinds=features.kinds_of(groups), lit_only=True)
+        least = max(1.2 * size, 14.0)  # smaller ones are not seen beside their names, except those that everyone looks for
+        found = [b for b in features.labels(f, width, height, min_px=0.4 * least, kinds=features.kinds_of(groups), lit_only=True)
+                 if b.feature.name in WELL_KNOWN or 2 * b.radius_px >= least]
         if "landing sites" in groups:
             found += _landing_sites(f, width, height)
 
