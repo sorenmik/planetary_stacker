@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import sys
 
 from . import __version__
@@ -13,6 +14,19 @@ EPILOG = """examples:
   planetary-stacker night D:/captures/Jupiter/2026-12-26  everything in the folder
   planetary-stacker try                                 make a small simulated night to try the program with
 """
+
+
+# What an old code page cannot write (a Windows console, or output sent to a file), in letters that every one of them has
+PLAIN = {"→": "->", "←": "<-", "″": '"', "′": "'", "≥": ">=", "≤": "<=", "≈": "~", "−": "-", "✓": "ok", "★": "*"}
+
+
+def _plain(e: UnicodeError) -> tuple[str, int]:
+    if not isinstance(e, UnicodeEncodeError):
+        raise e
+    return "".join(PLAIN.get(c, "?") for c in e.object[e.start:e.end]), e.end
+
+
+codecs.register_error("planetary-stacker-plain", _plain)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -31,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     for stream in (sys.stdout, sys.stderr):  # a Windows console in an old code page must not stop the work over a ″
         if stream is not None and hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(errors="planetary-stacker-plain")
     from . import cli
     paths = [a for a in argv if not a.startswith("-")]
     if not argv or (paths and paths[0] not in cli.COMMANDS and not any(a in ("-h", "--help") for a in argv)):

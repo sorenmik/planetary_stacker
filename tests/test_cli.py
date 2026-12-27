@@ -163,3 +163,9 @@ def test_a_night_that_could_not_be_done_is_told(how, monkeypatch, capsys, tmp_pa
     monkeypatch.setattr(batch.State, "open", busy)
     assert main.main(["night", str(tmp_path), "-o", str(tmp_path / "out"), *how]) == 1
     assert "Another Planetary Stacker is working" in capsys.readouterr().err
+
+
+def test_what_an_old_code_page_lacks_is_written_in_plain_letters():
+    text = "10 stacks → 3 derotated, 0.55″, ≥ 2 · 5 × ☂"
+    assert text.encode("cp1252", "planetary-stacker-plain").decode("cp1252") == \
+        '10 stacks -> 3 derotated, 0.55", >= 2 · 5 × ?'

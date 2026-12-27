@@ -366,6 +366,6 @@ class BatchView(QWidget):
         todo = [p for p in plan.pieces if not p.ended]
         if not todo:
             return "Done: everything in this night is made", ""
-        return (f"{len(todo)} piece{'s' if len(todo) != 1
-                                    else ''} of work, about {time_text(plan.seconds)}. Press “Whole night” to begin",
+        pieces = "1 piece" if len(todo) == 1 else f"{len(todo)} pieces"
+        return (f"{pieces} of work, about {time_text(plan.seconds)}. Press “Whole night” to begin",
                 f"results: about {size_text(plan.bytes)}")
