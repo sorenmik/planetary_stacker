@@ -57,6 +57,13 @@ class Event:
         return self.text
 
 
+def _shared(asked: FinishSettings, found: FinishSettings) -> FinishSettings:
+    """What pictures of one look have in common: colours, tone and strength, as found on the best of them. What is black, what is
+    white and how blurred it is belongs to each picture itself (unless it was asked for): clouds make one planet half as bright on
+    a brighter sky, and the air blurs one more than another."""
+    return replace(found, black=asked.black, white=asked.white, psf_fwhm=asked.psf_fwhm)
+
+
 @dataclass
 class Report:
     """What came of it."""
@@ -374,8 +381,8 @@ class _Run:
         picture = pipeline.finish_stack(stack, recipe.finish, job.part(0.0, 0.7))
         plain = recipe_of(p.sources[0], self.store)
         if p.look and state.look(p.look, plain) is None and "picture" in p.keep:
-            state.keep_look(p.look, plain, picture.settings)
-            recipe = replace(recipe, finish=picture.settings)
+            recipe = replace(recipe, finish=_shared(recipe.finish, picture.settings))
+            state.keep_look(p.look, plain, recipe.finish)
         problems = [t for t in judge.look_at_stack(stack) if not any(t.kind == q.kind for i in p.sources for q in i.problems)]
         for i in p.sources if p.what == "picture" else ():
             i.problems += problems

@@ -92,7 +92,7 @@ class Fakes:
     def finish_stack(self, stack, settings, job=None):
         self.finished.append(settings)
         # (the found values differ from stack to stack)
-        found = replace(settings, white=settings.white or 0.5 + 0.01 * len(self.finished), gamma=settings.gamma or 1.4)
+        found = replace(settings, white=0.7, black=0.1, psf_fwhm=3.0, balance=settings.balance or [len(self.finished), 1, 1])
         return Picture(stack.image, found, detail_arcsec=0.5)
 
     @staticmethod
@@ -387,18 +387,21 @@ def test_a_recording_that_is_gone(folder, fakes):
 
 
 def test_one_look_for_the_night(folder, fakes):
+    """Tone and colours are found on the best one and used for the others. What is black and white, and the blur, is each
+    picture's own: clouds had made one of them grey."""
     sequence(folder, 6, frames=30)
     run(folder)
-    looks = [f.white for f in fakes.finished]
-    assert looks[0] is None and looks[1:6] == [0.51] * 5  # found on the best one, used for the others
+    looks = [f.balance for f in fakes.finished]
+    assert looks[0] is None and looks[1:6] == [[1, 1, 1]] * 5  # found on the best one, used for the others
+    assert all(f.white is None and f.black is None and f.psf_fwhm is None for f in fakes.finished)
     assert looks[6] is None  # the added-up picture has less noise: it finds its own
     fakes.finished.clear()
     record(folder, T0 + 2000, frames=30, Seeing_arcsec=0.9)  # a better one later: the look stays
     run(folder)
-    assert fakes.finished[0].white == 0.51
+    assert fakes.finished[0].balance == [1, 1, 1]
     fakes.finished.clear()
     run(folder, Options(same_look="each", page=False))
-    assert all(f.white is None for f in fakes.finished) and len(fakes.finished) == 7 + 2
+    assert all(f.balance is None for f in fakes.finished) and len(fakes.finished) == 7 + 2
 
 
 def test_which_way_it_turns_is_found_where_it_is_not_known(folder, fakes, monkeypatch):
