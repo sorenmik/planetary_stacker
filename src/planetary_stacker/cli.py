@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from dataclasses import fields, replace
@@ -47,13 +48,16 @@ def stack(a: argparse.Namespace) -> int:
     """Recordings to finished pictures, one by one."""
     from . import pipeline
     failed, made = 0, []
-    for path in _files(a.files):
-        recipe = _recipe(a, path)
+    for path in _files(a.files, lights=True):
         progress = Progress(path.name, quiet=a.quiet or a.json)
         try:
-            m = pipeline.process_recording(path, recipe, a.out, Job(progress), keep=_keep(a))
-        except (ValueError, OSError) as e:
-            progress.end(f"failed: {e}")
+            m = pipeline.process_recording(path, _recipe(a, path), a.out, Job(progress), keep=_keep(a))
+        except (ValueError, OSError) as e:  # (one recording that cannot be used does not stop the others)
+            if progress.quiet:  # (that is told all the same)
+                print(f"{path.name}: failed: {e}", file=sys.stderr, flush=True)
+            else:
+                progress.end(f"failed: {e}")
+            made.append({"source": str(path), "error": str(e)})
             failed += 1
             continue
         st = m.stack
@@ -77,11 +81,11 @@ def finish(a: argparse.Namespace) -> int:
     """Sharpen stacks again with other settings, without stacking."""
     from . import pipeline
     from .io import save
-    for path in _files(a.files):
+    for path in _files(a.files, made=True):
         st, recipe, _ = pipeline.open_project(path)
         settings = _changed(recipe.finish, a.finish)
         pic = pipeline.finish_stack(st, settings)
-        out = save.save_picture(Path(a.out or path.parent) / f"{path.stem}.png", pic.image, bits=16, meta=st.meta)
+        out = save.save_picture(Path(a.out or path.parent) / f"{pipeline.name_of(path)}.png", pic.image, bits=16, meta=st.meta)
         print(out)
     return 0
 
@@ -90,7 +94,7 @@ def derotate(a: argparse.Namespace) -> int:
     """Several recordings (or finished stacks) of one planet, turned to one moment and added up."""
     from . import pipeline
     from .geometry.derotate import derotate as turn_together
-    paths = _files(a.files)
+    paths = _files(a.files, lights=True)
     if len(paths) < 2:
         raise Problem("Derotation needs at least two recordings or stacks")
     progress = Progress("derotate", quiet=a.quiet)
@@ -134,7 +138,7 @@ def night(a: argparse.Namespace) -> int:
     if a.only_picture:
         options.keep = "pictures"
     plan = make_plan(found, options)
-    print(plan.as_text())
+    print(plan.as_text(), flush=True)
     if a.dry_run:
         return 0
     if a.watch:
@@ -143,7 +147,10 @@ def night(a: argparse.Namespace) -> int:
     progress = Progress("night", quiet=a.quiet)
     report = run_plan(plan, Job(progress), on_event=lambda e: progress.line(str(e)) if e.kind != "end" else None)
     progress.end(report.as_text())
-    return 1 if report.failed else 0
+    if a.quiet:  # (what went wrong is always told)
+        for text in [report.halted] * bool(report.halted) + [f"{x.title}: {x.problem}" for x in report.failed]:
+            print(text, file=sys.stderr)
+    return 1 if report.failed or report.halted else 0
 
 
 def animate(a: argparse.Namespace) -> int:
@@ -151,7 +158,7 @@ def animate(a: argparse.Namespace) -> int:
     from .animate.make import AnimationSettings, animate_projects
     progress = Progress("animate", quiet=a.quiet)
     settings = _changed(AnimationSettings(), a.set)
-    path = animate_projects(_files(a.files), settings, a.out, Job(progress))
+    path = animate_projects(_files(a.files, made=True), settings, a.out, Job(progress))
     progress.end("done")
     beside = Path(f"{path}.json")  # (what was left out or filled in, and what is not known)
     if beside.exists():
@@ -199,10 +206,12 @@ def add_commands(sub) -> None:
         p.add_argument("-q", "--quiet", action="store_true", help="no progress")
         return p
 
-    def results(p: argparse.ArgumentParser) -> None:
+    def results(p: argparse.ArgumentParser, more: bool = True) -> None:
+        """more: it also makes a stack and a project file, which can be left out."""
         p.add_argument("-o", "--out", metavar="FOLDER",
                        help="where the results go (else: a folder 'stacked' beside the recording)")
-        p.add_argument("--only-picture", action="store_true", help="keep only the finished picture")
+        if more:
+            p.add_argument("--only-picture", action="store_true", help="keep only the finished picture")
 
     def settings(p: argparse.ArgumentParser, stacking: bool = True) -> None:
         if stacking:
@@ -222,7 +231,7 @@ def add_commands(sub) -> None:
     p.add_argument("--recipe", metavar="FILE", help="a saved recipe (else: the one for the object)")
     p.add_argument("--json", action="store_true", help="for other programs")
     p = command("finish", "pictures made earlier (.stacker)")
-    results(p), settings(p, stacking=False)
+    results(p, more=False), settings(p, stacking=False)
     p = command("derotate", "recordings, or pictures made earlier (.stacker), of one planet")
     results(p), settings(p)
     p.add_argument("--recipe", metavar="FILE", help="a saved recipe (else: the one for the object)")
@@ -232,11 +241,11 @@ def add_commands(sub) -> None:
     p.add_argument("--dry-run", action="store_true", help="only show what would be made")
     p.add_argument("--watch", action="store_true", help="keep looking for new recordings and process them")
     p = command("animate", "pictures made earlier (.stacker), of one object")
-    results(p)
+    results(p, more=False)
     p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                    help="settings of the animation, for example seconds=5")
     p = command("mosaic", "recordings or stacks of the tiles, or the imager's tiles.json")
-    results(p)
+    results(p, more=False)
     p = command("try", None)
     p.add_argument("folder", nargs="?", metavar="FOLDER", help="where to put it (else: the program's own folder)")
 
@@ -256,20 +265,59 @@ def _names(cls) -> str:
     return "one setting: " + ", ".join(f.name for f in fields(cls))
 
 
+# the words a setting can be, where it is one of a few (model.py)
+WORDS = {("StackSettings", "colour"): ("auto", "debayer", "raw"), ("StackSettings", "derotate"): ("off", "frames"),
+         ("FinishSettings", "method"): ("wiener", "richardson-lucy", "none"),
+         ("FinishSettings", "sun_light"): ("halpha", "white"),
+         ("FinishSettings", "sun_colour"): ("auto", "none", "gold", "red", "yellow")}
+
+
 def _changed(settings, pairs: list[str]):
-    """The settings with NAME=VALUE pairs put in; the value is JSON, or text."""
+    """The settings with NAME=VALUE pairs put in. Problem: a name that is not there, or a value the setting cannot have."""
     new = {}
-    known = {f.name for f in fields(settings)}
+    known = {f.name: f for f in fields(settings)}
     for pair in pairs:
         name, eq, text = pair.partition("=")
         if not eq or name not in known:
             raise Problem(f"'{pair}': write NAME=VALUE with one of {', '.join(sorted(known))}")
-        try:
-            low = text.lower()
-            new[name] = None if low == "none" else json.loads(low if low in ("true", "false") else text)
-        except json.JSONDecodeError:
-            new[name] = text
+        new[name] = _value(type(settings).__name__, known[name], text.strip())
     return replace(settings, **new)
+
+
+def _value(owner: str, f, text: str):
+    """What a setting's text means, by the kind of the setting ("float | None"): a word like "none" or "no" must not become
+    something else without a word about it."""
+    kinds = {k.strip() for k in str(f.type).split("|")}
+    low = text.lower()
+    if low == "none" and "None" in kinds:
+        return None
+    if "bool" in kinds:
+        if low not in ("true", "false"):
+            raise Problem(f"'{f.name}' is true or false, not '{text}'")
+        return low == "true"
+    if kinds & {"float", "int"}:
+        try:
+            number = float(text)
+        except ValueError:
+            number = math.nan
+        whole = "float" not in kinds
+        if not math.isfinite(number) or whole and number != int(number):
+            raise Problem(f"'{f.name}' is a {'whole ' if whole else ''}number, not '{text}'")
+        return int(number) if whole else number
+    if "list" in kinds:
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError:
+            value = None
+        if isinstance(value, list):
+            return value
+        if "None" not in kinds:
+            return text  # ("time, scale": the animation's words, which it takes apart itself)
+        raise Problem(f"'{f.name}' is a list like [1, 1.1, 1.2], not '{text}'")
+    words = WORDS.get((owner, f.name))
+    if words and text not in words:
+        raise Problem(f"'{f.name}' is one of {', '.join(words)}, not '{text}'")
+    return text
 
 
 def _recipe(a: argparse.Namespace, path: Path):
@@ -299,13 +347,28 @@ def _keep(a: argparse.Namespace) -> tuple[str, ...]:
 VIDEOS = (".ser", ".avi")
 
 
-def _files(names: list[str], also: tuple[str, ...] = ()) -> list[Path]:
-    """Files as given; a folder stands for the recordings in it."""
+def _files(names: list[str], also: tuple[str, ...] = (), lights: bool = False, made: bool = False) -> list[Path]:
+    """Files as given; a folder stands for the recordings in it, and one of single pictures (FITS, TIFF, PNG) is a recording
+    itself. lights: without the folder's flats and darks, which are no pictures to make (they are used for the others by
+    themselves). made: a folder stands for the pictures made earlier (.stacker) in it."""
+    from .io.recording import PICTURES
+    from .pipeline import PROJECT
     out: list[Path] = []
     for name in names:
         p = Path(name)
         if p.is_dir():
             inside = sorted(q for q in p.iterdir() if q.suffix.lower() in VIDEOS + also)
+            if made:
+                inside = sorted(q for q in p.iterdir() if q.suffix.lower() == PROJECT)
+                if not inside:
+                    raise Problem(f"No pictures made earlier ({PROJECT}) in {p}")
+            elif not inside and not also and any(q.suffix.lower() in PICTURES and not q.name.startswith(".")
+                                                 for q in p.iterdir()):
+                out.append(p)
+                continue
+            if lights:
+                from .io.calibrate import kind_of
+                inside = [q for q in inside if kind_of(q) == "light"]
             if not inside:
                 raise Problem(f"No recordings in {p}")
             out += inside

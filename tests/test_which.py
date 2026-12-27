@@ -120,3 +120,12 @@ def test_a_recording_without_times_gets_them_from_the_user():
     rec = Rec()
     pipeline.tell(rec, {"mid": (1000.0, "typed in")})
     assert rec.times.tolist() == [1000] * 5
+
+
+def test_the_scale_measured_on_an_enlarged_stack_is_kept_as_the_recordings(monkeypatch):
+    from planetary_stacker.geometry import fit
+    from planetary_stacker.model import Outline, StackSettings
+    s = replace(stack_of(ground(size=64), object="jupiter"), surface=False, time=1.7e9, settings=StackSettings(enlarge=2.0))
+    monkeypatch.setattr(fit, "find_outline", lambda *a, **k: fit.FoundOutline(Outline(32, 32, 20), 0.1))
+    assert pipeline.place(s) == []
+    assert s.scale == 0.1 and s.meta.get_value("scale") == 0.2 and s.meta.source("scale") == "measured"

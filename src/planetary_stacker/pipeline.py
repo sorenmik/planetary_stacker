@@ -56,6 +56,13 @@ def results_folder(recording: Path) -> Path:
     return Path(recording).parent / "stacked"
 
 
+def name_of(recording: Path) -> str:
+    """What its results are called: the file's name without its ending. A folder of pictures has no ending: a dot in its name
+    ("2026.12.26") belongs to it."""
+    recording = Path(recording)
+    return recording.name if recording.is_dir() else recording.stem
+
+
 # --- the steps ----------------------------------------------------------------------------------------------------------------
 
 
@@ -132,7 +139,8 @@ def place(stack: Stack) -> list[str]:
         return [f"The planet's outline was not found: {e}"]
     stack.outline = found.outline
     if found.scale is not None:
-        stack.meta.put("scale", found.scale, "measured")
+        # (found on this picture; "scale" in meta is that of the recording, which an enlarged stack has more pixels than)
+        stack.meta.put("scale", found.scale * (stack.settings.enlarge or 1.0), "measured")
         if stack.scale is None:
             stack.scale = found.scale
     stack.info["outline"] = found.to_json()
@@ -190,7 +198,7 @@ def recipe_for(path: str | Path, store=None):
     from .io.recording import open_recording
     with open_recording(path) as rec:
         meta = rec.meta
-    obj, tel, cam = object_key(meta, Path(path).stem), meta.get_value("telescope"), meta.get_value("camera")
+    obj, tel, cam = object_key(meta, name_of(path)), meta.get_value("telescope"), meta.get_value("camera")
     return store.best(obj, tel, cam) if store is not None else built_in(obj)
 
 
@@ -212,7 +220,7 @@ def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None 
     picture = finish_stack(stack, recipe.finish, job.part(0.9, 0.97))
     made = Made([path], stack, picture, notes=notes)
     job.step(0.97, "Saving")
-    write_results(made, recipe, Path(out_dir) if out_dir else results_folder(path), path.stem, keep, extra)
+    write_results(made, recipe, Path(out_dir) if out_dir else results_folder(path), name_of(path), keep, extra)
     made.seconds = time.perf_counter() - t0
     job.step(1.0, "Done")
     return made

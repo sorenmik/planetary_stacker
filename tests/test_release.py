@@ -253,3 +253,44 @@ def test_the_workflows_use_what_is_there():
 def test_the_imager_is_at_a_fixed_commit():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r'"planetary-imager @ git\+https://github\.com/sorenmik/planetary_imager@[0-9a-f]{40}"', text)
+
+
+def _newer_than_311(source: str) -> list[int]:
+    """The lines with f-strings that only Python 3.12 and newer can read: a quote of the string's own kind, a backslash, a
+    comment or a line break inside the braces."""
+    import io
+    import tokenize
+    lines, open_ = [], []  # open_: [its quote, how many braces are open] of each f-string we are in
+    for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+        if tok.type == tokenize.FSTRING_START:
+            quote = tok.string.lstrip("rRfF")
+            if open_ and open_[-1][1] and quote[0] == open_[-1][0][0]:
+                lines.append(tok.start[0])
+            open_.append([quote, 0])
+        elif tok.type == tokenize.FSTRING_END:
+            open_.pop()
+        elif open_ and tok.type == tokenize.OP and tok.string in "{}":
+            open_[-1][1] += 1 if tok.string == "{" else -1
+        elif open_ and open_[-1][1] and tok.type != tokenize.FSTRING_MIDDLE:
+            quote = open_[-1][0]
+            text = tok.string.lstrip("rRbBuU")
+            if (tok.type == tokenize.STRING and (text[0] == quote[0] or "\\" in tok.string)) or tok.type == tokenize.COMMENT \
+                    or (tok.type == tokenize.NL and len(quote) == 1):
+                lines.append(tok.start[0])
+    return lines
+
+
+def test_the_code_can_be_read_by_python_3_11():
+    """pyproject.toml and README.md promise 3.11; the tests on GitHub run with a newer one."""
+    assert 'requires-python = ">=3.11"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    if sys.version_info < (3, 12):
+        pytest.skip("this Python has read the code already")
+    assert _newer_than_311('f"{a["k"]}"') and _newer_than_311('f"{a(1,\n 2)}"') and _newer_than_311('f"{f"{a}"}"')
+    assert not _newer_than_311("f\"{a['k']} {f'{a}'} {{}}\"\nf'''{a(1,\n 2)}'''")
+    wrong = []
+    for folder in ("src", "scripts", "packaging", "tests"):
+        for p in sorted((ROOT / folder).rglob("*.py")):
+            source = p.read_text(encoding="utf-8")
+            ast.parse(source, feature_version=(3, 11))
+            wrong += [f"{p.relative_to(ROOT).as_posix()}:{n}" for n in _newer_than_311(source)]
+    assert not wrong, f"only Python 3.12 and newer can read these f-strings: {', '.join(wrong)}"

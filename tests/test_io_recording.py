@@ -401,3 +401,14 @@ def test_opencv_agrees_about_a_tiff(tmp_path):
     a = scene(1, planes=3)[0]
     p = save_picture(tmp_path / "a.tif", a, 16)
     assert np.array_equal(cv2.imread(str(p), cv2.IMREAD_UNCHANGED)[..., ::-1], (a * 65535 + 0.5).astype(np.uint16))
+
+
+def test_opened_from_inside_its_folder_the_folders_still_tell(tmp_path, monkeypatch):
+    folder = tmp_path / "Saturn" / "2024-01-18"
+    folder.mkdir(parents=True)
+    write_ser(folder / "20_36_08.ser", to8(scene()))  # (SharpCap: the object and the day are folders, the file has no times)
+    monkeypatch.chdir(folder)
+    with open_recording("20_36_08.ser") as near, open_recording(folder / "20_36_08.ser") as far:
+        assert near.meta.get_value("object") == far.meta.get_value("object") == "saturn"
+        assert near.meta.get_value("time_from") == far.meta.get_value("time_from")
+        assert near.notes == far.notes

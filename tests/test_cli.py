@@ -51,3 +51,115 @@ def test_progress_in_a_log_is_ten_lines(capsys):
     for k in range(1001):
         p(k / 1000, "Stacking")
     assert len(capsys.readouterr().err.splitlines()) == 11
+
+
+def _small_recording(path):
+    import numpy as np
+    from planetary_imager.imaging.ser import SerWriter
+    with SerWriter(path, 32, 24, "MONO", 8) as ser:
+        for k in range(3):
+            ser.write(np.full((24, 32), 10 * k, np.uint8), 1_700_000_000.0 + k)
+    return path
+
+
+@pytest.mark.parametrize("how", ["-q", "--json"])
+def test_one_damaged_recording_is_told_and_does_not_stop_the_others(how, monkeypatch, capsys, tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from planetary_stacker import pipeline
+    (tmp_path / "a-damaged.ser").write_bytes(b"")
+    good = _small_recording(tmp_path / "b-good.ser")
+    done = []
+
+    def process(path, recipe, out, job, keep):
+        done.append(path)
+        return pipeline.Made([path], SimpleNamespace(frames_used=3, frames_total=3, scale=None),
+                             SimpleNamespace(detail_arcsec=None))
+
+    monkeypatch.setattr(pipeline, "process_recording", process)
+    assert main.main(["stack", str(tmp_path), how]) == 1
+    said = capsys.readouterr()
+    assert done == [good]
+    assert "a-damaged.ser: failed: a-damaged.ser is not a SER file" in said.err
+    if how == "--json":
+        first, second = json.loads(said.out)
+        assert "not a SER file" in first["error"] and second["frames_used"] == 3
+
+
+def test_a_value_a_setting_cannot_have_is_refused():
+    s = cli._changed(FinishSettings(), ["method=none", "sun_colour=none", "sun_light=none", "psf_fwhm=2", "layers=none"])
+    assert (s.method, s.sun_colour, s.sun_light, s.psf_fwhm, s.layers) == ("none", "none", None, 2.0, None)
+    s = cli._changed(StackSettings(), ["patch=64", "percent=12.5", "same_frames=True", "surface=none", "colour=raw"])
+    assert (s.patch, s.percent, s.same_frames, s.surface, s.colour) == (64, 12.5, True, None, "raw")
+    for cls, pair, why in ((StackSettings, "same_frames=no", "true or false"),
+                           (FinishSettings, "clean_limb=off", "true or false"),
+                           (FinishSettings, "method=richardson_lucy", "one of wiener"), (StackSettings, "colour=rgb", "one of"),
+                           (FinishSettings, "strength=much", "a number"), (StackSettings, "patch=big", "whole number"),
+                           (StackSettings, "rounds=1.5", "whole number"), (FinishSettings, "balance=red", "a list"),
+                           (FinishSettings, "layers=5", "a list"), (FinishSettings, "gamma=nan", "a number")):
+        with pytest.raises(cli.Problem, match=why):
+            cli._changed(cls(), [pair])
+
+
+def test_the_words_of_an_animation_still_come_as_one_text():
+    from planetary_stacker.animate.make import AnimationSettings
+    s = cli._changed(AnimationSettings(), ["text=time, scale", "seconds=5", "between=2", "end=pause", "rotation=none"])
+    assert (s.text, s.seconds, s.between, s.end, s.rotation) == (["time", "scale"], 5.0, 2, "pause", None)
+    assert cli._changed(AnimationSettings(), ['text=["time"]']).text == ["time"]
+
+
+@pytest.mark.parametrize("name", ["finish", "animate", "mosaic"])
+def test_no_option_that_does_nothing(name, capsys):
+    with pytest.raises(SystemExit) as e:  # (these commands make one result: there is nothing to leave out)
+        main.main([name, "--only-picture", "x.stacker"])
+    assert e.value.code == 2 and "--only-picture" in capsys.readouterr().err
+
+
+def test_flats_and_darks_in_a_folder_are_not_stacked_as_pictures(tmp_path):
+    for name in ("dark.ser", "Flat_R.ser", "jupiter.ser", "moon.ser"):
+        _small_recording(tmp_path / name)
+    (tmp_path / "moon.txt").write_text("Camera=x\nExposure_ms=1\nMid_UTC=2026-12-26T22:00:00.000+00:00\nKind=flat\n", "utf-8")
+    assert [p.name for p in cli._files([str(tmp_path)], lights=True)] == ["jupiter.ser"]
+    assert len(cli._files([str(tmp_path)])) == 4
+    assert cli._files([str(tmp_path / "dark.ser")], lights=True) == [tmp_path / "dark.ser"]  # (asked for by its name)
+
+
+def test_a_folder_of_single_pictures_is_a_recording(tmp_path, capsys):
+    import cv2
+    import numpy as np
+
+    from planetary_stacker import pipeline
+    folder = tmp_path / "2026.12.26 Jupiter"  # (the dot belongs to its name)
+    folder.mkdir()
+    for k in range(3):
+        cv2.imwrite(str(folder / f"frame_{k}.png"), np.full((24, 32), 40 * k, np.uint8))
+    assert cli._files([str(folder)], lights=True) == [folder] and pipeline.name_of(folder) == "2026.12.26 Jupiter"
+    assert pipeline.name_of(tmp_path / "2026.12.26 Jupiter.ser") == "2026.12.26 Jupiter"
+    assert main.main(["info", str(folder)]) == 0
+    assert "2026.12.26 Jupiter: 3 frames of 32 x 24, mono" in capsys.readouterr().out
+    _small_recording(folder / "video.ser")  # (with recordings in it, it stands for those)
+    assert cli._files([str(folder)]) == [folder / "video.ser"]
+
+
+def test_a_folder_of_pictures_made_earlier_for_finish_and_animate(tmp_path):
+    for name in ("b.stacker", "a.stacker", "a.png", "a-stack.tif"):  # (as the user guide writes it: animate stacked/)
+        (tmp_path / name).write_bytes(b"")
+    assert [p.name for p in cli._files([str(tmp_path)], made=True)] == ["a.stacker", "b.stacker"]
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(cli.Problem, match="No pictures made earlier"):
+        cli._files([str(tmp_path / "empty")], made=True)
+
+
+@pytest.mark.parametrize("how", [[], ["-q"]])
+def test_a_night_that_could_not_be_done_is_told(how, monkeypatch, capsys, tmp_path):
+    """Another run works in the results folder: that is no success, and said also when quiet."""
+    from planetary_stacker.night import batch
+    from planetary_stacker.night.state import BusyError
+
+    def busy(*_):
+        raise BusyError("Another Planetary Stacker is working in it")
+    _small_recording(tmp_path / "a.ser")
+    monkeypatch.setattr(batch.State, "open", busy)
+    assert main.main(["night", str(tmp_path), "-o", str(tmp_path / "out"), *how]) == 1
+    assert "Another Planetary Stacker is working" in capsys.readouterr().err

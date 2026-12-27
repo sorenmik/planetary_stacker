@@ -442,7 +442,7 @@ def _describe(rec: Recording, side) -> None:
     meta = rec.meta
     _complete(rec)
     said = times.Said(start=rec.said.get("start"), local=rec.said.get("local"), fps=rec.said.get("fps"),
-                      exposure_ms=meta.get_value("exposure_ms"), name=times.time_in_name(rec.path),
+                      exposure_ms=meta.get_value("exposure_ms"), name=times.time_in_name(rec.path.absolute()),
                       file_date=times.file_date(rec.path))
     if side is not None:
         said.side, said.side_source = side.when, side.source
@@ -489,7 +489,7 @@ def _complete(rec: Recording) -> None:
     if "object" not in m:
         m.put("object", object_of(m.get_value("target")), m.source("target") or "file")
         m.put("object", object_of(rec.path.stem), "file")
-        for folder in rec.path.parts[-2:-4:-1]:
+        for folder in rec.path.absolute().parts[-2:-4:-1]:  # (also when it was opened from inside its folder)
             if "object" not in m:
                 m.put("object", object_of(folder), "assumed")
     if "kind" not in m:
