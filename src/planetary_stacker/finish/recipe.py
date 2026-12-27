@@ -44,9 +44,12 @@ def _recipe(name: str, obj: str | None, note: str, stack: dict | None = None, fi
 # Everything not named here is found by itself (None) or is the usual value. Only what an object really needs differs.
 _BUILT_IN: dict[str, Recipe] = {r.object or "": r for r in (
     _recipe("General", None, "For anything: sharpening as far as the two halves agree."),
-    _recipe("Jupiter", "jupiter", "Belts and festoons; colour from Jupiter's known colour.", finish={"saturation": 1.15}),
-    _recipe("Saturn", "saturn", "Globe and rings; a little more colour.", finish={"saturation": 1.15}),
-    _recipe("Mars", "mars", "Small disk with a bright edge: the limb is kept clean.", finish={"saturation": 1.1}),
+    _recipe("Jupiter", "jupiter", "Belts and festoons; colour from Jupiter's known colour.",
+            finish={"saturation": 1.3, "local_contrast": 0.3, "gamma": 1.35}),
+    _recipe("Saturn", "saturn", "Globe and rings; a little more colour.",
+            finish={"saturation": 1.25, "local_contrast": 0.2, "gamma": 1.35}),
+    _recipe("Mars", "mars", "Small disk with a bright edge: the limb is kept clean.",
+            finish={"saturation": 1.2, "local_contrast": 0.3, "gamma": 1.4}),
     _recipe("Venus", "venus", "A bright crescent without surface detail: gentle sharpening.",
             finish={"strength": -0.3, "saturation": 0.8}),
     _recipe("Mercury", "mercury", "Tiny and low in the sky: gentle sharpening.", finish={"strength": -0.3}),
