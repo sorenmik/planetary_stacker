@@ -32,7 +32,7 @@ EXCLUDES = [
 #: Windows: OpenCV's FFmpeg plugin (41 MB, 17 MB in the .zip). Only for saving MP4 and WebM and for reading some compressed AVI files; without
 #: it the program does not offer the first and says what to do about the second. It may go in (LGPL v2.1, its notice is ready in
 #: packaging/licences/ffmpeg.txt). On Linux OpenCV does not start without FFmpeg, so there it is always in
-FFMPEG_ON_WINDOWS = False
+FFMPEG_ON_WINDOWS = True
 
 #: files left out of what PyInstaller collects: that plugin, Qt's software OpenGL, its translations (the program is in English), and the
 #: Qt Quick / QML / PDF / virtual keyboard libraries that only the PDF image plugin and the virtual keyboard input plugin pull in (the

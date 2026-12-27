@@ -1,9 +1,43 @@
 # Planetary Stacker
 
-Turns the recordings of [Planetary Imager](https://github.com/sorenmik/planetary_imager) into finished pictures and animations of the
-planets, the Moon and the Sun: align, stack, derotate, sharpen, animate. For one recording or a whole night.
+**Turns recordings of the planets, the Moon and the Sun into finished pictures and animations**: align, stack, derotate, sharpen,
+animate. For one recording or for a whole night. For Windows and Linux.
+
+![Planetary Stacker with a simulated Jupiter: before and after sharpening, the night on the timeline below](src/planetary_stacker/help/media/window.webp)
+
+It is the next step after [Planetary Imager](https://github.com/sorenmik/planetary_imager) and looks and works like it. It reads the
+time of every frame, the scale, the direction of north, the seeing and the tiles of a mosaic from the imager's files, so there is
+nothing to type in. Recordings of FireCapture, SharpCap and other programs work too (SER, AVI, folders of FITS, TIFF or PNG).
 
 **In development. There is no release yet.**
+
+**[User guide](src/planetary_stacker/help/user-guide.md)** · **[How it works](src/planetary_stacker/help/how-it-works.md)** ·
+**[Installation](#installation)** · **[Changelog](CHANGELOG.md)**
+
+## What it does
+
+![One frame, the stack, and the finished picture](src/planetary_stacker/help/media/steps.webp)
+
+* **Finds the sharp frames and lays them on each other**, piece by piece, because the air bends each part of the picture
+  differently. It suggests how many frames to use.
+* **Sharpens by itself, as far as the detail is real.** Every stack is made twice, from two halves of the frames. What both halves
+  show is detail and is sharpened. What only one shows is noise and is left alone. One slider makes it softer or sharper, *Choose by
+  eye* shows six versions to click on, and by hand there are deconvolution and layers as in RegiStax.
+* **A clean edge**: no bright or dark ring around the planet.
+* **Turns the planet back.** Jupiter turns visibly within two minutes. Several recordings, also through red, green and blue filters,
+  are turned to one moment and added up.
+* **Animations** of a rotating planet, of the Sun or of a moving shadow: smooth in-between pictures, one brightness, no wobble. As
+  GIF, WebP, APNG or video.
+* **Mosaics of the Moon** from the imager's list of tiles or from loose recordings, with the names of the craters.
+* **The Sun** in white light and in H-alpha, with prominences.
+* **A whole night by itself**: every recording stacked, what belongs together turned and added up or joined, animations made, and one
+  page about the night. Stop at any time: it goes on from there. It can also stack live, while the imager records.
+* **Without the window**: `planetary-stacker night FOLDER` and seven more commands.
+
+Your recordings are only read: never changed, moved or deleted. There is no trained network in it that knows how a planet should
+look, so nothing is painted in.
+
+**No recordings yet?** Press **Try it with a simulated night** in the window, or run `planetary-stacker try FOLDER`.
 
 ## Installation
 
