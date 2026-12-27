@@ -621,7 +621,10 @@ def frames_text(st: Stack, made_with=None, measured=None, bold: bool = False) ->
     """ "its best 25 % in each part of the picture: 76 of 120 frames in all". Every alignment patch takes its own sharpest
     frames, so more different frames are in the stack than the percentage says."""
     used = f"<b>{st.frames_used:,}</b>" if bold else f"{st.frames_used:,}"
-    percent = getattr(made_with, "percent", None) or getattr(measured, "percent", None)
+    percent = (getattr(made_with, "percent", None) or getattr(measured, "percent", None)
+               or getattr(getattr(st, "settings", None), "percent", None))  # (the stack itself knows it, also reopened)
+    if st.frames_total and st.frames_used == st.frames_total:
+        return f"all {used} frames"
     if not percent or not st.frames_total or st.frames_used <= round(percent / 100 * st.frames_total) + 1:
         return f"{used} of {st.frames_total:,} frames"
     return f"the best {percent:.0f} % of each part of the picture: {used} of {st.frames_total:,} frames in all"
@@ -1099,6 +1102,13 @@ def _remember(pieces: list, plan) -> None:
             state.close()
 
 
-def watch(folder: Path, options, on_text, job: Job) -> None:
-    """Go on with what is new in the folder. options: from `night_options`."""
-    _call(part("night.watch", "Watching a folder").watch, folder, options, on_text=on_text, job=job, store=recipes())
+def watch(folder: Path, options, on_text, job: Job, on_event=None, on_plan=None) -> None:
+    """Go on with what is new in the folder. options: from `night_options`. on_event: the batch's events, as in `run_plan`.
+    on_plan(plan, new recordings): the plan those events are about, when recordings have come and before work begins."""
+    _call(part("night.watch", "Watching a folder").watch, folder, options, on_text=on_text, job=job, store=recipes(),
+          on_event=on_event, on_plan=on_plan)
+
+
+def waiting(text: str) -> bool:
+    """The whole night says that it only waits for a recording: there is no share of the work to show."""
+    return has("night.watch") and text == getattr(part("night.watch", "Watching a folder"), "WAITING", None)

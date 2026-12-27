@@ -212,6 +212,17 @@ class BatchView(QWidget):
             if self.table.item(k, OBJECT).data(Qt.ItemDataRole.UserRole) == self._row_id:
                 self.table.selectRow(k)
 
+    def show_object(self, key: str) -> None:
+        """The row of this object in front (the Object box says it), without telling anybody."""
+        plan = self.session.plan
+        row = next((r for r in plan.rows if r.object == key), None) if plan is not None and key else None
+        if row is not None and row.id != self._row_id:
+            self._row_id = row.id
+            self._filling = True
+            self._select()
+            self._filling = False
+            self._show_finished()
+
     def _follow_work(self, rows) -> None:
         """The object that is being worked on is in front, until the user picks another."""
         if not self.session.running:

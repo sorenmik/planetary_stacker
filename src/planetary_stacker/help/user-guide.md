@@ -72,7 +72,8 @@ dashed line shows how high the planet stood, when the program knows where the te
 | Red | Clouds, over-exposed, cut off or another problem. Rest the pointer on it to read which |
 
 Each block also carries a small sign, so that night mode, where every colour is red, tells them apart: ✓ stacked, … being
-worked on, ↻ stacked with other settings, ! a problem.
+worked on, ↻ stacked with other settings, ! a problem. A green block with ! was stacked although something is wrong with
+the recording: rest the pointer on it to read what.
 
 Click a block to see the recording. Drag over several, or hold Ctrl and click, to choose them for derotation or an animation.
 Long breaks are folded together.
@@ -102,7 +103,8 @@ This is the whole way once, with Jupiter. You can stop at any step and have a go
 2. **Stack one.** Click a good recording: one where the orange line is low. Press **▶ This one**. The best frames are found,
    laid on each other and added up. The result is sharpened as far as its detail is real.
 3. **Make it yours.** On the **Sharpen** tab, move the slider between softer and sharper. Or press **Choose by eye…**: six
-   versions appear beside each other, and you click the one you like. Every change is shown at once and can be undone.
+   versions appear beside each other. Click the one you like, then press the button that takes it ("Use number 2"). Every
+   change is shown at once and can be undone.
 4. **Less noise.** Jupiter turns so fast that one recording may last only about two minutes. But you can add up several: drag
    over three or four blocks that lie within 20 minutes, and press **⟳ Turn and add up** on the **Derotate** tab. Each recording
    is turned to the same moment before it is added.
@@ -281,7 +283,8 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
   Switch off what you do not want.
 * **The same look**: **Settings** are **Found once for each object**, on its best recording, so that the pictures can be
   compared. Or they are **Found for every recording**.
-* **By itself**: **Watch the folder: process what is new** works on every recording as soon as it is finished. **Slow down while
+* **By itself**: **Watch the folder: process what is new** works on every recording as soon as it is finished: it
+  gets its block on the timeline and its line in the table when it comes, until you press **■ Stop**. **Slow down while
   Planetary Imager records** leaves the computer to the camera. **Shut the computer down at the end** asks a last time for one
   minute, and is off again the next time you start the program. It cannot be chosen while the folder is watched, because
   watching has no end. The computer stays on while pictures have changes that are not saved.

@@ -423,6 +423,7 @@ def test_the_frames_of_a_stack_are_said_as_the_quality_tab_counts_them():
     assert said == "the best 25 % of each part of the picture: 76 of 120 frames in all"
     assert backend.frames_text(SimpleNamespace(frames_used=30, frames_total=120), SimpleNamespace(percent=25.0)) == "30 of 120 frames"
     assert backend.frames_text(st) == "76 of 120 frames"
+    assert backend.frames_text(SimpleNamespace(frames_used=60, frames_total=60), SimpleNamespace(percent=50.0)) == "all 60 frames"
 
 
 def test_the_whole_night_has_no_colour_of_its_own(app, window):
@@ -534,3 +535,96 @@ def test_shutting_down_is_not_remembered(monkeypatch, tmp_path):
     assert s.save() == ""
     again = settings.Settings.load()
     assert not again.shut_down and not again.slow_down
+
+
+def test_after_the_whole_night_the_picture_is_the_one_from_before(app, window):
+    w, s = window, window.session
+    was = s.order[1]
+    s.show(was)
+    assert ready(app, w)
+    w.run_night()
+    assert w._before_night == (s.object, was)
+    s.show(s.order[0])  # (as the timeline does while it follows the work: not the user)
+    assert pump(app, 1, lambda: not s.running and w.work.idle(), patience=120), log(w)
+    assert s.current_key == was and w._before_night is None
+    row = w.batch_view._row()
+    assert row is not None and row.object == s.pieces[was].object, "the table shows the object that the Object box shows"
+    # but a block the user clicked during the night stays
+    w._before_night = (s.object, was)
+    w._timeline_picked(s.order[2])
+    w._night_ended(True)
+    assert s.current_key == s.order[2]
+
+
+def test_undone_back_to_what_was_saved_is_not_a_change(app, window):
+    w, s = window, window.session
+    p = stacked(app, w)
+    assert pump(app, 1, lambda: not p.unsaved) and p.saved_finish is not None
+    s.change("Gamma", finish={"gamma": 0.8})
+    assert ready(app, w) and w.unsaved() == [p]
+    w.undo()
+    assert ready(app, w) and not w.unsaved()
+    w.redo()
+    assert ready(app, w) and w.unsaved() == [p]
+    w.save_tab.save()
+    assert pump(app, 1, lambda: not p.unsaved and w.work.idle(), patience=30)
+    w.undo()
+    assert ready(app, w) and w.unsaved() == [p], "now the file has the other value"
+
+
+def test_a_recording_with_a_problem_that_was_stacked_is_green_with_a_sign(app, window):
+    w = window
+    w.resize(1400, 850)
+    b = w.timeline.blocks[0]
+    b.state, b.problem = "done", "Thin clouds: the brightness changes by half"
+    assert b.shown_state == "done" and "Thin clouds" in w.timeline.tip_for(b)
+    img = w.timeline.grab().toImage()
+    r = w.timeline.rect_of(b).toRect()
+    foot = [img.pixelColor(x, r.bottom() - 1) for x in range(r.left() + 2, r.left() + 10)]
+    assert not any(c.red() > 150 and c.green() < 80 for c in foot), "no red line on a green block"
+
+
+def test_a_picture_of_another_object_takes_the_object_box_with_it(app, window):
+    w, s = window, window.session
+    p = stacked(app, w)
+    extra = s.add_extra("made elsewhere", "Saturn made elsewhere", p.stack, "stack", [p.path], "saturn", None)
+    s.object = "jupiter"
+    s.show(extra.key)
+    assert ready(app, w) and s.object == "", "Saturn is not in this night: All"
+
+
+def test_the_line_says_waiting_without_a_share(app, window, monkeypatch):
+    from types import SimpleNamespace
+
+    from planetary_stacker.gui import backend
+    w = window
+    text = backend.part("night.watch", "x").WAITING
+    task = SimpleNamespace(title="Whole night", at=0.0, text=text, key="night", began=1.0, right="", time_left=lambda: None)
+    monkeypatch.setattr(w.work, "now", lambda: task)
+    w._show_line()
+    assert "%" not in w.line.line.text and text in w.line.line.text and "Stop" in w.line.line.text
+
+
+@pytest.mark.slow
+def test_a_recording_that_comes_while_the_folder_is_watched_gets_its_block(app, window, night, tmp_path, monkeypatch):
+    from planetary_stacker.gui import backend
+    from planetary_stacker.gui.trial import small_night
+    from planetary_stacker.night import watch as module
+    monkeypatch.setattr(module, "EVERY_S", 0.2)
+    monkeypatch.setattr(backend, "watch", lambda *a, **k: module.watch(a[0], a[1], on_text=a[2], job=a[3], on_event=a[4],
+                                                                       on_plan=a[5], store=backend.recipes(), every=0.2))
+    w, s = window, window.session
+    w.settings.watch, w.settings.make_animation = True, False
+    w.run_night()
+    assert pump(app, 1, lambda: "Watching" in log(w), patience=150), log(w)
+    n = len(w.timeline.blocks)
+    small_night(tmp_path / "new", recordings=1, frames=40, size=(100, 112), seed=5)
+    for f in (tmp_path / "new").iterdir():
+        shutil.move(str(f), str(night / ("later-" + f.name)))
+    assert pump(app, 1, lambda: len(w.timeline.blocks) == n + 1, patience=60), log(w)
+    assert s.running and any("later-" in k for k in s.pieces)
+    new = next(k for k in s.pieces if "later-" in k)
+    assert pump(app, 1, lambda: s.state_of(new) == "done", patience=90), log(w)
+    assert log(w).count("later-") >= 1 and all(log(w).count(line) == 1 for line in log(w).splitlines() if "detail to" in line[10:])
+    w.stop()
+    assert pump(app, 1, lambda: not s.running and w.work.idle(), patience=60)

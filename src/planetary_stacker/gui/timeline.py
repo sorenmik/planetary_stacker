@@ -383,7 +383,7 @@ class Timeline(QWidget):
             text = ("Every recording of the night. Click one to see it, double-click to stack it. Drag over several, or Ctrl "
                     "+ click, to choose them for derotating or animating. Arrow keys: the one before or after.\nGreen ✓: "
                     "stacked. Grey: not yet. Orange …: being worked on. Blue ↻: stacked with other settings than now. Red !: "
-                    "clouds or another problem.\nThe bars above them: what was made from several recordings. Click one to "
+                    "clouds or another problem (green with !: stacked all the same).\nThe bars above them: what was made from several recordings. Click one to "
                     "see it.")
             return "<qt>" + html.escape(text).replace("\n", "<br>") + "</qt>"
         lines = [f"<b>{html.escape(b.title or hm(b.mid))}</b>", *(html.escape(x) for x in b.lines)]
@@ -577,9 +577,9 @@ class Timeline(QWidget):
             img = QRectF(r.center().x() - side / 2, r.top() + min(8.0, (r.height() - side) / 2), side, side)
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             p.drawImage(img, b.thumb)
-        if b.problem and b.state != "waiting" and b.state != "problem":  # stacked all the same: a red line at its foot
-            p.fillRect(QRectF(r.left(), r.bottom() - 3, r.width(), 3), QColor("#c62828"))
         sign = SIGNS.get(b.shown_state, "")
+        if b.problem and b.state in ("done", "old"):  # stacked all the same: its colour says stacked, its sign says look
+            sign = SIGNS["problem"]
         if sign and r.width() >= 12:  # a small sign in the corner: the state without its colour
             f = QFont(self.font())
             f.setPointSizeF(max(6.0, f.pointSizeF() - 2.5))

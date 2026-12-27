@@ -890,6 +890,42 @@ def test_watching_from_beginning_to_end(folder, fakes):
     assert codes == [0] and lines[0].startswith("Watching") and any(s.startswith("New: ") for s in lines)
 
 
+def test_a_window_is_told_the_plan_when_recordings_come(folder, fakes):
+    """on_plan: at the first look, and when something has come. The events that follow are about that plan's pieces."""
+    record(folder, time.time() - 40000, frames=30)
+    job, lines, plans, events, said = Job(), [], [], [], []
+    from planetary_stacker.night import watch as module
+
+    def progress(_at: float, text: str) -> None:
+        said.append(text)
+
+    job = Job(progress)
+    t = threading.Thread(target=lambda: watch(folder, Options(page=False), lines.append, job, every=0.05,
+                                              on_event=events.append, on_plan=lambda plan, new: plans.append((plan, list(new)))))
+    t.start()
+
+    def until(what) -> None:
+        end = time.monotonic() + 20
+        while not what():
+            assert time.monotonic() < end, lines
+            time.sleep(0.02)
+
+    until(lambda: len(fakes.stacked) == 1 and module.WAITING in said)
+    assert len(plans) >= 1 and len(plans[0][0].night.recordings) == 1
+    before = len(plans)
+    time.sleep(0.4)
+    assert len(plans) == before, "nothing came: nothing is told"
+    record(folder, time.time() - 130, target="Saturn", frames=30)
+    until(lambda: sum(e.kind == "done" for e in events) == 2)
+    job.stop()
+    t.join(10)
+    plan, new = next((pl, n) for pl, n in plans[before:] if n)
+    assert [i.path.name for i in new] == [i.path.name for i in plan.night.recordings if "Saturn" in i.path.name]
+    done = [e.piece for e in events if e.kind == "done" and e.piece is not None]
+    told = [q for pl, _n in plans for q in pl.pieces]
+    assert len(done) == 2 and all(any(d is q for q in told) for d in done), "the events are about pieces of a plan that was told"
+
+
 def test_the_disk_is_away_for_a_while(folder, fakes):
     record(folder, time.time() - 9000, frames=30)
     away, lines, job = folder.with_name("away"), [], Job()

@@ -21,6 +21,7 @@ from .speed import Speeds
 EVERY_S = 4.0  # between two looks
 SETTLED_S = 10.0  # a file without a .txt is taken when nobody has changed it for so long
 FRESH_S = 15.0  # a file that was written to so recently is being recorded
+WAITING = "Waiting for the next recording"  # what the job says while nothing is to be done (no share of it is done then)
 QUIET_S = 600.0  # so long after the last recording of an object its animation is made (or 2.5 steps of the sequence)
 
 
@@ -185,13 +186,17 @@ def _stamps(p: Piece) -> tuple:
 
 def watch(folder: str | Path, options: Options | None = None, on_text: Callable[[str], None] | None = print,
           job: Job | None = None,
-          store=None, on_event=None, every: float = EVERY_S, watcher: Watcher | None = None) -> int:
+          store=None, on_event=None, every: float = EVERY_S, watcher: Watcher | None = None,
+          on_plan: Callable[[Plan, list[Item]], None] | None = None) -> int:
     """Processes what is there and then what comes, until `job.stop()` (then it returns 0) or Ctrl + C. on_text gets the lines
-    worth telling, on_event the batch's events. While nothing is to be done `job` shows that it waits."""
+    worth telling, on_event the batch's events. While nothing is to be done `job` shows that it waits (`WAITING`).
+
+    on_plan(plan, new recordings) is called at the first look, when recordings have come, and before work begins: the plan
+    (with its night, `plan.night`) is the one whose pieces the events then tell about. For a window that shows the night."""
     from .batch import run_plan
     job, w = job or Job(), watcher or Watcher(folder, options, store)
     say = on_text or (lambda _: None)
-    first, lost = True, False
+    first, lost, told = True, False, None
     try:
         while True:
             t0 = time.monotonic()
@@ -209,7 +214,11 @@ def watch(folder: str | Path, options: Options | None = None, on_text: Callable[
                 first = False
             elif new:
                 say("New: " + ", ".join(i.path.name for i in new))
-            if any(not p.waits and not p.ended for p in plan.pieces):
+            work = any(not p.waits and not p.ended for p in plan.pieces)
+            if on_plan is not None and (told is None or new or work):
+                on_plan(plan, new)
+                told = plan
+            if work:
                 def tell(e) -> None:
                     if on_event is not None:
                         on_event(e)
@@ -231,5 +240,5 @@ def watch(folder: str | Path, options: Options | None = None, on_text: Callable[
 def _wait(job: Job, seconds: float) -> None:
     end = time.monotonic() + seconds
     while (left := end - time.monotonic()) > 0:
-        job.step(0.0, "Waiting for the next recording")
+        job.step(0.0, WAITING)
         time.sleep(min(0.2, left))

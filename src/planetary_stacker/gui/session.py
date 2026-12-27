@@ -56,6 +56,7 @@ class Piece:
     notes: list[str] = field(default_factory=list)
     project: Path | None = None  # its file, when it was made earlier
     unsaved: bool = False
+    saved_finish: FinishSettings | None = None  # the sharpening and colours that are in its file: back at them, nothing is unsaved
     error: str = ""
     last_used: float = 0.0
     stem: str = ""  # the name of its files; "": that of the recording
@@ -365,7 +366,7 @@ class Session(QObject):
         if p.stack_settings != before[0]:
             self.states_changed.emit()
         if p.finish_settings != before[1] and p.stack is not None:
-            p.unsaved = True
+            p.unsaved = p.finish_settings != p.saved_finish  # (undone back to what was saved: nothing to ask about)
             self.refinish()
 
     def can_undo(self) -> str:
@@ -633,6 +634,7 @@ class Session(QObject):
             p.unsaved = not files
             p.project = next((f for f in files if f.suffix == backend.PROJECT), p.project)
             if files:
+                p.saved_finish = finish
                 self._saved[p.key] = (signature, list(files))
             self._tell_stack(p, files)
             if not_saved:
@@ -644,12 +646,14 @@ class Session(QObject):
 
         return make, took
 
-    def _stacks_of(self, pieces: Sequence[Piece], job: Job) -> list[Stack]:
-        """On a thread: the stacks of these recordings, from the memory, from the disk, or made now."""
-        out, save = [], self.settings.save_at_once
+    def _stacks_of(self, pieces: Sequence[Piece], job: Job, named: bool = False) -> list[Stack]:
+        """On a thread: the stacks of these recordings, from the memory, from the disk, or made now. named: each says in its
+        `info` which recording it is, by the file's name without its ending, as the whole night names them for a film."""
+        out, save, of = [], self.settings.save_at_once, []
         for k, p in enumerate(pieces):
             part = job.part(k / len(pieces), (k + 1) / len(pieces))
             part.step(0.0, f"{p.title}: opening")
+            of.append(p)
             if p.stack is not None:
                 out.append(p.stack)
             elif p.finished_files:
@@ -667,9 +671,13 @@ class Session(QObject):
                     self.working.discard(p.key)
                     text = plain(e, f"Stacking {p.title}")
                     self._soon.emit(lambda p=p, text=text: self._failed(p)(text))
+                    of.pop()
                     continue
                 self._soon.emit(lambda took=took, got=got: took(got))
                 out.append(got[0])
+        if named:  # (copies: the pieces' own stacks stay as they are)
+            return [replace(st, info={**st.info, "name": p.path.stem if p.path is not None else p.title})
+                    for st, p in zip(out, of)]
         return out
 
     def _took_first(self, p: Piece, image: np.ndarray) -> None:
@@ -756,6 +764,7 @@ class Session(QObject):
                     p.given, p.night_look = replace(recipe.finish), True
             else:
                 p.stack_settings = replace(stack.settings)
+            p.saved_finish = replace(p.finish_settings)
             p.project = path
             p.object = p.object or stack.meta.get_value("object")
             self.took(p, stack, look, picture, before, after, replace(p.stack_settings))
@@ -886,7 +895,7 @@ class Session(QObject):
             pieces = [p for p in pieces if p not in lost]
 
         def run(job: Job):
-            stacks = self._stacks_of(pieces, job.part(0.0, 0.6))
+            stacks = self._stacks_of(pieces, job.part(0.0, 0.6), named=True)
             film = backend.make_film(stacks, finish, settings, job.part(0.6, 1.0), body)
             film.sources = sources
             return film
@@ -921,7 +930,8 @@ class Session(QObject):
         def done(path: Path) -> None:
             film.saved.append(Path(path))
             self.look_for_made()
-            self.told.emit(f"Saved: {path} ({path.stat().st_size / 1e6:.1f} MB)" if path.is_file() else f"Saved in {path}")
+            size = f" ({path.stat().st_size / 1e6:.1f} MB)" if path.is_file() else " (a folder with every picture)"
+            self.told.emit(f"Saved in {path.parent}: {path.name}{size}")
             self.film_changed.emit()
 
         self.work.start("Saving the animation", lambda job: backend.save_film(film, kind, settings, folder, job), done,
@@ -962,8 +972,19 @@ class Session(QObject):
             report = backend.run_plan(plan, job, on_event)
             if settings.watch and not report.stopped and not report.halted:
                 watched[0] = True  # (from here on only Stop ends it: that is no end to shut the computer down at)
-                backend.watch(night.folder, backend.night_options(settings, said, off),
-                              lambda text: self._soon.emit(lambda: self.told.emit(text)), job)
+                told = set()  # (what an event has said already is not said a second time by the watching)
+
+                def event(e) -> None:
+                    if e.kind != "start":
+                        told.update(str(e).splitlines())
+                    on_event(e)
+
+                def text(line: str) -> None:
+                    if not told.intersection(line.splitlines()):
+                        self._soon.emit(lambda: self.told.emit(line))
+
+                backend.watch(night.folder, backend.night_options(settings, said, off), text, job, event,
+                              lambda plan, _new: self._soon.emit(lambda: self._watched_plan(plan)))
             return report
 
         def done(report) -> None:
@@ -989,6 +1010,14 @@ class Session(QObject):
     def _rows_off(self) -> list[str]:
         """The rows of the plan that the user does not want."""
         return [r.id for r in self.plan.rows if not r.on] if self.plan is not None else []
+
+    def _watched_plan(self, plan) -> None:
+        """While the folder is watched: recordings have come, or work begins on them. They get their blocks and their lines
+        in the table; what is open, chosen and made here stays as it is."""
+        if not self.running or self.night is None or Path(plan.night.folder) != Path(self.night.folder):
+            return  # (another night was opened meanwhile)
+        self.set_night(plan.night, self.opened)
+        self._take_plan(plan)
 
     def _take_plan(self, plan) -> None:
         self.plan = plan
@@ -1050,7 +1079,8 @@ class Session(QObject):
             return backend.save_results(stack, picture, recipe, p.sources, where, stem, keep or self.keep(), named, p.kind)
 
         def saved(files) -> None:
-            p.unsaved = False
+            p.saved_finish = finish
+            p.unsaved = p.finish_settings != finish  # (changed again while it was written)
             self._saved[p.key] = (signature, list(files))
             p.project = next((f for f in files if f.suffix == backend.PROJECT), p.project)
             self.told.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))

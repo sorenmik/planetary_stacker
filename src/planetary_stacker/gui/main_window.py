@@ -85,6 +85,7 @@ class MainWindow(QMainWindow):
         self._help: HelpDialog | None = None
         self._shown_working: set[str] = set()
         self._closing = False
+        self._before_night: tuple[str, str] | None = None  # the object and recording shown when the whole night began
         self._after_saving = None  # what to do once the pictures with changes are saved: close, or open another night
 
         self._build_left()
@@ -451,6 +452,7 @@ class MainWindow(QMainWindow):
             self._read_night(opened or [str(self.live.folder)], again=bool(opened), finished=Path(e.recording))
 
     def _timeline_picked(self, key: str) -> None:
+        self._before_night = None  # (the user's own choice stays at the end of the night)
         self.live.stop()
         self.session.show(key)
 
@@ -538,13 +540,17 @@ class MainWindow(QMainWindow):
         self._refresh_tab()
 
     def _object_picked(self, i: int) -> None:
+        self._before_night = None
         self.session.pick_object(self.object_box.itemData(i) or "")
 
     def _batch_object(self, key: str) -> None:
+        if not self.batch_view._follow:  # (a row picked by the user, not the table following the work)
+            self._before_night = None
         if key and key in self.session.objects() and len(self.session.objects()) > 1:
             self.session.pick_object(key)
 
     def _night_picked(self, i: int) -> None:
+        self._before_night = None
         d = self.night_box.itemData(i)
         if d == OPEN:
             self._show_night()
@@ -836,6 +842,10 @@ class MainWindow(QMainWindow):
         self.leave_frames(redraw=False)
         p = self.session.current
         self._failed, self.patch = "", -1
+        s = self.session
+        if p is not None and p.kind != "recording" and s.object and p.object and p.object != s.object:
+            # (a picture of another object, opened from Batch or from a file: the Object box and the timeline go with it)
+            s.pick_object(p.object if p.object in s.objects() else "")
         if p is not None and p.kind == "recording" and not self.live.on:
             self.timeline.show_current(p.key)
         else:
@@ -1122,10 +1132,19 @@ class MainWindow(QMainWindow):
         self.leave_frames()
         self._failed = ""
         self.show_tab(self.batch)
+        self._before_night = (self.session.object, self.session.current_key)
         self.session.run_night(self._night_ended)
         self._work_changed()
 
     def _night_ended(self, well: bool) -> None:
+        before, self._before_night = self._before_night, None
+        s = self.session
+        if before is not None and s.night is not None and before[0] in ("", *s.objects()):
+            # (the timeline followed the work from object to object: back to what the user was looking at)
+            s.pick_object(before[0])
+            if before[1] in s.pieces:
+                s.show(before[1])
+            self.batch_view.show_object(s.object or (s.current.object if s.current is not None else "") or "")
         if well and self.settings.shut_down:
             self.shut_down()
 
@@ -1200,12 +1219,15 @@ class MainWindow(QMainWindow):
         t = self.work.now()
         if t is not None:
             gone, left = time.monotonic() - t.began if t.began else 0.0, t.time_left()
+            night = t.key == "night"
+            if night and backend.waiting(t.text):  # (watching the folder: no share of anything is done, and no time counts)
+                self.line.show_line(Line("working", f"● {t.title}   {t.text}. Stop ends the watching", "", 0.004))
+                return
             words = [f"{t.title}  {100 * t.at:.0f} %"]
             if t.text and t.text not in t.title:
                 words.append(t.text)
             words.append(f"{clock(left)} left" if left is not None else clock(gone))
             n = self.work.waiting()
-            night = t.key == "night"
             self.line.show_line(Line("working", ("● " if night else "") + "   ".join(words),
                                      f"{n} more waiting" if n else t.right, max(t.at, 0.004)))
             return
