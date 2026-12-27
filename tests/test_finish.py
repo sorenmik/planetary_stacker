@@ -9,7 +9,7 @@ import pytest
 
 from planetary_stacker.finish import colour, detail, disk, trial, wavelets
 from planetary_stacker.finish.blur import Blur, aperture_otf, freq_grid, from_spectrum
-from planetary_stacker.finish.finish import Finisher, finish, keep_weight
+from planetary_stacker.finish.finish import NOISE_BY_LAYER, Finisher, _colour_by_layer, finish, keep_weight
 from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
 
 TRUE_BLUR = Blur(3.0, 5 / 3, (0.30, 0.35, 0.40), 0.3)  # a telescope with a secondary mirror, and some seeing
@@ -126,6 +126,33 @@ def test_auto_brings_the_picture_closer_to_the_truth_at_every_size(jupiter):
     after = trial.error_by_size(_unbalanced(f, FinishSettings()), truth, where)
     assert all(a < b for a, b in zip(after, before)), (before, after)
     assert after[1] < 0.65 * before[1] and after[2] < 0.5 * before[2] and after[3] < 0.5 * before[3]
+
+
+def test_colour_noise_goes_on_a_picture_with_many_pixels_too():
+    """Few frames through small pixels: the noise that the sharpening brings up is as coarse as the blur is wide, and stayed in
+    the colours as blotches."""
+    truth, outline, scale = trial.planet("jupiter", 100)
+    meta = Meta()
+    meta.put("object", "jupiter", "typed in")
+    one = trial.observed(truth, replace(TRUE_BLUR, seeing=8.0), noise=0.02, outline=outline, scale=scale, meta=meta)
+
+    def twice(a: np.ndarray) -> np.ndarray:
+        return cv2.resize(np.asarray(a, np.float32), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+
+    two = replace(one, **{k: twice(getattr(one, k)) for k in ("image", "half_a", "half_b", "weight")}, scale=scale / 2,
+                  outline=outline.scaled(2))
+
+    def wrong(stack: Stack, truth: np.ndarray, o: Outline, k: int) -> float:
+        got = _unbalanced(Finisher(stack), FinishSettings())
+        rest = got * ((got * truth).sum(axis=(0, 1)) / (got ** 2).sum(axis=(0, 1))) - truth
+        rest = rest - rest.mean(axis=2, keepdims=True)
+        rest = rest - cv2.GaussianBlur(rest, (0, 0), 12.0 * k)
+        disk = trial.inside(o, truth.shape, 0, 0.85)
+        return float(rest[disk].std() / truth[disk].mean())
+
+    assert wrong(one, truth, outline, 1) < 0.024  # (0.026 with three layers)
+    assert wrong(two, twice(truth), outline.scaled(2), 2) < 0.026  # (0.035)
+    assert _colour_by_layer(3.0) == list(NOISE_BY_LAYER)  # nothing changes for a picture with few px to the blur
 
 
 def test_the_limb_has_no_ring(jupiter):

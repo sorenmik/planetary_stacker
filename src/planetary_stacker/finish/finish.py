@@ -42,6 +42,7 @@ DOUBT = 0.04
 # The sharpening filter has already weighed every detail size by how much of it is noise. What is left to do place by place
 # is mostly in the finest layers; in the coarser ones a second weighing costs real detail (measured against the truth).
 NOISE_BY_LAYER = (1.0, 0.7, 0.3)
+COLOUR_BLUR = 4.0  # px: up to this blur the same layers do for the noise of the colours, see _colour_by_layer
 STRENGTH_BASE = 16.0  # strength +1: the noise counted as 16 times weaker than measured; -1: 16 times stronger
 PAD = 32
 TABLE = 4097
@@ -115,6 +116,16 @@ def keep_weight(d: detail_.Detail, k: np.ndarray, strength: float = 0.0, half: b
         cut = d.cut * (1.0 + 0.5 * max(0.0, strength))
         out = out * np.where(k > cut, np.exp(-((k - cut) / (0.3 * cut)) ** 2), 1.0)
     return out.astype(np.float32)
+
+
+def _colour_by_layer(blur_px: float) -> list[float]:
+    """NOISE_BY_LAYER for the colours. Sharpening brings up the noise of about the size of the blur. On a picture with many px
+    to the blur (small pixels, an enlarged stack) that lies in coarser layers than the first three, and noise of that size in
+    the colours shows as blotches: the layers move along with the blur. (The brightness gains nothing by it on the bench.)"""
+    move = max(0.0, math.log2(max(blur_px, 1e-3) / COLOUR_BLUR))
+    have = (1.0, *NOISE_BY_LAYER, 0.0)
+    count = min(len(NOISE_BY_LAYER) + math.ceil(move), wavelets.LAYERS)
+    return [float(np.interp(j - move + 1, range(len(have)), have)) for j in range(count)]
 
 
 class Finisher:
@@ -510,26 +521,29 @@ class Finisher:
             return {"x": x, "sky": sky, "lum": (lay, rest, [wavelets.local_power(v, j) for j, v in enumerate(lay)],
                                     [wavelets.local_power(v, j) for j, v in enumerate(nlay)])}
         lum, nlum = _mean(x), _mean(n)
+        mid = min(1, p["nc"] - 1)
+        by_layer = _colour_by_layer(sh["blurs"][mid].fwhm(mid))
 
-        def layers(v: np.ndarray, rest: bool) -> tuple:
+        def layers(v: np.ndarray, rest: bool, count: int = count) -> tuple:
             lay, last = wavelets.split(v, count)
             return (lay, last, [wavelets.local_power(u, j) for j, u in enumerate(lay)]) if rest else \
                 [wavelets.local_power(u, j) for j, u in enumerate(lay)]
 
         (lay, rest, power), npower, (clay, crest, cpower), cnpower = _together([
             lambda: layers(lum, True), lambda: layers(nlum, False),
-            lambda: layers(x - lum[..., None], True), lambda: layers(n - nlum[..., None], False)])
-        return {"x": x, "sky": sky, "lum": (lay, rest, power, npower), "chroma": (clay, crest, cpower, cnpower)}
+            lambda: layers(x - lum[..., None], True, len(by_layer)), lambda: layers(n - nlum[..., None], False, len(by_layer))])
+        return {"x": x, "sky": sky, "lum": (lay, rest, power, npower), "chroma": (clay, crest, cpower, cnpower),
+                "chroma_by_layer": by_layer}
 
     @staticmethod
     def _denoised(parts: dict, amount: float) -> np.ndarray:
         if amount <= 0:
             return parts["x"]
-        def kept(part: tuple, firm: float) -> np.ndarray:
+        def kept(part: tuple, firm: float, by_layer=NOISE_BY_LAYER) -> np.ndarray:
             lay, rest, power, npower = part
             out = rest.copy()
             for j in range(len(lay)):
-                out += cv2.multiply(lay[j], wavelets.shrink_gain(power[j], npower[j], firm * amount * NOISE_BY_LAYER[j])
+                out += cv2.multiply(lay[j], wavelets.shrink_gain(power[j], npower[j], firm * amount * by_layer[j])
                                     ).reshape(out.shape)
             return out
 
@@ -537,7 +551,8 @@ class Finisher:
             out = kept(parts["lum"], 1.0)[..., None]
         else:
             # colour noise shows as blotches long before brightness noise does: taken out more firmly
-            lum, out = _together([lambda: kept(parts["lum"], 1.0), lambda: kept(parts["chroma"], 1.6)])
+            lum, out = _together([lambda: kept(parts["lum"], 1.0),
+                                  lambda: kept(parts["chroma"], 1.6, parts["chroma_by_layer"])])
             out += lum[..., None]
         if parts["sky"] is None:
             return out
