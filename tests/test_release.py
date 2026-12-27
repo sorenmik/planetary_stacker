@@ -88,6 +88,7 @@ def test_microsofts_runtime_is_named(tmp_path):
 
 
 def test_the_build_stops_on_what_has_no_licence(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("_pyinstaller_hooks_contrib")  # (only where the program is built)
     stray = tmp_path / "somewhere" / "stray.dll"
     stray.parent.mkdir()
     stray.write_bytes(b"x")

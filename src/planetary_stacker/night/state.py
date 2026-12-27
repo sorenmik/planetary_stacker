@@ -91,20 +91,24 @@ class State:
         if self._lock is not None:
             return
         self.folder.mkdir(parents=True, exist_ok=True)
-        f = open(self.folder / LOCK, "a+b")  # noqa: SIM115  (held until close; the system lets go of it when the program dies)
-        try:
-            if os.name == "nt":
-                import msvcrt
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as e:
-            f.close()
-            raise BusyError(f"Another Planetary Stacker is working in {self.folder}. Wait until it has finished, or stop "
-                            f"it") from e
-        self._lock = f
+        while self._lock is None:
+            f = open(self.folder / LOCK, "a+b")  # noqa: SIM115  (held until close; the system lets go when the program dies)
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as e:
+                f.close()
+                raise BusyError(f"Another Planetary Stacker is working in {self.folder}. Wait until it has finished, or stop "
+                                f"it") from e
+            if _is_the_file(f, self.folder / LOCK):
+                self._lock = f
+            else:  # (the program before us deleted it between our opening and our locking it: a new one is needed)
+                f.close()
         self.read()
         if self.working is not None:  # the last run ended in the middle of this
             self.tidy()
@@ -113,10 +117,13 @@ class State:
 
     def close(self) -> None:
         if self._lock is not None:
+            # Windows deletes no file that is open, and none that another program has opened since. Elsewhere it is deleted
+            # while it is still ours: who has opened it by then finds out that it is gone, and makes a new one (`open`)
+            if os.name != "nt":
+                with contextlib.suppress(OSError):
+                    (self.folder / LOCK).unlink()
             self._lock.close()
             self._lock = None
-            # Windows refuses to delete it while another program has it open. Elsewhere it would go from under a program that
-            # has just taken it, and a third one could come in with a new file: there it stays, empty.
             if os.name == "nt":
                 with contextlib.suppress(OSError):
                     (self.folder / LOCK).unlink()
@@ -263,3 +270,11 @@ def mark_finished(plan: Plan, store=None) -> None:
         done = done or by_hand(p, plan.night.results, store)
         if not done and p.on and not p.waits:
             needed |= {id(q) for q in p.needs}
+
+
+def _is_the_file(f, path: Path) -> bool:
+    """Whether the open file is still the one that lies at `path`."""
+    try:
+        return os.path.samestat(os.fstat(f.fileno()), os.stat(path))
+    except OSError:
+        return False

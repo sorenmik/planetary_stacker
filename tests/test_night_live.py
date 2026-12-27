@@ -313,7 +313,8 @@ def test_two_recordings_one_after_the_other(folder):
 
 
 def test_a_recording_that_is_thrown_away(folder):
-    got = follow(folder, Imager(folder, abort=True), lambda e: e.ended)
+    # (long enough to be seen before it goes, on a slow computer too)
+    got = follow(folder, Imager(folder, n=500, abort=True), lambda e: e.ended)
     assert got[-1].ended and not got[-1].kept and got[-1].image is None
     assert "thrown away" in got[-1].words
 
