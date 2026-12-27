@@ -1,0 +1,267 @@
+"""Moons and shadows, Saturn's rings, colours from filters, maps and globes, and the comparison with other programs."""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import cv2
+import numpy as np
+import pytest
+from planetary_imager.bodies.moons import events
+
+from planetary_stacker.geometry import simulate as sim
+from planetary_stacker.geometry.compare import compare_pictures, compare_values, export_for_winjupos, our_values, winjupos_name
+from planetary_stacker.geometry.derotate import derotate, turn
+from planetary_stacker.geometry.maps import globe, make_map, polar_map, to_map
+from planetary_stacker.geometry.mono import combine_filters, filter_of
+from planetary_stacker.geometry.moons import find_on_picture, moon_mask, moons_at
+from planetary_stacker.geometry.planet import PlanetView, as_datetime, outline_for
+from planetary_stacker.geometry.saturn import RING_OUTER, ring_layer, rings, static_mask
+
+T0 = sim.utc(2024, 10, 29, 6, 25)
+
+
+def _rms(a, b, mask):
+    return float(np.sqrt(((a - b)[mask] ** 2).mean()))
+
+
+# ------------------------------------------------------------------------------------------------ moons
+def _shadow_transit() -> tuple[float, str]:
+    """A time when a moon's shadow is well on Jupiter's disk, found with the imager's own events."""
+    ev = events(as_datetime(T0), hours=48.0)
+    start = next(e for e in ev if e.what == "shadow transit starts")
+    end = next(e for e in ev if e.what == "shadow transit ends" and e.moon == start.moon and e.when > start.when)
+    return 0.5 * (start.when.timestamp() + end.when.timestamp()), start.moon
+
+
+def test_moons_are_where_the_renderer_draws_them():
+    t, moon = _shadow_transit()
+    shape = (240, 420)
+    o = outline_for("jupiter", t, 22.6 / 70.0, 20.0, False, (210.0, 120.0))
+    img, v = sim.picture("jupiter", t, o, shape, blur=1.2, moons=True)
+    places = moons_at(v)
+    shadow = next(p for p in places if p.kind == "shadow" and p.name == moon)
+    assert shadow.on_disk and v.body_points(shadow.x, shadow.y)[2] < 0.95
+    found, stands = find_on_picture(img, shadow, v, 1.2)
+    assert found is not None and stands > 1.15 and math.hypot(found.x - shadow.x, found.y - shadow.y) < 0.7
+    # the darkest place near there is the shadow
+    lum = img.mean(axis=2)
+    assert lum[int(round(found.y)), int(round(found.x))] < 0.5 * np.median(lum[int(o.cy) - 5:int(o.cy) + 5, int(o.cx) - 5:int(o.cx) + 5])
+    mask = moon_mask(v, shape, 1.2, places)
+    # a wider field: the moons beside the planet
+    wide = outline_for("jupiter", t, 22.6 / 25.0, 20.0, True, (300.0, 150.0))
+    img2, v2 = sim.picture("jupiter", t, wide, (300, 600), blur=1.0, moons=True)
+    outside = [p for p in moons_at(v2) if p.kind == "moon" and p.visible and not p.on_disk and 40 < p.x < 560 and 40 < p.y < 260]
+    assert outside
+    for p in outside:
+        f, stands = find_on_picture(img2, p, v2, 1.0)
+        assert f is not None and stands > 3 and math.hypot(f.x - p.x, f.y - p.y) < 0.7, p.name
+    assert mask[int(round(shadow.y)), int(round(shadow.x))] > 0.99 and mask[5, 5] == 0.0
+
+
+def test_shadow_keeps_its_own_path_when_stacks_are_turned():
+    """A shadow crosses Jupiter in a couple of hours; the clouds under it take five hours for the same way. Turned with the
+    clouds, the shadows of five stacks would lie in five places. They must come out as one, where it was at the result's
+    moment, and the clouds must be clean where it was before and after."""
+    t, moon = _shadow_transit()
+    shape = (170, 180)
+    o = outline_for("jupiter", t, 22.6 / 70.0, 20.0, False, (90.0, 85.0))
+    stacks = [sim.stack("jupiter", t + 300.0 * (i - 2), o, shape, blur=1.2, noise=0.004, seed=i, moons=True) for i in range(5)]
+    truth, v = sim.picture("jupiter", t, o, shape, blur=1.2, moons=True)
+    truth = truth + 0.02
+    now = next(p for p in moons_at(v) if p.kind == "shadow" and p.name == moon)
+    first = next(p for p in moons_at(v.at(stacks[0].time)) if p.kind == "shadow" and p.name == moon)
+    assert math.hypot(now.x - first.x, now.y - first.y) > 4.0  # it moved, on the picture
+    with_moons = derotate(stacks, time=t, moons=True)
+    without = derotate(stacks, time=t, moons=False)
+    yy, xx = np.mgrid[0:shape[0], 0:shape[1]]
+    near = np.zeros(shape, bool)
+    for s in stacks:  # every place the shadow was in during the 20 minutes, in the clouds' own frame and on the picture
+        p = next(q for q in moons_at(v.at(s.time)) if q.kind == "shadow" and q.name == moon)
+        near |= np.hypot(xx - p.x, yy - p.y) < 14
+    assert _rms(with_moons.image, truth, near) < 0.5 * _rms(without.image, truth, near)
+    assert _rms(with_moons.image, truth, near) < 0.012
+    # the shadow is as dark as in one picture, not five grey ones
+    spot = np.hypot(xx - now.x, yy - now.y) < 1.5
+    assert with_moons.image[spot].mean() < truth[spot].mean() + 0.03 < without.image[spot].mean()
+    assert f"{moon} shadow" in with_moons.info["moons"]
+    far = ~near & (v.body_points(xx, yy)[2] < 0.8)
+    assert _rms(with_moons.image, truth, far) < 0.0025  # elsewhere: the noise of five stacks (0.004 each), nothing more
+
+
+# ------------------------------------------------------------------------------------------------ Saturn
+def _saturn(radius=40.0, t=T0):
+    shape = (int(radius * 3.2), int(radius * 5.4))
+    return outline_for("saturn", t, 9.2 / radius, 20.0, False, (shape[1] / 2 + 0.4, shape[0] / 2 - 0.3)), shape
+
+
+def test_rings_are_where_the_renderer_draws_them():
+    o, shape = _saturn()
+    img, v = sim.picture("saturn", T0, o, shape, blur=0.0)
+    lum = img.mean(axis=2)
+    r = rings(v, shape)
+    ring_only = (r["front"] > 0.3) & (r["globe"] < 0.5) & (r["light"] > 0.3)
+    sky = (r["front"] == 0) & (r["globe"] < 0.5)
+    assert lum[ring_only].mean() > 0.15 and lum[sky].mean() < 0.01
+    # the outer edge: no ring light beyond it, and it is 2.27 radii out along the long axis
+    assert r["rho"][ring_only].max() <= RING_OUTER
+    th = math.radians(o.pole_deg + 90.0)
+    x, y = o.cx + (RING_OUTER - 0.1) * o.radius * math.sin(th), o.cy - (RING_OUTER - 0.1) * o.radius * math.cos(th)
+    assert lum[int(round(y)), int(round(x))] > 0.1 and r["front"][int(round(y)), int(round(x))] > 0.3
+    # that night the north pole leans toward us: the rings pass in front of the globe on its south side, and their shadow
+    # falls on the globe too; behind the globe they are hidden
+    assert v.tilt > 3
+    ys, xs = np.nonzero((r["front"] > 0.3) & (r["globe"] > 0.5))
+    _, p = v._disk_coords(xs, ys)
+    assert np.median(p) < -0.05
+    assert r["shadow"].max() > 0.5
+    # a plain model of globe and rings looks like the render
+    light, through = ring_layer(v, shape, blur=1.5)
+    assert np.corrcoef(light[ring_only], cv2.GaussianBlur(lum, (0, 0), 1.5)[ring_only])[0, 1] > 0.6
+    assert through.min() < 0.5 and through[5, 5] == 1.0
+
+
+def test_saturns_globe_turns_and_its_rings_stay():
+    o, shape = _saturn()
+    a, va = sim.picture("saturn", T0, o, shape)
+    b, _ = sim.picture("saturn", T0 + 1800, o, shape)
+    stacks = [sim.stack("saturn", T0 + 600.0 * i, o, shape, noise=0.003, seed=i) for i in range(4)]
+    res = derotate(stacks, time=T0 + 900.0)
+    truth, v = sim.picture("saturn", T0 + 900.0, o, shape)
+    truth = truth + 0.02
+    still = static_mask(v, shape, 1.5)
+    xs, ys = v.grid(shape)
+    rho = v.body_points(xs, ys)[2]
+    ring_px = (still > 0.9)
+    globe_px = (still < 0.05) & (rho < 0.8)
+    assert ring_px.sum() > 300 and globe_px.sum() > 800
+    assert _rms(res.image, truth, ring_px) < 0.004  # the rings: four stacks added up as they are (noise 0.003 / 2)
+    assert _rms(res.image, truth, globe_px) < 0.004
+    edge = (still > 0.05) & (still < 0.9) & (rho < 1.0)
+    assert _rms(res.image, truth, edge) < 0.012  # where globe and rings meet: no seam worth the name
+    # turned as if it were all globe, the rings in front of the globe smear
+    plain, _ = turn(a, va, va.at(T0 + 1800))
+    assert res.info["derotation"]["helped"]["noise_ratio"] < 0.75
+
+
+# ------------------------------------------------------------------------------------------------ filters
+def test_filters_and_colour_from_mono_stacks():
+    s = sim.stack("jupiter", T0, outline_for("jupiter", T0, 0.3, 0.0, False, (50, 50)), (20, 20), filter_name="Red")
+    assert filter_of(s) == "R"
+    for text, name in (("IR-pass 685", "IR"), ("CH4", "CH4"), ("l", "L"), ("blue", "B")):
+        s.meta["filter"] = type(s.meta["filter"])(text, "imager")
+        assert filter_of(s) == name
+    shape = (170, 180)
+    o = outline_for("jupiter", T0, 22.6 / 70.0, 20.0, False, (90.0, 85.0))
+    # R, G, B and then IR, five minutes apart each
+    stacks = [sim.stack("jupiter", T0 + 300.0 * i, o, shape, noise=0.003, seed=i, colour=c, filter_name=n)
+              for i, (c, n) in enumerate(((0, "R"), (1, "G"), (2, "B")))]
+    ir = sim.stack("jupiter", T0 + 900.0, o, shape, blur=1.0, noise=0.002, seed=9, colour=0, filter_name="IR")
+    rgb = combine_filters(stacks)
+    assert rgb.image.shape == shape + (3,) and rgb.time == pytest.approx(T0 + 300.0) and rgb.info["filters"]["red"] == "R"
+    truth, v = sim.picture("jupiter", rgb.time, o, shape)
+    xs, ys = v.grid(shape)
+    inside = v.body_points(xs, ys)[2] < 0.85
+    untreated = np.dstack([s.image for s in stacks])
+    assert _rms(rgb.image, truth + 0.02, inside) < 0.004 < 0.007 < _rms(untreated, truth + 0.02, inside)
+    # colour fringes: red against blue across the detail, with and without turning
+    def fringe(img):
+        d = img[..., 0] / np.maximum(img[..., 2], 1e-3) - (truth[..., 0] + 0.02) / np.maximum(truth[..., 2] + 0.02, 1e-3)
+        return float(np.sqrt((d[inside] ** 2).mean()))
+    assert fringe(rgb.image) < 0.5 * fringe(untreated)
+    assert _rms(rgb.half_a, rgb.half_b, inside) == pytest.approx(2 * 0.003, rel=0.3)  # honest halves
+    # infrared as the sharp picture: its detail, the colours of R, G and B
+    lrgb = combine_filters(stacks + [ir], sharp="IR", time=rgb.time)
+    sharp_truth, _ = sim.picture("jupiter", rgb.time, o, shape, blur=1.0)
+
+    def fine(x):
+        return (cv2.GaussianBlur(x, (0, 0), 0.8) - cv2.GaussianBlur(x, (0, 0), 2.5))[inside]
+
+    want = fine(sharp_truth[..., 0])
+    assert np.corrcoef(fine(lrgb.image.mean(axis=2)), want)[0, 1] > np.corrcoef(fine(rgb.image.mean(axis=2)), want)[0, 1]
+    ratio = lambda img: float(np.median((img[..., 0] - 0.02)[inside] / (img[..., 2] - 0.02)[inside]))
+    assert ratio(lrgb.image) == pytest.approx(ratio(rgb.image), rel=0.02)  # the colour did not change
+    with pytest.raises(ValueError, match="no stack through the filter B"):
+        combine_filters(stacks[:2])
+
+
+# ------------------------------------------------------------------------------------------------ maps
+def test_map_and_globe():
+    shape = (150, 160)
+    o = outline_for("jupiter", T0, 22.6 / 60.0, 20.0, False, (80.0, 75.0))
+    img, v = sim.picture("jupiter", T0, o, shape)
+    m = to_map(img, v, width=720)
+    assert m.image.shape == (360, 720, 3) and m.system == "II" and 0.2 < m.coverage() < 0.5
+    lon, lat = m.lonlat()
+    col = int(v.central_meridians()["II"] / 360 * 720)
+    assert m.weight[180, col] > 0.9 and m.weight[180, (col + 360) % 720] == 0.0  # seen at the centre, not on the far side
+    # the map is the imager's own map (System II), up to brightness: belts at their latitudes and features at their longitudes
+    from planetary_imager.bodies import render as imager_render
+    tex = cv2.resize(imager_render.texture_for(v.bv, 91.0)[0], (720, 360), interpolation=cv2.INTER_AREA)[..., ::-1]
+    seen = m.weight > 0.5
+    for c in range(3):
+        assert np.corrcoef(m.image[..., c][seen], cv2.GaussianBlur(tex, (0, 0), 3)[..., c][seen])[0, 1] > 0.9
+    # and back: the globe drawn from the map is the picture
+    again, w = globe(m, v, shape)
+    assert _rms(again, img, w > 0.5) < 0.006
+    # twenty minutes later it is the later picture, where the map knows the surface
+    later, vl = sim.picture("jupiter", T0 + 1200, o, shape)
+    drawn, w = globe(m, vl, shape)
+    assert _rms(drawn, later, w > 0.5) < 0.006 < 2 * 0.006 < _rms(img, later, w > 0.5)
+    assert w[75, 80] > 0.5 and (w[:, :10] == 0).all()
+
+
+def test_whole_map_from_a_rotation_and_polar_views():
+    shape = (110, 116)
+    o0 = outline_for("jupiter", T0, 22.6 / 45.0, 20.0, False, (58.0, 55.0))
+    stacks = [sim.stack("jupiter", T0 + 3600.0 * i, replace(o0), shape, blur=1.0, noise=0.003, seed=i) for i in range(10)]  # ten hours
+    m = make_map(stacks, width=360)
+    assert m.coverage() > 0.93  # all but the poles' last few degrees
+    from planetary_imager.bodies import render as imager_render
+    v = PlanetView.for_time("jupiter", m.epoch)
+    tex = cv2.resize(imager_render.texture_for(v.bv, 91.0)[0], (360, 180), interpolation=cv2.INTER_AREA)[..., ::-1]
+    seen = m.weight > 0.2
+    assert np.corrcoef(m.image.mean(axis=2)[seen], cv2.GaussianBlur(tex, (0, 0), 1.5).mean(axis=2)[seen])[0, 1] > 0.93
+    # no seams: along a latitude in a zone the map is as smooth as the imager's own
+    row = m.image.mean(axis=2)[90]
+    assert np.abs(np.diff(row)).max() < 0.08 * row.mean()
+    # a globe for any moment, also one no stack was taken at
+    t = T0 + 3600.0 * 4.5
+    truth, vt = sim.picture("jupiter", t, o0, shape, blur=1.0)
+    drawn, w = globe(m, vt, shape)
+    xs, ys = vt.grid(shape)
+    assert _rms(drawn, truth, vt.body_points(xs, ys)[2] < 0.9) < 0.012
+    north, wn = polar_map(m, "north", size=120, to_latitude=30.0)
+    south, _ = polar_map(m, "south", size=120, to_latitude=30.0)
+    assert north.shape == (120, 120, 3) and wn[60, 60] >= 0 and north[0, 0].sum() == 0
+    # the edge of the polar picture is latitude 30: the same brightness as that row of the map, all the way round
+    ring = [north[int(round(59.5 + 58 * math.cos(a))), int(round(59.5 + 58 * math.sin(a)))].mean() for a in np.linspace(0, 6.28, 40)]
+    lat_row = m.image.mean(axis=2)[int((90 - 32) / 180 * 180)]
+    assert np.mean(ring) == pytest.approx(lat_row.mean(), rel=0.06)
+    assert not np.allclose(north, south)
+
+
+# ------------------------------------------------------------------------------------------------ comparison with WinJUPOS
+def test_winjupos_comparison_is_prepared(tmp_path):
+    assert winjupos_name(sim.utc(2024, 10, 29, 6, 21, 36), "jupiter") == "2024-10-29-0621_6-jupiter"
+    assert winjupos_name(sim.utc(2024, 10, 29, 23, 59, 58), "jupiter") == "2024-10-30-0000_0-jupiter"
+    shape = (150, 160)
+    o = outline_for("jupiter", T0, 22.6 / 60.0, 20.0, False, (80.0, 75.0))
+    stacks = [sim.stack("jupiter", T0 + 300.0 * i, o, shape, noise=0.004, seed=i) for i in range(3)]
+    files = export_for_winjupos(stacks, tmp_path)
+    assert len(files) == 4 and files[0].name == "2024-10-29-0625_0-jupiter.png"
+    assert cv2.imread(str(files[0]), cv2.IMREAD_UNCHANGED).dtype == np.uint16
+    assert export_for_winjupos(stacks, tmp_path) == []  # nothing is replaced
+    ours = our_values(stacks[0])
+    assert ours["cm2"] == pytest.approx(PlanetView.for_time("jupiter", T0).central_meridians()["II"])
+    same = compare_values(ours, {"cm1": ours["cm1"] + 0.05, "cm2": ours["cm2"] - 0.05, "radius_px": ours["radius_px"] + 0.4})
+    assert same["agree"] and abs(same["cm1_px"]) < 0.1
+    assert not compare_values(ours, {"cm2": ours["cm2"] + 1.0})["agree"]  # a minute and a half of rotation
+    res = derotate(stacks, moons=False)
+    truth, v = sim.picture("jupiter", res.time, o, shape)
+    c = compare_pictures(res, truth * 0.7 + 0.01)  # "their" picture: the truth, at another brightness
+    assert abs(c["shift_along_px"]) < 0.1 and abs(c["shift_axis_px"]) < 0.1 and c["detail_alike"] > 0.97
+    assert c["rms_difference"] < 0.01 and abs(c["limb_difference"]) < 0.01
+    late, _ = sim.picture("jupiter", res.time + 60.0, o, shape)  # a picture for a time one minute off
+    c = compare_pictures(res, late)
+    assert 0.3 < abs(c["shift_along_px"]) < 1.0 and abs(c["shift_axis_px"]) < 0.1  # (0.63 px at the very middle)

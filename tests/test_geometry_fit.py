@@ -1,0 +1,184 @@
+"""The outline found by itself (task E2): how close it comes on simulated planets with known truth, and what it says it
+cannot know."""
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from planetary_stacker.geometry import simulate as sim
+from planetary_stacker.geometry.fit import find_orientation, find_outline, pole_from_belts
+from planetary_stacker.geometry.limb import shading
+from planetary_stacker.geometry.planet import PlanetView, outline_for
+from planetary_stacker.model import Stack
+
+T0 = sim.utc(2024, 10, 29, 6, 25)
+ARCSEC = {"jupiter": 22.6, "saturn": 9.2, "mars": 4.5}
+
+
+def _case(body, radius, north, mirrored, blur, noise=0.002, seed=0, centre_off=(1.3, -0.7)):
+    size = int(radius * (5.4 if body == "saturn" else 2.7))
+    o = outline_for(body, T0, ARCSEC[body] / radius, north, mirrored, (size / 2 + centre_off[0], size / 2 + centre_off[1]))
+    img, _ = sim.picture(body, T0, o, (size, size), blur)
+    img = img + np.random.default_rng(seed).normal(0, noise, img.shape).astype(np.float32)
+    return img, o
+
+
+def _errors(found, truth):
+    o = found.outline
+    return (float(np.hypot(o.cx - truth.cx, o.cy - truth.cy)), (o.radius / truth.radius - 1.0) * 100.0,
+            (o.pole_deg - truth.pole_deg + 180.0) % 360.0 - 180.0)
+
+
+def test_plain_disk_has_no_bias():
+    """The model itself: a blurred, limb-darkened, flattened, slightly phased disk without markings is found to a
+    hundredth of a pixel, where "half the brightness" is half a pixel off."""
+    o = outline_for("jupiter", T0, 0.3, 20.0, False, (101.3, 98.6))
+    v = PlanetView.for_time("jupiter", T0, o)
+    for blur in (1.5, 3.0):
+        img = cv2.GaussianBlur(shading(v, (200, 200), 0.88, 0.0, supersample=4), (0, 0), blur)
+        f = find_outline(img, "jupiter", T0, mirrored=False)
+        centre, radius, pole = _errors(f, o)
+        assert centre < 0.01 and abs(radius) < 0.06 and abs(pole) < 0.05
+        assert f.blur == pytest.approx(blur, abs=0.05) and f.k == pytest.approx(0.88, abs=0.01)
+        # the edge at half the brightness, for comparison: well inside the real limb
+        row = img[int(round(o.cy))]
+        half = np.flatnonzero(row > 0.5 * row.max())
+        assert o.radius - 0.5 * (half[-1] - half[0]) > 0.3
+
+
+@pytest.mark.parametrize("north,mirrored,blur", [(33.0, False, 1.5), (250.0, True, 2.5)])
+def test_jupiter_with_belts(north, mirrored, blur):
+    img, o = _case("jupiter", 75.0, north, mirrored, blur)
+    f = find_outline(img, "jupiter", T0, mirrored=mirrored)
+    centre, radius, pole = _errors(f, o)
+    # measured over many trials (see docs/derotation.md): centre 0.02 px, radius 0.1 to 0.2 % at this size, pole 0.05 degrees
+    assert centre < 0.15 and abs(radius) < 0.5 and abs(pole) < 0.5
+    assert f.centre_sigma < 0.15 and f.radius_sigma < 0.5 and f.pole_sigma < 0.5
+    assert f.scale == pytest.approx(ARCSEC["jupiter"] / 75.0, rel=0.004)
+    # the phase (8 degrees that night) shows which side the Sun is on: with the mirroring given, north is known
+    assert f.north_known and f.turn_known and "phase" in f.how["north"]
+    assert f.numbers["phase_margin"] > 3
+    assert f.to_json()["outline"]["radius"] == pytest.approx(f.outline.radius)
+
+
+def test_what_one_picture_cannot_tell():
+    img, o = _case("jupiter", 60.0, 33.0, False, 1.5)
+    f = find_outline(img, "jupiter", T0)  # nothing known about mirroring
+    assert not f.north_known and not f.mirrored_known and f.turn_known  # which way it turns is known from the phase
+    assert any("mirrored" in n for n in f.notes)
+    assert abs((f.outline.pole_deg - o.pole_deg + 180) % 360 - 180) < 0.5  # taken as not mirrored: then north is right
+    with pytest.raises(ValueError, match="no bright object"):
+        find_outline(np.random.default_rng(0).normal(0.02, 0.002, (120, 120)).astype(np.float32), "jupiter", T0)
+    with pytest.raises(ValueError, match="cut off"):
+        find_outline(img[:, 40:], "jupiter", T0)
+    with pytest.raises(ValueError, match="too small"):
+        find_outline(cv2.resize(img, None, fx=0.12, fy=0.12, interpolation=cv2.INTER_AREA), "jupiter", T0)
+
+
+def test_against_the_imagers_values():
+    img, o = _case("jupiter", 60.0, 33.0, False, 1.5)
+    s = sim.stack("jupiter", T0, o, img.shape[:2], noise=0.002)
+    s.outline = None
+    s.meta.put("scale", ARCSEC["jupiter"] / 60.0, "imager")
+    s.meta.put("north_deg", 33.0, "imager")
+    s.meta.put("mirrored", False, "imager")
+    f = find_outline(s, "jupiter", T0)
+    assert f.agrees and f.question is None and f.north_known and f.mirrored_known and not f.notes
+    assert abs(f.numbers["radius_against_imager"]) < 0.004 and abs(f.numbers["pole_against_imager_deg"]) < 0.5
+    # a Barlow that is 6 % stronger than typed in, and north written 25 degrees off
+    s.meta.put("scale", ARCSEC["jupiter"] / 60.0 * 1.06, "typed in")
+    s.meta.put("north_deg", 58.0, "typed in")
+    f = find_outline(s, "jupiter", T0)
+    assert f.agrees is False and "25°" in f.question and any("larger" in n for n in f.notes)
+    assert f.scale == pytest.approx(ARCSEC["jupiter"] / 60.0, rel=0.005)  # the measured scale is given
+
+
+def test_saturn_by_its_rings():
+    img, o = _case("saturn", 36.0, 33.0, False, 1.5)
+    f = find_outline(img, "saturn", T0)
+    centre, radius, pole = _errors(f, o)
+    assert centre < 0.3 and abs(radius) < 0.6 and abs(pole) < 0.3  # (measured: 0.07 px, -0.2 %, 0.05 degrees)
+    assert f.north_known and "rings" in f.how["north"] and not f.mirrored_known
+
+
+def test_mars_by_its_terminator():
+    img, o = _case("mars", 60.0, 33.0, False, 1.5)
+    f = find_outline(img, "mars", T0, mirrored=False)
+    centre, radius, pole = _errors(f, o)
+    assert centre < 0.5 and abs(radius) < 1.6 and abs(pole) < 6.0  # (measured: 0.1 to 0.3 px, -0.4 to -1.2 %, 2 degrees)
+    assert f.how["pole"] == "the terminator" and f.pole_sigma >= 2.0
+
+
+def test_pole_from_belts():
+    img, o = _case("jupiter", 75.0, 33.0, False, 1.5, noise=0.0)
+    lum = np.ascontiguousarray(img.mean(axis=2))
+    off = PlanetView.for_time("jupiter", T0, replace(o, pole_deg=o.pole_deg + 2.0))
+    pole, sigma = pole_from_belts(lum, off, 1.5, 0.88)
+    assert abs((pole - o.pole_deg + 180) % 360 - 180) < 0.6 and sigma < 1.0
+
+
+def test_orientation_from_motion():
+    """Two stacks ten minutes apart: of the four ways to read the pictures, the two that turn the planet the right way
+    fit, the other two do not."""
+    shape = (170, 170)
+    o = outline_for("jupiter", T0, ARCSEC["jupiter"] / 65.0, 200.0, True, (85.0, 84.0))
+    a = sim.stack("jupiter", T0, o, shape, noise=0.003, seed=1)
+    b = sim.stack("jupiter", T0 + 600, o, shape, noise=0.003, seed=2)
+    wrong = replace(o, pole_deg=(o.pole_deg + 180.0) % 360.0)  # the axis is right, its sense is not, and mirroring is unknown
+    a.outline, b.outline = wrong, replace(wrong)
+    found = find_orientation([a, b], mirrored=True)
+    assert found.sure and found.north_sure and found.pole_deg_turn == 180.0 and found.mirrored
+    assert a.outline.pole_deg == pytest.approx(o.pole_deg) and b.outline.mirrored
+    assert abs(found.shift_px[0]) < 0.3 and abs(found.shift_px[1]) < 0.3
+    # without the mirroring: the turning direction is found, north stays open and the sentence says so
+    a.outline, b.outline = wrong, replace(wrong)
+    found = find_orientation([a, b], apply=False)
+    right_way = max(found.scores["180m"], found.scores["0"])
+    assert found.sure and right_way - max(found.scores["0m"], found.scores["180"]) > 0.1
+    assert a.outline is wrong  # not applied
+    # too close in time: says so
+    c = sim.stack("jupiter", T0 + 20, o, shape, noise=0.003, seed=3)
+    a.outline = o
+    assert not find_orientation([a, c]).sure
+
+
+REAL = Path(__file__).parents[1] / "out" / "crude"
+
+
+@pytest.mark.real
+def test_real_jupiter_stacks_line_up():
+    """Two rough stacks of real recordings seven minutes apart: the outlines found on each must agree, and turning one
+    onto the other must line the detail up."""
+    files = [REAL / "jupiter-0621.npz", REAL / "jupiter-0628.npz"]
+    if not all(f.exists() for f in files):
+        pytest.skip("the rough stacks are not here")
+    from planetary_stacker.geometry.derotate import turn, view_of
+    a, b = (Stack.load(f) for f in files)
+    found = []
+    for s in (a, b):
+        s.meta.put("object", "jupiter", "typed in")
+        f = find_outline(s, "jupiter", s.time, quick=True)  # (on half the size: a few times faster)
+        s.outline = f.outline
+        found.append(f)
+    assert found[0].outline.radius == pytest.approx(found[1].outline.radius, rel=0.002)  # measured: 0.03 %
+    assert abs(found[0].outline.pole_deg - found[1].outline.pole_deg) < 0.5  # measured: 0.17 degrees
+    o = find_orientation([a, b])
+    assert o.sure and abs(o.shift_px[0]) < 0.5 and abs(o.shift_px[1]) < 0.5  # measured: -0.06 and -0.28 px
+    va, vb = view_of(a), view_of(b)
+    turned, w = turn(a, va, vb)
+
+    def detail(x):
+        x = x.mean(axis=2)
+        return cv2.GaussianBlur(x, (0, 0), 2.0) - cv2.GaussianBlur(x, (0, 0), 8.0)
+
+    xs, ys = vb.grid(b.image.shape[:2])
+    m = vb.body_points(xs, ys)[2] < 0.85
+    moved = cv2.warpAffine(a.image, np.float32([[1, 0, vb.outline.cx - va.outline.cx], [0, 1, vb.outline.cy - va.outline.cy]]),
+                           (a.image.shape[1], a.image.shape[0]))
+    before = np.corrcoef(detail(moved)[m], detail(b.image)[m])[0, 1]
+    after = np.corrcoef(detail(turned)[m], detail(b.image)[m])[0, 1]
+    assert before < 0.92 and after > 0.985  # measured: 0.887 and 0.993
