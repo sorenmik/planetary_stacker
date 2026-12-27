@@ -72,27 +72,43 @@ def moon_mask(view: PlanetView, shape: tuple[int, int], blur: float = 1.0, place
 
 def find_on_picture(image: np.ndarray, place: MoonPlace, view: PlanetView, blur: float = 1.0) -> tuple[MoonPlace | None, float]:
     """The moon or shadow looked for near where the orbit puts it: (the place found or None, how clearly it stands out: as
-    many times as the strongest other spot around it). A moon in front of the disk often does not stand out: then None."""
+    many times as the strongest other spot around it). A moon in front of the disk often does not stand out: then None.
+
+    On the disk the belts are taken out first: the light on the globe is divided out, and each strip of latitude loses its
+    usual brightness. What is left is what does not run along the latitudes: a shadow, and little else."""
     lum = luminance(image).astype(np.float32)
     reach = ORBIT_ERROR * view.outline.radius + place.radius + 2.0
     half = int(reach + 3 * place.radius + 6 * blur + 4)
-    x0, y0 = int(round(place.x)) - half, int(round(place.y)) - half
-    x1, y1 = x0 + 2 * half + 1, y0 + 2 * half + 1
-    if x0 < 0 or y0 < 0 or x1 > lum.shape[1] or y1 > lum.shape[0]:
+    x0, y0 = max(0, int(round(place.x)) - half), max(0, int(round(place.y)) - half)
+    x1, y1 = min(lum.shape[1], int(round(place.x)) + half + 1), min(lum.shape[0], int(round(place.y)) + half + 1)
+    if x1 - x0 < half or y1 - y0 < half:
         return None, 0.0
     sub = lum[y0:y1, x0:x1]
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    on_globe = place.kind == "shadow" or place.on_disk
+    usable = np.ones(sub.shape, bool)
+    if on_globe:
+        from .limb import Light
+        light = Light(view, lum.shape, (x0, y0, x1, y1))
+        usable = light.rho < 0.97
+        sub = sub / (light.shade(0.9, blur) + 0.03)
     size = max(1.0, 0.7 * place.radius, blur)
     detail = cv2.GaussianBlur(sub, (0, 0), size) - cv2.GaussianBlur(sub, (0, 0), 2.5 * size)
+    if on_globe:
+        strips = np.where(usable, np.round((light.lat + 90.0) / 180.0 * np.pi * view.outline.radius), -1).astype(np.int64)
+        for k in np.unique(strips[usable]):
+            m = strips == k
+            if m.sum() >= 8:
+                detail[m] -= np.median(detail[m])
     if place.kind == "shadow":
         detail = -detail
-    yy, xx = np.mgrid[y0:y1, x0:x1]
-    near = np.hypot(xx - place.x, yy - place.y) <= reach
-    if not near.any():
+    near = (np.hypot(xx - place.x, yy - place.y) <= reach) & usable
+    ring = ~near & usable
+    if not near.any() or ring.sum() < 30:
         return None, 0.0
     i = int(np.argmax(np.where(near, detail, -np.inf)))
     py, px = divmod(i, sub.shape[1])
     peak = float(detail[py, px])
-    ring = ~near
     noise = 1.4826 * float(np.median(np.abs(detail[ring] - np.median(detail[ring])))) + 1e-9
     other = max(float(np.percentile(detail[ring], 99.0)), 3.0 * noise)  # the strongest of what else is around (belts' edges)
     stands = peak / other
@@ -114,53 +130,63 @@ class Patch:
     kind: str
     source: MoonPlace  # where it is on the stack it was cut from
     target: MoonPlace  # where it belongs at the moment asked for
-    reach: float  # px: radius of the piece that is moved
+    reach: float  # px: radius of the piece that is moved (beside the planet: a little more is, fading out)
+    on_globe: bool = False  # in front of the globe in both: moved as a change of the surface's brightness (derotate.py)
 
 
-def moon_patches(stack: Stack, view_from: PlanetView, view_to: PlanetView, blur: float = 1.0) -> tuple[np.ndarray | None,
-                                                                                                       list[Patch]]:
-    """(hide, patches) for one stack that is to be turned from `view_from` to `view_to`.
+def moon_plan(stacks: list[Stack], views: list[PlanetView], view_to: PlanetView,
+              blurs: list[float]) -> list[tuple[np.ndarray | None, list[Patch]]]:
+    """(hide, patches) for each stack that is to be turned to `view_to`.
 
     hide: 0..1 (h, w) on the stack's picture, 1 where a moon or a shadow is (None: there is none): those places must not be
-    turned with the clouds. patches: the moons and shadows found, with where each belongs on the picture of `view_to`."""
-    shape = stack.image.shape[:2]
-    then = {p.key: p for p in moons_at(view_from)}
+    turned with the clouds. patches: the moons and shadows to move, with where each is on its stack and where it belongs on
+    the picture of `view_to`. That place is the same from every stack.
+
+    Each is looked for on every stack near where the orbit puts it. The orbit's error is nearly the same all night, so
+    how far from the orbit's place the stacks found it (the middle one of them) is taken for all the stacks, also for those
+    that do not show it, and for a moon as bright as the clouds behind it what its shadow says. Only when no stack shows
+    it is the orbit taken alone, with a wider place kept out."""
+    then = [{p.key: p for p in moons_at(v) if p.visible and _inside(p, s.image.shape[:2])} for s, v in zip(stacks, views)]
     now = {p.key: p for p in moons_at(view_to)}
-    found_places, missing, patches = [], [], []
-    for key, p in then.items():
-        if not p.visible or not _inside(p, shape, 0.0):
-            continue
-        found, _ = find_on_picture(stack.image, p, view_from, blur)
-        if found is None:
-            if p.kind == "shadow" or not p.on_disk:
-                missing.append(p)  # it should be there: keep the place out, widened by what the orbit may be off
-            continue
-        found_places.append(found)
-        t = now.get(key)
-        if t is None or not t.visible:
-            continue
-        # where it belongs: as far from where it was found as the orbit says it moved
-        # (the two pictures may differ in size and turn)
-        sx, sy = view_to.sky_to_pixel(*view_from.pixel_to_sky(found.x, found.y))
-        px, py = view_to.sky_to_pixel(*view_from.pixel_to_sky(p.x, p.y))
-        target = MoonPlace(t.name, t.kind, float(sx) + t.x - float(px), float(sy) + t.y - float(py), t.radius, t.on_disk, True)
-        reach = found.radius + 2.5 * blur + 2.0
-        # a piece cut out beside the planet cannot be laid onto the disk, nor the other way round: its surroundings differ.
-        # A moon that is crossing the limb is therefore left out of the result
-        edge = reach / (view_from.outline.radius * view_from.ratio)
-        rho_from = float(view_from.body_points(found.x, found.y)[2])
-        rho_to = float(view_to.body_points(target.x, target.y)[2])
-        if (rho_from < 1.0 - edge and rho_to < 1.0 - edge) or (rho_from > 1.0 + edge and rho_to > 1.0 + edge):
-            patches.append(Patch(key, p.kind, found, target, reach))
-    if not found_places and not missing:
-        return None, []
-    hide = np.zeros(shape, np.float32)
-    if found_places:
-        hide = moon_mask(view_from, shape, blur, found_places)
-    for p in missing:
-        hide = np.maximum(hide, moon_mask(view_from, shape, blur, [p],
-                                          1.0 + ORBIT_ERROR * view_from.outline.radius / max(p.radius, 1.0)))
-    return hide, patches
+    off: dict[str, dict[int, np.ndarray]] = {}  # how far from the orbit's place it was found, on the sky (radii)
+    for i, (s, v) in enumerate(zip(stacks, views)):
+        for key, p in then[i].items():
+            found, _ = find_on_picture(s.image, p, v, blurs[i])
+            if found is not None:
+                off.setdefault(key, {})[i] = (np.array(v.pixel_to_sky(found.x, found.y), np.float64)
+                                              - np.array(v.pixel_to_sky(p.x, p.y), np.float64))
+    # (the middle one, for all: one stack's own place is a few tenths of a pixel off, by the belts beside the spot)
+    usual = {key: np.median(np.array(list(d.values())), axis=0) for key, d in off.items()}
+    out = []
+    for i, (s, v) in enumerate(zip(stacks, views)):
+        shape, hide, patches = s.image.shape[:2], None, []
+        for key, p in then[i].items():
+            name = key.rsplit(" ", 1)[0]
+            common = usual.get(key, next((usual[k] for k in usual if k.rsplit(" ", 1)[0] == name), None))
+            slack = 0.0 if common is not None else ORBIT_ERROR * v.outline.radius
+            e, n = np.array(v.pixel_to_sky(p.x, p.y), np.float64) + (common if common is not None else 0.0)
+            x, y = v.sky_to_pixel(e, n)
+            here = MoonPlace(p.name, p.kind, float(x), float(y), p.radius, p.on_disk, True)
+            cover = moon_mask(v, shape, blurs[i], [here], 1.0 + slack / max(p.radius, 1.0))
+            hide = cover if hide is None else np.maximum(hide, cover)
+            t = now.get(key)
+            if t is None or not t.visible:
+                continue
+            e, n = np.array(view_to.pixel_to_sky(t.x, t.y), np.float64) + (common if common is not None else 0.0)
+            x, y = view_to.sky_to_pixel(e, n)
+            target = MoonPlace(t.name, t.kind, float(x), float(y), t.radius, t.on_disk, True)
+            reach = p.radius + 2.0 * blurs[i] + 2.0 + slack  # (a pixel more than is kept out of the clouds: moon_mask)
+            # a moon beside the planet cannot be laid onto the disk, nor the other way round: its surroundings differ.
+            # One that is crossing the limb is therefore left out of the result
+            edge = reach / (v.outline.radius * v.ratio)
+            rho_from = float(v.body_points(here.x, here.y)[2])
+            rho_to = float(view_to.body_points(target.x, target.y)[2])
+            if rho_from < 1.0 - 0.4 * edge and rho_to < 1.0 - 0.4 * edge:  # (the spot itself is on the globe)
+                patches.append(Patch(key, p.kind, here, target, reach, True))
+            elif rho_from > 1.0 + edge and rho_to > 1.0 + edge and common is not None:
+                patches.append(Patch(key, p.kind, here, target, reach + 0.5 * blurs[i]))
+        out.append((hide, patches))
+    return out
 
 
 def _cut(image: np.ndarray, src: MoonPlace, dst: MoonPlace, zoom: float, turn_deg: float, mirror: bool,

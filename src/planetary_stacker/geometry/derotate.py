@@ -23,7 +23,7 @@ import numpy as np
 
 from ..jobs import Job
 from ..model import Meta, Stack
-from .limb import LimbModel, fit_limb_model, flatten, luminance, shading
+from .limb import FLOOR, LimbModel, fit_limb_model, flatten, luminance, shading
 from .planet import PlanetView
 from .winds import Rotation
 
@@ -474,6 +474,68 @@ def _lifted(flat: np.ndarray, lift: tuple, rho: np.ndarray, radius: float) -> np
     return flat + more * np.clip((0.97 - rho) / 0.04, 0.0, 1.0)
 
 
+def _lands(maps: TurnMaps, x: float, y: float) -> tuple[float, float] | None:
+    """Where the place (x, y) of the old picture lies on the turned one (None: not on its disk)."""
+    d = (maps.x - np.float32(x)) ** 2 + (maps.y - np.float32(y)) ** 2
+    d[maps.rho >= 1.0] = np.inf
+    iy, ix = np.unravel_index(int(np.argmin(d)), d.shape)
+    if not np.isfinite(d[iy, ix]) or d[iy, ix] > 4.0 or not (0 < ix < d.shape[1] - 1 and 0 < iy < d.shape[0] - 1):
+        return None
+    jac = np.array([[maps.x[iy, ix + 1] - maps.x[iy, ix - 1], maps.x[iy + 1, ix] - maps.x[iy - 1, ix]],
+                    [maps.y[iy, ix + 1] - maps.y[iy, ix - 1], maps.y[iy + 1, ix] - maps.y[iy - 1, ix]]], np.float64) / 2.0
+    if abs(np.linalg.det(jac)) < 1e-6:
+        return float(ix), float(iy)
+    step = np.clip(np.linalg.solve(jac, [x - float(maps.x[iy, ix]), y - float(maps.y[iy, ix])]), -1.0, 1.0)
+    return float(ix + step[0]), float(iy + step[1])
+
+
+def _box(at: tuple[float, float], reach: float, shape: tuple[int, int]) -> tuple[int, int, int, int] | None:
+    """(x0, y0, x1, y1) of the square of the picture round `at` that holds a spot with its reach; None: not all in it."""
+    half = int(math.ceil(1.2 * reach)) + 3
+    x0, y0 = int(round(at[0])) - half, int(round(at[1])) - half
+    x1, y1 = x0 + 2 * half + 1, y0 + 2 * half + 1
+    return (x0, y0, x1, y1) if x0 >= 0 and y0 >= 0 and x1 <= shape[1] and y1 <= shape[0] else None
+
+
+NEAR_PX = 2.5  # a stack whose spot lay this far from its clouds' place at the result's moment counts a third for the spot
+
+
+def _put_spots(plain: dict, spots: list, q: np.ndarray, shape: tuple[int, int]) -> None:
+    """Moons and shadows in front of the globe put into the turned, flattened sum (`plain`, changed in place), each once,
+    where it was at the result's moment.
+
+    A shadow crosses the disk hardly faster than the clouds under it turn: during a quarter of an hour it moves on by
+    less than its own width, so no stack shows the clouds it covered, and where it is at the result's moment other stacks
+    show clouds that are not to be seen then. So round that place the sum is made anew, from the same turned stacks, each
+    moved so that its spot lies there. The clouds beside the spot move with it by a few pixels; the stacks nearest in time,
+    where that is least, count most. Flattened pictures are used, so the light on the globe does not move with the spot."""
+    by_key: dict[str, list] = {}
+    for spot in spots:
+        by_key.setdefault(spot[1].key, []).append(spot)
+    for group in by_key.values():
+        target = group[0][1].target
+        reach = max(p.reach for _, p, *_ in group)
+        box = _box((target.x, target.y), reach, shape)
+        if box is None:
+            continue
+        x0, y0, x1, y1 = box
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        soft = max(1.0, 0.2 * reach)
+        alpha = np.clip((reach + soft - np.hypot(xx - target.x, yy - target.y)) / (2.0 * soft), 0.0, 1.0)
+        alpha = alpha * alpha * (3 - 2 * alpha)
+        moves = [np.array([[1.0, 0.0, (target.x - x0) - (at[0] - u0)], [0.0, 1.0, (target.y - y0) - (at[1] - v0)]])
+                 for _, _, at, (u0, v0, _, _), _ in group]
+        counts = np.array([float(q[i]) * math.exp(-((target.x - at[0]) ** 2 + (target.y - at[1]) ** 2) / NEAR_PX ** 2)
+                           for i, _, at, _, _ in group]) + 1e-12
+        counts /= counts.sum()
+        for n, flats in plain.items():
+            for c, flat in enumerate(flats):
+                own = sum(k * cv2.warpAffine(pieces[n][c], move, (x1 - x0, y1 - y0), flags=cv2.INTER_CUBIC,
+                                             borderMode=cv2.BORDER_REPLICATE).astype(np.float64)
+                          for k, move, (_, _, _, _, pieces) in zip(counts, moves, group))
+                flat[y0:y1, x0:x1] = flat[y0:y1, x0:x1] * (1.0 - alpha) + own * alpha
+
+
 def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = None, body=None, rotation=None,
              weights: list[float] | None = None, interpolation: int = INTERPOLATION, moons: bool = True,
              onto: Stack | None = None, register: bool = True, equalise: bool = True) -> Stack:
@@ -539,6 +601,12 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
     light = np.zeros(shape, np.float32)
     per_stack = []
     patches = []
+    spots = []  # moons and shadows in front of the globe: (stack, patch, its place on the turned picture, the turned pieces)
+    plan = None
+    if moons:
+        from .moons import moon_plan
+        plan = moon_plan(stacks, views, to, [lm.blur for lm in limbs])
+    floor_to = np.zeros(n_ch)
     rho_to = None
     for i, (s, v) in enumerate(zip(stacks, views)):
         job.step(0.3 + 0.6 * i / len(stacks))
@@ -548,10 +616,16 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
         blk = _black(s.black, n_ch)
         shades = limbs[i].shades(v, s.image.shape[:2], n_ch)
         hide = still = None
-        if moons:
-            from .moons import moon_patches
-            hide, found = moon_patches(s, v, to, limbs[i].blur)
-            patches += [(i, p) for p in found]
+        mine = []
+        if plan is not None:
+            hide, found = plan[i]
+            patches += [(i, p) for p in found if not p.on_globe]
+            for p in found:
+                at = _lands(m, p.source.x, p.source.y) if p.on_globe else None
+                box = None if at is None else _box(at, p.reach, shape)
+                if box is not None:
+                    mine.append((i, p, at, box, {n: [] for n in names}))
+            spots += mine
         if key == "saturn":
             from .saturn import static_mask
             still = static_mask(v, s.image.shape[:2], limbs[i].blur)  # the rings and their shadow do not turn
@@ -568,9 +642,12 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
                 if keep is not None:
                     left = left * keep
                 turned = m.flat(flat, interpolation) * np.float32(gains[i])
+                for _, _, _, (x0, y0, x1, y1), pieces in mine:
+                    pieces[n].append(turned[y0:y1, x0:x1].copy())
                 acc[n][c] += w * turned
                 rest[n][c] += qn[i] * gains[i] * m.sky(left, interpolation)
         rest_w += qn[i] * (1.0 if keep is None else m.sky(keep, cv2.INTER_LINEAR, 1.0))
+        floor_to += qn[i] * FLOOR * np.array([float(shades[c].max() or 1.0) for c in range(n_ch)])
         wsum += w
         light += m.sky(s.weight.astype(np.float32), cv2.INTER_LINEAR)
         per_stack.append({"time": s.time, "weight": float(qn[i]), "blur_px": limbs[i].blur, "largest_move_px": m.shift_px,
@@ -582,6 +659,8 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
     if key == "saturn":
         from .saturn import static_mask
         turning = 1.0 - static_mask(to, shape, target.blur)
+    hidden = 1.0 - np.clip(rest_w, 0.0, 1.0)  # (what flatten left over is not there where a moon or shadow was cut out)
+    on_globe = np.clip((0.99 - rho_to) / 0.02, 0.0, 1.0) if spots else 0.0
     rest_w = np.maximum(rest_w, 1e-3)
     lift = None
     plain = {n: [acc[n][c] / wsum for c in range(n_ch)] for n in names}
@@ -603,12 +682,15 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
                 d = measure_detail(*(_join([(plain[n][c] * shade_to[c] * turning + rest[n][c] / rest_w).astype(np.float32)
                                             for c in range(n_ch)]) for n in ("half_a", "half_b")), to)
                 before = {"shared": d.shared, "level": d.level}
+    if spots:
+        _put_spots(plain, spots, q, shape)
     for n in names:
         flats = plain[n]
         if lift is not None:  # the contrast of the sharpest stack
             flats = [_lifted(f, lift, rho_to, to.outline.radius) for f in flats]
-        out[n] = _join([(flats[c] * shade_to[c] * turning
-                         + rest[n][c] / rest_w + blk_ref[c]).astype(np.float32) for c in range(n_ch)])
+        # (on the globe, what a cut-out place lacks of the leftover is the surface's own: flat * floor, see limb.flatten)
+        out[n] = _join([(flats[c] * shade_to[c] * turning + rest[n][c] / rest_w * (1.0 - on_globe * hidden)
+                         + on_globe * hidden * flats[c] * floor_to[c] + blk_ref[c]).astype(np.float32) for c in range(n_ch)])
     r = stacks[ref]
     meta = Meta(r.meta)
     result = Stack(out["image"], out["half_a"], out["half_b"], light, time=float(time),
@@ -619,6 +701,8 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
     if moons and patches:
         from .moons import put_moons
         put_moons(result, stacks, views, to, patches, q)
+    if spots:
+        result.info["moons"] = list(dict.fromkeys(result.info.get("moons", []) + [p.key for _, p, *_ in spots]))
     job.step(0.95, "Checking whether turning helped")
     result.info["derotation"] = {"stacks": per_stack, "rotation": rot.name, "reference": ref, "limb": target.to_json(),
                                  "span_s": max(times) - min(times), "registered": bool(register and len(stacks) > 1),

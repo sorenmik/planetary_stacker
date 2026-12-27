@@ -327,3 +327,57 @@ def test_maps_do_not_mix_the_two_poles():
     mu, _ = v.cosines(xs, ys)
     err = np.abs(drawn / np.maximum(shading(v, (200, 200), 1.0, 0.0), 1e-6) - surface(np.radians(lo), np.radians(la)))
     assert np.abs(la[mu > 0.3]).max() > 89 and float(err[mu > 0.3].max()) < 0.01  # (0.13 at the pole before)
+
+
+NIGHT = sim.utc(2021, 9, 13, 20, 33)  # Io's shadow comes onto Jupiter, Io itself is in front of the disk
+
+
+def _transit_stacks(minutes: float, n: int, shape=(232, 248)):
+    """n stacks six minutes apart round `minutes` after NIGHT, on a small disk as blurred as the shadow is wide, and the
+    truth at their middle."""
+    o = outline_for("jupiter", NIGHT, 22.6 / 106.0, 343.0, False, (123.0, 115.0))
+    t = NIGHT + minutes * 60.0
+    stacks = [sim.stack("jupiter", t + 360.0 * (i - (n - 1) / 2), o, shape, blur=2.3, noise=0.004, seed=i, moons=True)
+              for i in range(n)]
+    truth, v = sim.picture("jupiter", t, o, shape, blur=2.3, moons=True)
+    return stacks, truth + 0.02, v, t
+
+
+def test_shadow_is_found_between_belts_and_near_the_pictures_edge():
+    """On a small disk the shadow is no darker than a belt's edge beside it (it stood out 1.0 to 1.3 times, and was missed in
+    seven stacks of ten); with the belts taken out along the latitudes it stands out clearly. Near the edge of the picture
+    it was not looked for at all."""
+    for minutes in (6.0, 24.0, 50.0):
+        stacks, _, _, _ = _transit_stacks(minutes, 1)
+        v = PlanetView.for_time("jupiter", stacks[0].time, stacks[0].outline)
+        shadow = next(p for p in moons_at(v) if p.kind == "shadow" and p.visible)
+        found, stands = find_on_picture(stacks[0].image, shadow, v, 2.3)
+        assert found is not None and stands > 1.5, (minutes, stands)
+        assert math.hypot(found.x - shadow.x, found.y - shadow.y) < 0.8
+    assert shadow.x > 60 and next(p for p in moons_at(PlanetView.for_time("jupiter", NIGHT + 360, stacks[0].outline))
+                                  if p.kind == "shadow").x < 35  # (the first was near the picture's edge)
+
+
+@pytest.mark.parametrize("minutes, n", [(6.0, 2), (6.0, 3), (6.0, 4), (50.0, 2), (50.0, 3), (50.0, 5)])
+def test_one_shadow_no_ring_and_the_moon_in_front_of_the_disk(minutes, n):
+    """Stacks six minutes apart: the shadow moves on by less than its width against the clouds. It must come out once (it
+    came out doubled), without a ring round it (there was one near the limb), and so must the moon in front of the disk
+    (it was smeared away). Checked against the truth round both, on the picture."""
+    stacks, truth, v, t = _transit_stacks(minutes, n)
+    res = derotate(stacks, time=t)
+    assert {"Io shadow", "Io moon"} <= set(res.info["moons"])
+    shape = truth.shape[:2]
+    yy, xx = np.mgrid[0:shape[0], 0:shape[1]]
+    err = np.abs(res.image - truth).mean(axis=2)
+    rho = v.body_points(xx, yy)[2]
+    shadow = next(p for p in moons_at(v) if p.kind == "shadow" and p.visible)
+    moon = next(p for p in moons_at(v) if p.kind == "moon" and p.name == "Io")
+    d = np.hypot(xx - shadow.x, yy - shadow.y)
+    depth = float(truth.mean(axis=2)[d > 12][np.argmin(d[d > 12])] - truth.mean(axis=2)[d < 1.5].mean())
+    assert depth > 0.15  # (a shadow twice, or beside its place, is wrong by about this much)
+    on = rho < 0.97
+    assert float(err[(d < 6) & on].max()) < 0.1 * depth  # one shadow, where it belongs, as dark as it is
+    assert float(err[(d >= 6) & (d < 18) & on].max()) < 0.06 * depth  # no ring, no second shadow beside it
+    assert float(err[(np.hypot(xx - moon.x, yy - moon.y) < 14) & on].max()) < 0.012  # the moon: within the noise
+    far = (d > 24) & (np.hypot(xx - moon.x, yy - moon.y) > 24) & (rho < 0.8)
+    assert _rms(res.image, truth, (d < 16) & on) < 2.2 * _rms(res.image, truth, far)
