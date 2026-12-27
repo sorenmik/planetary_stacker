@@ -447,6 +447,19 @@ def test_red_and_blue_are_measured_each_for_itself_without_a_disk(jupiter):
     assert math.hypot(*still[0]) < 0.15 and math.hypot(*still[2]) < 0.15
 
 
+def test_one_colour_without_detail_follows_the_other(jupiter):
+    truth, outline, stack, f = jupiter
+    window = disk.soft_window(f.prepared()["lit"], 8, 8)
+    for gone, there in ((0, 2), (2, 0)):  # red so noisy that nothing can be measured in it, and blue; and the other way round
+        one = stack.image - stack.black
+        one[..., gone] = np.random.default_rng(1).standard_normal(one.shape[:2]).astype(np.float32)
+        move = np.array([[1, 0, 1.5], [0, 1, 0]], np.float32)
+        one[..., there] = cv2.warpAffine(np.ascontiguousarray(one[..., there]), move, one.shape[1::-1])
+        found = colour.channel_shifts(one, window)
+        assert 0.15 < found[there][0] < 1.9 and found[1] == (0.0, 0.0)
+        assert found[gone][0] * found[there][0] < 0  # by the air's rule: to the other side
+
+
 def test_before_is_the_stack_with_the_same_light_and_colour(jupiter):
     truth, outline, stack, f = jupiter
     pic = f.finish(FinishSettings())

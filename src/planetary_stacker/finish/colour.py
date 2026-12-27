@@ -131,10 +131,8 @@ def channel_shifts(img: np.ndarray, inside: np.ndarray | None = None, outlines: 
     else:
         v = [whole[2][0] / BLUE_OVER_RED, whole[2][1] / BLUE_OVER_RED]
     rule = {0: (-v[0], -v[1]), 2: (BLUE_OVER_RED * v[0], BLUE_OVER_RED * v[1])}
-    out = {}
+    out = {c: tuple(raw[c][i] + (RULE if sure[c] else 1.0) * (rule[c][i] - whole[c][i]) for i in (0, 1)) for c in (0, 2)}
     for c in (0, 2):
-        pull = RULE if sure[c] else 1.0
-        out[c] = tuple(raw[c][i] + pull * (rule[c][i] - whole[c][i]) for i in (0, 1))
         if not sure[c] and math.hypot(*out[c]) > 2.0 * math.hypot(*out[2 - c]) + 1.0:
             out[c] = (0.0, 0.0)  # (the stacker took out something that the air's rule does not explain: leave it)
     return [out[0], (0.0, 0.0), out[2]]
