@@ -13,7 +13,7 @@ from .. import backend
 from ..choose import Version
 from ..graphs import KEY, KEY_SHARED, DetailGraph, fmt_detail
 from ..picture import FOUND, Marks
-from ..widgets import AutoSpin, Card, Choice, Slider, button, check, combo, note, pick, style, tick
+from ..widgets import AutoSpin, Card, Choice, Slider, button, check, combo, note, pick, style, tick, tip
 from .base import Shown, Tab
 
 WHAT = (("Sharpness", "sharpness", "From softer to sharper than the program would do it."),
@@ -22,6 +22,12 @@ WHAT = (("Sharpness", "sharpness", "From softer to sharper than the program woul
         ("Colour", "colour", "From pale to strong colours."))
 MORE = 0.55  # each "six more like it" lies so much nearer around the chosen one
 LAYERS = 6
+
+
+SOFTER_SHARPER = ("A little softer or sharper than the program found. The middle is what it found.\nKeys: S sharper, Shift + S "
+                  "softer")
+BLUR = ("How wide a star would look on this stack, at half its height. That blur is taken out. Auto: measured on the planet's "
+        "edge and on the detail.")
 
 
 class SharpenTab(Tab):
@@ -58,9 +64,7 @@ class SharpenTab(Tab):
         self.eye_b = button("Choose by eye…", "Six versions beside each other: click the one that looks best.",
                             self.start_choosing)
         c.add(self.how, None, self.eye_b)
-        self.strength = Slider(-1, 1, 0,
-                               "A little softer or sharper than the program found. The middle is what it found.\nKeys: S "
-                               "sharper, Shift + S softer", 0.02)
+        self.strength = Slider(-1, 1, 0, SOFTER_SHARPER, 0.02)
         self.strength.moved.connect(lambda x: self.session.change("Sharpness", finish={"strength": round(x, 2)}))
         c.add(note("Softer"), self.strength, note("Sharper"), stretch=(0, 1, 0))
         self.about = note("", muted=False)
@@ -77,9 +81,7 @@ class SharpenTab(Tab):
         c.add(self.sure)
 
         c = self._card(v, "The blur taken out")
-        self.blur = AutoSpin(0.0, 20.0,
-                             "How wide a star would look on this stack, at half its height. That blur is taken out. Auto: "
-                             "measured on the planet's edge and on the detail.", step=0.02, decimals=2, suffix="″")
+        self.blur = AutoSpin(0.0, 20.0, BLUR, step=0.02, decimals=2, suffix="″")
         self.blur.changed.connect(lambda x: self.session.change("Blur", finish={"psf_fwhm": x}))
         c.field("Blur", self.blur)
         # (the usual remarks are never cut off; a longer one is, with the whole text as its tooltip)
@@ -334,6 +336,7 @@ class SharpenTab(Tab):
         unit = "″" if scale else "px"
         self.how.set(s.auto)
         self.strength.set(s.strength)
+        self._by_what(s.auto or p is not None and p.object == "sun")
         self.eye_b.setEnabled(p is not None and p.stack is not None)
         detail = pic.detail_arcsec if pic is not None else None
         if pic is None:
@@ -366,6 +369,12 @@ class SharpenTab(Tab):
         self.eye_night.setVisible(n > 1)
         name = f"the {name}" if p is not None and p.object in ("sun", "moon") else name
         self.eye_recipe.setText(f"Remember it for {name or 'such recordings'} with this telescope and camera")
+
+    def _by_what(self, auto: bool) -> None:
+        """By hand the layers do all the sharpening: the slider and the blur would change nothing."""
+        for w, text in ((self.strength, SOFTER_SHARPER), (self.blur, BLUR)):
+            w.setEnabled(auto)
+            tip(w, text if auto else "By hand, the layers below do the sharpening. Press Auto to use this.")
 
     def _only_what_works(self, p, pic) -> None:
         """The Sun is finished in its own way: without the six layers, and without a graph."""

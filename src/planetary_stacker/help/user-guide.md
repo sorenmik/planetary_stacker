@@ -216,8 +216,8 @@ joined without the map.
 ### Sharpen
 
 * **How sharp**: with **Auto** the program sharpens as far as the frames allow. The slider makes it a little **Softer** or
-  **Sharper** than that (keys S and Shift + S). **By hand** lets you set the layers below. **Choose by eye…** shows six
-  versions.
+  **Sharper** than that (keys S and Shift + S). **By hand** lets you set the layers below. It begins with the same picture as
+  **Auto**, and from there the layers alone do the sharpening. **Choose by eye…** shows six versions.
 * **What is real detail**: the program always makes two stacks from different frames. Where both show the same, the detail is
   real. The graph shows how well they agree, from coarse detail to fine. Where the line falls, noise begins. Sometimes a second,
   thin line runs above it: both stacks share more there, but finer than the blur lets through. That is the pattern of the
@@ -321,7 +321,7 @@ Sharpening makes a false ring where the bright planet meets the black sky.
 * See that **No bright or dark ring at the limb** is on (**Sharpen** tab).
 * The program needs the outline for it. If the planet is cut off by the picture's edge, or very small, the outline may not be
   found.
-* A blur that is set too wide by hand makes a ring too. Press **AUTO** beside **Blur**.
+* A blur that is typed in too wide makes a ring too when that box is off. Press **AUTO** beside **Blur**.
 * On Saturn small marks can stay in the gap between the globe and the rings. That is a [known
   limit](how-it-works.md#13-known-limits).
 * A thin bright line at the edge of Mars comes from the telescope itself. Sharpening makes it stronger.

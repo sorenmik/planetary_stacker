@@ -180,6 +180,9 @@ class Shortcuts(QObject):
             self.win.say("Sharpness: wait until the recording is stacked" if busy else
                          "Sharpness: stack the recording first (R)")
             return
+        if not p.finish_settings.auto and p.object != "sun":
+            self.win.say("Sharpness: set by hand with the layers (Sharpen tab); Auto gives these keys back")
+            return
         self.win.sharpen.step(d)
         v = p.finish_settings.strength
         self.win.say("Sharpness: as found by the program" if v == 0 else f"Sharpness {v:+.1f}".replace("-", "−"))

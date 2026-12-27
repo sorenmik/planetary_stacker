@@ -628,3 +628,20 @@ def test_a_recording_that_comes_while_the_folder_is_watched_gets_its_block(app, 
     assert log(w).count("later-") >= 1 and all(log(w).count(line) == 1 for line in log(w).splitlines() if "detail to" in line[10:])
     w.stop()
     assert pump(app, 1, lambda: not s.running and w.work.idle(), patience=60)
+
+
+def test_by_hand_what_would_change_nothing_is_grey(app, window):
+    w = window
+    p = stacked(app, w)
+    w.show_tab(w.sharpen)
+    assert w.sharpen.strength.isEnabled() and w.sharpen.blur.isEnabled()
+    before = p.after.copy()
+    w.sharpen._how(False)
+    assert ready(app, w) and not p.finish_settings.auto
+    assert np.abs(p.after.astype(int) - before.astype(int)).max() <= 1, "By hand begins with the picture that Auto made"
+    assert not w.sharpen.strength.isEnabled() and not w.sharpen.blur.isEnabled()
+    assert "layers" in w.sharpen.strength.toolTip()
+    w.shortcuts.sharper()
+    assert p.finish_settings.strength == 0
+    w.sharpen._how(True)
+    assert ready(app, w) and w.sharpen.strength.isEnabled() and "layers" not in w.sharpen.strength.toolTip()
