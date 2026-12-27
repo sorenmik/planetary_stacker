@@ -1,0 +1,88 @@
+# The tests on Windows, Linux x64 and Linux ARM64, for every push to a branch and every pull request. release.yml runs them too.
+name: Tests
+
+on:
+  push:
+    branches: ["**"]  # (not for tags: release.yml)
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# a newer push to the same branch replaces the run of the one before
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHON_VERSION: "3.14"
+
+jobs:
+  moon-maps:
+    name: Moon maps (from NASA once, then from the cache)
+    # a pull request from a branch of this repository has been tested when it was pushed
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: build/moon-maps
+          key: moon-maps-${{ hashFiles('pyproject.toml', 'scripts/make_moon_maps.py') }}  # (pyproject.toml names the imager's version)
+      - uses: actions/setup-python@v7
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Make
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install -q -e .
+          python scripts/make_moon_maps.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: moon-maps
+          path: build/moon-maps/moon_near_side_*.npz
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: Test ${{ matrix.os }}
+    needs: moon-maps
+    strategy:
+      fail-fast: false
+      matrix:
+        # a Linux build runs on systems with the same or a newer glibc. x64: the oldest Ubuntu GitHub offers.
+        # ARM64 (Raspberry Pi and others): 24.04, because current PySide6 packages for ARM need glibc 2.39
+        os: [windows-latest, ubuntu-22.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PLANETARY_IMAGER_DIR: ${{ github.workspace }}/out/imager  # where the imager's code looks for the Moon maps
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # as in the program people download. Without them the simulator has a made-up Moon
+      - uses: actions/download-artifact@v8
+        with:
+          name: moon-maps
+          path: out/imager/data/lunar
+      - name: Qt's system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core
+      # Planetary Imager comes from its public repository, at the commit pyproject.toml names
+      - name: Install
+        run: python -m pip install -q -e ".[gui,dev]"
+      - name: Test
+        run: python -m pytest -q -rfs --durations=10
