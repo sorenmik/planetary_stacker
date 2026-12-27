@@ -122,8 +122,8 @@ def _frame_geometry(first: Stack, rec):
 
 
 def finish_stack(stack: Stack, settings: FinishSettings, job: Job | None = None) -> Picture:
-    from .finish.finish import finish
-    return finish(stack, settings, job)
+    from .finish.which import finisher_for
+    return finisher_for(stack).finish(settings, job)
 
 
 # --- the project file: a picture that can be opened again ----------------------------------------------------------------------------
@@ -166,8 +166,15 @@ def recipe_for(path: str | Path, store=None):
     from .io.recording import open_recording
     with open_recording(path) as rec:
         meta = rec.meta
-    obj, tel, cam = (meta.get_value(k) for k in ("object", "telescope", "camera"))
+    obj, tel, cam = object_key(meta, Path(path).stem), meta.get_value("telescope"), meta.get_value("camera")
     return store.best(obj, tel, cam) if store is not None else built_in(obj)
+
+
+def object_key(meta, name: str = "") -> str | None:
+    """What a recording shows, as the recipes name it: "sun-halpha" for the Sun in H-alpha."""
+    from .sun.finish import is_sun_halpha
+    obj = meta.get_value("object")
+    return "sun-halpha" if obj == "sun" and is_sun_halpha(meta, name) else obj
 
 
 def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None = None, job: Job | None = None,

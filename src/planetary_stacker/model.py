@@ -193,6 +193,11 @@ class FinishSettings:
     local_contrast: float = 0.0
     even_limb: float = 0.0  # 0..1: limb darkening evened out
     align_colours: bool = True
+    # only for the Sun
+    sun_light: str | None = None  # "halpha" | "white"; None: from the filter, the telescope and the names
+    sun_colour: str = "auto"  # "auto" (gold for H-alpha, yellow for white light) | "none" | "gold" | "red" | "yellow"
+    prominences: float = 1.0  # 0: as faint as they are .. 1: brought up .. 2: very bright
+    invert: bool = False  # the disk as a negative
 
     def to_json(self) -> dict:
         return asdict(self)

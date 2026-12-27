@@ -1,0 +1,94 @@
+"""Each kind of stack is finished in its own way, behind one door."""
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from planetary_stacker import pipeline
+from planetary_stacker.finish import which
+from planetary_stacker.finish.finish import Finisher
+from planetary_stacker.finish.recipe import built_in
+from planetary_stacker.model import FinishSettings, Meta, Stack
+from planetary_stacker.sun import trial
+from planetary_stacker.sun.rotation import Axis
+
+
+def ground(seed=1, size=200) -> np.ndarray:
+    import cv2
+    rng = np.random.default_rng(seed)
+    a = cv2.GaussianBlur(rng.normal(0, 1, (size, size)).astype(np.float32), (0, 0), 2.5)
+    return 0.4 + 0.1 * a / a.std()
+
+
+def stack_of(img: np.ndarray, weight=None, **meta) -> Stack:
+    rng = np.random.default_rng(5)
+    a, b = (img + rng.normal(0, 0.003, img.shape).astype(np.float32) for _ in range(2))
+    m = Meta()
+    for k, v in meta.items():
+        m.put(k, v, "file")
+    return Stack(image=(a + b) / 2, half_a=a, half_b=b, weight=np.ones(img.shape[:2], np.float32) if weight is None else weight,
+                 black=0.0, meta=m, surface=True)
+
+
+def test_empty_places_stay_black_and_draw_no_lines():
+    img, w = ground(), np.ones((200, 200), np.float32)
+    w[:60, 120:] = 0
+    s = stack_of(np.where(w > 0, img, 0).astype(np.float32), w, object="moon")
+    assert isinstance(which.finisher_for(s), which.WithGaps)
+    p = pipeline.finish_stack(s, FinishSettings())
+    whole = pipeline.finish_stack(stack_of(img, object="moon"), FinishSettings())
+    assert not p.image[w == 0].any()
+    # right beside the empty corner it looks as it does without one
+    near = (slice(62, 80), slice(125, 190))
+    assert np.abs(p.image[near] - whole.image[near]).mean() < 0.02
+    assert p.image[near].mean() == pytest.approx(whole.image[near].mean(), abs=0.02)
+
+
+def test_an_ordinary_stack_and_a_large_one(monkeypatch):
+    s = stack_of(ground(), object="moon")
+    assert type(which.finisher_for(s)) is Finisher
+    from planetary_stacker.mosaic import large
+    monkeypatch.setattr(large, "LARGE", 30000)
+    f = which.finisher_for(s)
+    assert isinstance(f, which.Large)
+    p = f.finish(FinishSettings())
+    assert "in_blocks" in p.info and p.image.shape == (200, 200)
+    assert f.before(p.settings).shape == (200, 200)
+
+
+def test_the_sun_by_its_recipes_and_its_sliders(monkeypatch):
+    view = trial.SunView(150, 145, 110, Axis(15, 4))
+    s = trial.stack_of(trial.draw(trial.surface(3), view, (300, 300)))
+    s.meta.put("object", "sun", "file")
+    f = which.finisher_for(s)
+    assert isinstance(f, which.Sun)
+    from planetary_stacker.sun import finish as sf
+    made, real = [], sf.prepare
+    monkeypatch.setattr(sf, "prepare", lambda *a, **k: made.append(1) or real(*a, **k))
+    look = built_in("sun-halpha").finish
+    p = f.finish(look)
+    assert p.image.shape == (300, 300, 3) and p.info["halpha"]
+    assert None not in (p.settings.white, p.settings.black, p.settings.gamma)
+    # light and colour alone are quick: nothing is sharpened again
+    grey = f.finish(replace(look, saturation=0.0))
+    assert len(made) == 1
+    assert np.allclose(grey.image[..., 0], grey.image[..., 2], atol=1e-5) and not np.allclose(p.image[..., 0], p.image[..., 2])
+    # each of its sliders does something, and what was used gives the same picture again
+    for change in ({"local_contrast": 0.9}, {"even_limb": 0.0}, {"prominences": 0.0}, {"invert": True}, {"sun_colour": "red"},
+                   {"gamma": 1.8}, {"white": p.settings.white * 1.2}, {"black": p.settings.white * 0.05}, {"strength": 0.5}):
+        assert np.abs(f.finish(replace(look, **change)).image - p.image).max() > 0.02, change
+    assert np.allclose(f.finish(p.settings).image, p.image, atol=1e-4)
+    assert f.finish(built_in("sun").finish).info["halpha"] is False
+    assert len(f.versions("contrast", look)) == 6
+    assert f.before(p.settings).shape == p.image.shape
+
+
+def test_the_recipe_for_the_sun_in_halpha_is_found():
+    m = Meta()
+    m.put("object", "sun", "file")
+    assert pipeline.object_key(m, "2026-06-01 spots") == "sun"
+    assert pipeline.object_key(m, "2026-06-01 Ha disk") == "sun-halpha"
+    m.put("filter", "H-alpha", "file")
+    assert pipeline.object_key(m) == "sun-halpha"
+    m.put("object", "moon", "file")
+    assert pipeline.object_key(m) == "moon"

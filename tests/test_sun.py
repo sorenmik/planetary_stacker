@@ -1,0 +1,173 @@
+"""The Sun: its edge, uneven light, Newton's rings, disk and prominences in one picture, false colour."""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from planetary_stacker.model import Meta, Picture
+from planetary_stacker.sun import light
+from planetary_stacker.sun.finish import COLOURS, SunSettings, false_colour, finish_sun, is_sun_halpha, prepare
+from planetary_stacker.sun.limb import find_circle
+from planetary_stacker.sun.rotation import Axis
+from planetary_stacker.sun.trial import SunView, draw, newton, stack_of, surface
+
+REAL = Path(__file__).parents[1] / "training_data" / "sun"
+
+
+@pytest.fixture(scope="module")
+def sun() -> np.ndarray:
+    return surface(3)
+
+
+def _view(cx=350.3, cy=344.8, radius=280.0) -> SunView:
+    return SunView(cx, cy, radius, Axis(15, 4))
+
+
+@pytest.fixture(scope="module")
+def whole(sun):
+    return draw(sun, _view(), (700, 700))
+
+
+@pytest.mark.parametrize("cx, cy, radius, off",
+                         [(350.3, 344.8, 280.0, 0.15), (300.2, 900.4, 800.0, 0.6), (-500.0, 900.0, 1000.0, 1.0)])
+def test_edge_is_found_on_a_disk_and_on_an_arc(sun, cx, cy, radius, off):
+    s = stack_of(draw(sun, _view(cx, cy, radius), (700, 700)), blur=1.5)
+    c = find_circle(s.image - 0.01)
+    assert c is not None
+    # a short arc says little about centre and radius, but a lot about where the edge is
+    a = math.atan2(350 - cy, 350 - cx)
+    edge = c.cx + c.radius * math.cos(a) - cx, c.cy + c.radius * math.sin(a) - cy
+    assert abs(math.hypot(*edge) - radius) < 0.3
+    known = find_circle(s.image - 0.01, radius=radius)
+    assert math.hypot(known.cx - cx, known.cy - cy) < off
+
+
+def test_no_edge_no_circle(sun):
+    assert find_circle(stack_of(draw(sun, _view(350, 350, 1500), (700, 700))).image) is None
+
+
+def test_light_from_one_side_is_evened_out(sun, whole):
+    s = stack_of(whole, tilt=0.12, noise=0)
+    c = find_circle(s.image - 0.01)
+    d = c.distance(s.image.shape)
+    x, p = s.image - 0.01, None
+    even = np.ones_like(x)
+    for _ in range(3):
+        p = light.profile(x / even, c, d)
+        even = light.uneven(x, c, p)
+    on = d < 0.9
+    true = 1 + 0.12 * (np.arange(700) / 700 - 0.5) * np.ones((700, 1))
+    left = (even / true)[on]
+    assert np.ptp(true[on]) > 0.08
+    assert np.percentile(left, 99) / np.percentile(left, 1) - 1 < 0.02
+
+
+@pytest.mark.parametrize("period, height, left", [(14, 0.03, 0.2), (25, 0.04, 0.3)])
+def test_newtons_rings_go_and_the_sun_stays(sun, period, height, left):
+    v = _view()
+    clean = draw(sun, v, (700, 700), darkening=0, prominences=0) / 0.6
+    inside = find_circle(clean).distance(clean.shape) < 0.95
+    assert light.rings(clean, inside) is None
+    r = newton(clean.shape, period, height)
+    found = light.rings(clean * r, inside)
+    assert found is not None and found.share > 0.5
+    f = (r - 1)[inside]
+    assert 1 - (f * found.pattern[inside]).sum() / (f * f).sum() < left
+    changed = (clean * r / (1 + found.pattern) - clean)[inside].std()
+    assert changed < 0.45 * f.std()
+
+
+def test_flat_from_a_drifting_recording(sun):
+    v = _view(350, 350, 900)
+    rng = np.random.default_rng(2)
+    y, x = np.mgrid[0:300, 0:300]
+    flat = 1 + 0.05 * np.sin(x / 40) * np.cos(y / 55)
+    for _ in range(12):  # dust
+        flat -= 0.08 * np.exp(-((x - rng.uniform(0, 300)) ** 2 + (y - rng.uniform(0, 300)) ** 2) / 60)
+    big = draw(sun, v, (700, 700), darkening=0, prominences=0)
+    shifts = np.array([(0, 0), (17, 3), (-12, 21), (30, -14), (-25, -9), (8, 33), (-31, 14), (22, 26), (3, -28), (-9, -35)])
+    frames = [big[200 - dy:500 - dy, 200 - dx:500 - dx] * flat for dx, dy in shifts]
+    own = light.flat_from_frames(frames, shifts, rounds=60)
+    assert own is not None and own.moved_px > 40
+    e = (own.flat / flat)[40:-40, 40:-40]
+    assert e.std() / e.mean() < 0.2 * (flat[40:-40, 40:-40]).std()
+    assert light.flat_from_frames(frames[:1] * 5, np.zeros((5, 2))) is None  # it stood still
+
+
+def test_disk_and_prominences_in_one_picture(whole):
+    s = stack_of(whole, tilt=0.05)
+    st = prepare(s)
+    p = finish_sun(s, SunSettings(colour="none", halpha=True, even_limb=1.0), steps=st)
+    assert isinstance(p, Picture) and p.image.shape == whole.shape and p.image.dtype == np.float32
+    assert 0 <= p.image.min() and p.image.max() <= 1
+    d = st.circle.distance(whole.shape)
+    # the disk is as bright near the limb as in the middle
+    ring = lambda a, b: float(np.median(p.image[(d > a) & (d < b)]))  # noqa: E731
+    assert abs(ring(0.9, 0.96) / ring(0, 0.3) - 1) < 0.08
+    # a prominence of a few percent of the disk is plainly seen, the sky beside it is black
+    out = (d > 1.02) & (d < 1.08)
+    strong = out & (whole > 0.03)
+    assert strong.sum() > 100 and np.median(p.image[strong]) > 0.35
+    assert np.median(p.image[(d > 1.15) & (d < 1.2)]) < 0.03
+    # neither a dark nor a bright line at the limb: going outward the usual brightness only falls
+    at = [ring(a, a + 0.004) for a in np.arange(0.97, 1.03, 0.004)]
+    assert max(b - a for a, b in zip(at[:-1], at[1:])) < 0.06
+    faint = finish_sun(s, SunSettings(colour="none", halpha=True, prominences=0), steps=st)
+    assert np.median(faint.image[strong]) < np.median(p.image[strong])
+
+
+def test_part_of_the_disk_and_no_edge_at_all(sun):
+    arc = stack_of(draw(sun, _view(300, 900, 800), (600, 700)), noise=0.002)
+    p = finish_sun(arc, SunSettings(halpha=True))
+    assert p.info["circle"]["arc_deg"] < 90 and p.image.shape == (600, 700, 3)
+    white = stack_of(draw(sun, _view(300, 300, 2500), (500, 500), halpha=False), halpha=False)
+    q = finish_sun(white, SunSettings(colour="none"))
+    assert q.info["circle"] is None and not q.info["halpha"]
+    assert 0.55 < np.median(q.image) < 0.85
+
+
+def test_what_is_missing_stays_black(whole):
+    s = stack_of(whole)
+    s.weight[:120] = 0
+    p = finish_sun(s)
+    assert (p.image[:120] == 0).all()
+
+
+def test_false_colour():
+    x = np.linspace(0, 1, 500)[None].astype(np.float32)
+    for name in COLOURS:
+        c = false_colour(x, name)[0]
+        assert c.shape == (500, 3) and np.allclose(c[0], 0, atol=1e-3) and c[-1].min() > 0.6
+        assert (np.diff(c @ (0.3, 0.6, 0.1)) > -1e-4).all()  # brighter stays brighter
+        assert (c[:, 0] >= c[:, 2] - 1e-6).all()
+    assert false_colour(x, "none") is x
+
+
+@pytest.mark.parametrize("put, name, yes", [
+    ({"object": "sun", "filter": "H-alpha"}, "", True), ({"object": "sun", "filter": "Ha"}, "", True),
+    ({"object": "sun", "filter": "ND5"}, "", False), ({"object": "jupiter", "filter": "H-alpha"}, "", False),
+    ({"object": "sun", "telescope": "Lunt LS60"}, "", True), ({"object": "sun"}, "2025_sun_halpha_01.ser", True),
+    ({"object": "sun"}, "Solar_Ha_1", True), ({"object": "sun"}, "sunspot.ser", False),
+    ({"object": "sun"}, "shadow", False)])
+def test_h_alpha_or_not(put, name, yes):
+    m = Meta()
+    for k, v in put.items():
+        m.put(k, v, "file")
+    assert is_sun_halpha(m, name) is yes
+
+
+@pytest.mark.real
+@pytest.mark.slow
+def test_real_h_alpha_disk():
+    from planetary_stacker.model import StackSettings
+    from planetary_stacker.pipeline import stack_file
+    ser = sorted(REAL.glob("2025-03-22_halpha_*/**/*.ser"))
+    if not ser:
+        pytest.skip("training_data is not here")
+    s, _ = stack_file(ser[0], StackSettings(surface=True, percent=30))
+    p = finish_sun(s, SunSettings(halpha=True))
+    assert p.info["circle"]["arc_deg"] > 300 and p.info["circle"]["rms"] < 0.5
+    assert 0.02 < p.info["prominences_top"] < 0.5
