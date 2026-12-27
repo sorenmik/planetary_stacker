@@ -170,7 +170,8 @@ class SharpenTab(Tab):
         c.add(self.past)
         c = self._card(v, "Keep it")
         self.eye_night = check("Use it for the whole night",
-                               "The chosen version's settings are used for all recordings of this object in this night.", True)
+                               "The chosen version's settings are used for all recordings of this object in this night.\n"
+                               "Off: only for this picture.", False)
         self.eye_recipe = check("Remember it", "Save the settings as a recipe for this object, telescope and camera.", False)
         c.add(self.eye_night)
         c.add(self.eye_recipe)

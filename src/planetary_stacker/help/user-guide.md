@@ -45,6 +45,7 @@ opened. Delete the folder when you no longer want it.
 * At the top: which **Object** and which **Night** you see, **Open…**, **Live** ([see below](#live-while-you-record)), the
   **Recipe** (the settings to begin with), and the two buttons that do the work: **▶ This one** and **▶ Whole night**. While
   something is being made, **■ Stop** takes their place. What is finished stays.
+  A break of more than six hours begins a new night. The Sun by day has one of its own, apart from the planets of that evening.
 * In the middle: the picture. Turn the mouse wheel to zoom, and drag to move it. A double-click changes between the whole
   picture and 100 %. Drag the orange line to compare before and after.
 * Below the picture: the timeline.
@@ -233,9 +234,9 @@ joined without the map.
 
 **Choose by eye** works like this. Six versions are shown. Click the best one, or press 1 to 6. **Six more like it** makes six
 new ones around it with smaller steps. **Use number 1** (or the number you clicked, key Enter) takes it, and **Back** goes back.
-Under **What changes** you say what differs between them: **Sharpness**, **Noise**, **Contrast** or **Colour**. Tick **Use it
-for the whole night** or **Remember it** first to keep the choice for more than this picture. The line under the graph warns
-when a version shows more than the frames contain.
+Under **What changes** you say what differs between them: **Sharpness**, **Noise**, **Contrast** or **Colour**. The choice counts
+for this picture. Tick **Use it for the whole night** or **Remember it** first to keep it for more. The line under the graph
+warns when a version shows more than the frames contain.
 
 ### Colour
 
@@ -279,8 +280,8 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
 
 * **What to make**: **A sharpened picture of every recording**; **Recordings close in time: derotate and add up**; **An
   animation of 10 or more recordings**; **R, G and B: one colour picture**, for a mono camera with filters; **Mosaic tiles: one
-  mosaic**. The animation is made as the **Animate** tab says. The table beside it has one line for each object of the night.
-  Switch off what you do not want.
+  mosaic**. The animation is made as the **Animate** tab says; **with date and time in the picture** is the same choice as there.
+  The table beside it has one line for each object of the night. Switch off what you do not want.
 * **The same look**: **Settings** are **Found once for each object**, on its best recording, so that the pictures can be
   compared. Or they are **Found for every recording**.
 * **By itself**: **Watch the folder: process what is new** works on every recording as soon as it is finished: it
@@ -532,13 +533,15 @@ Some examples:
     planetary-stacker finish picture.stacker --set strength=0.3 --set saturation=1.2
     planetary-stacker night D:/captures/Jupiter/2026-12-26 --dry-run
     planetary-stacker night D:/captures --watch
+    planetary-stacker night D:/captures --set anim_text=none --set make_mosaic=false
     planetary-stacker animate stacked/ --set seconds=5 --set format=gif
 
 * `--dry-run` shows what would be made of a night, and stops there.
 * `--watch` keeps looking for new recordings. Ctrl + C ends it.
 * `--only-picture` keeps only the finished picture.
 * `--json` prints the result for other programs (`info` and `stack`).
-* `planetary-stacker stack --help` lists all settings of a command.
+* `planetary-stacker stack --help` lists all settings of a command. `anim_text=none` writes no date and time in a night's
+  animations.
 
 A run of the whole night that was stopped goes on where it was. Finished work is not done again.
 

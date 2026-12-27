@@ -207,6 +207,7 @@ def test_the_commands_are_understood(line):
     got = parser().parse_args(args)
     assert got.command in cli.COMMANDS
     known = {f.name for f in fields(AnimationSettings if got.command == "animate" else FinishSettings)}
+    known = set(cli.NIGHT_SETTINGS) if got.command == "night" else known
     for a, b in zip(args, args[1:]):
         if a == "--set":
             assert b.split("=")[0] in known

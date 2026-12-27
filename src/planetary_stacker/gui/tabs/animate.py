@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QGridLayout, QSpinBox
 
 from .. import backend
 from ..picture import Marks
-from ..widgets import button, check, combo, note, pick, small, tip
+from ..widgets import button, check, combo, note, pick, small, tick, tip
 from .base import Shown, Tab
 
 SIZES = (("As large as the pictures", 0), ("At most 1080 px", 1080), ("At most 720 px", 720), ("At most 480 px", 480))
@@ -181,6 +181,8 @@ class AnimateTab(Tab):
         planet = backend.turns(some[0].object if some else None)
         for w in (self.between_label, self.between, self.between_note, self.each_label, self.each, self.each_note, self.hold):
             w.setEnabled(planet)
+        for key, w in self.texts.items():  # (date and time can be chosen on the Batch tab too)
+            tick(w, key in s.anim_text)
         pick(self.each, s.anim_each)
         self.each_note.setText(f"up to {s.anim_each ** 0.5:.1f}× less noise" if s.anim_each > 1 else "")
         pick(self.end, s.anim_end)

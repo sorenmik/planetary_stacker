@@ -1,6 +1,8 @@
 """Batch: what is made of the whole night, and how."""
 from __future__ import annotations
 
+from PySide6.QtWidgets import QHBoxLayout
+
 from .. import backend
 from ..widgets import button, check, combo, note, pick, small, tick, tip
 from .base import Tab
@@ -32,6 +34,14 @@ class BatchTab(Tab):
                 ("make_mosaic", "Mosaic tiles: one mosaic", "The tiles of the Moon or the Sun are joined.")):
             self.makes.append(check(text, t, getattr(s, name), lambda on, n=name: self._set(n, on)))
             c.add(self.makes[-1])
+            if name == "make_animation":
+                self.clock = check("with date and time in the picture",
+                                   "Writes when each picture was taken into a corner of the animation, in UTC. It is the same "
+                                   "choice as on the Animate tab.", "time" in s.anim_text, self._clock)
+                row = QHBoxLayout()
+                row.setContentsMargins(22, 0, 0, 0)  # (it belongs to the line above)
+                row.addWidget(self.clock)
+                c.add(row)
 
         c = self.card("The same look")
         self.look = combo((("Found once for each object", "object"), ("Found for every recording", "each")),
@@ -78,6 +88,9 @@ class BatchTab(Tab):
         self.refresh()
         self.session.plan_again()
 
+    def _clock(self, on: bool) -> None:
+        self._set("anim_text", [*["time"] * on, *(k for k in self.settings.anim_text if k != "time")])
+
     def _where(self, v: str) -> None:
         if v == FOLDER and not self._pick_folder():
             pick(self.where, self.settings.results)
@@ -110,7 +123,8 @@ class BatchTab(Tab):
         self.page.setVisible(plan is not None and not self.session.running and backend.night_page(plan) is not None)
         for w in (self.folder_label, self.folder, self.change):
             w.setVisible(s.results == FOLDER)
-        for w, on in ((self.watch, s.watch), (self.slow, s.slow_down), (self.off, s.shut_down)):
+        for w, on in ((self.watch, s.watch), (self.slow, s.slow_down), (self.off, s.shut_down),
+                      (self.clock, "time" in s.anim_text)):
             tick(w, on)
         self.watch.setEnabled(backend.has("night.watch") and not self.session.running)
         self.off.setEnabled(not s.watch)
@@ -118,6 +132,7 @@ class BatchTab(Tab):
             "Not while the folder is watched: that goes on until you press Stop, so there is no end to shut down at.")
         for w in (*self.makes, self.look, self.where, self.keep, self.change):  # (the night that runs has taken them already)
             w.setEnabled(not self.session.running)
+        self.clock.setEnabled(s.make_animation and not self.session.running)
 
     def progress(self) -> tuple[str, str] | None:
         return self.win.batch_view.summary()

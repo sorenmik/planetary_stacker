@@ -125,6 +125,7 @@ def derotate(a: argparse.Namespace) -> int:
 
 def night(a: argparse.Namespace) -> int:
     """Everything in a folder: planned, shown, done. Goes on where it was stopped."""
+    from .animate.make import AnimationSettings
     from .night.batch import run_plan
     from .night.plan import Options, make_plan
     from .night.scan import scan_folder
@@ -137,6 +138,8 @@ def night(a: argparse.Namespace) -> int:
         options.results = str(a.out)
     if a.only_picture:
         options.keep = "pictures"
+    options = _changed(options, a.set, NIGHT_SETTINGS)
+    AnimationSettings.from_window(options).check()  # (a wrong word is told now, not at the end of the night)
     plan = make_plan(found, options)
     print(plan.as_text(), flush=True)
     if a.dry_run:
@@ -240,6 +243,9 @@ def add_commands(sub) -> None:
     results(p)
     p.add_argument("--dry-run", action="store_true", help="only show what would be made")
     p.add_argument("--watch", action="store_true", help="keep looking for new recordings and process them")
+    p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                   help="what to make and how, for example anim_text=none (no date and time in the animations). One setting: "
+                        + ", ".join(NIGHT_SETTINGS))
     p = command("animate", "pictures made earlier (.stacker), of one object")
     results(p, more=False)
     p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
@@ -265,17 +271,24 @@ def _names(cls) -> str:
     return "one setting: " + ", ".join(f.name for f in fields(cls))
 
 
+# what `night --set` takes, of night.plan.Options
+NIGHT_SETTINGS = ("make_pictures", "make_derotated", "make_animation", "make_colour", "make_mosaic", "same_look", "slow_down",
+                  "page", "anim_between", "anim_each", "anim_fps", "anim_end", "anim_format", "anim_size", "anim_text",
+                  "anim_same", "anim_even", "anim_fill", "anim_hold")
+
 # the words a setting can be, where it is one of a few (model.py)
 WORDS = {("StackSettings", "colour"): ("auto", "debayer", "raw"), ("StackSettings", "derotate"): ("off", "frames"),
          ("FinishSettings", "method"): ("wiener", "richardson-lucy", "none"),
+         ("Options", "same_look"): ("object", "each"),
          ("FinishSettings", "sun_light"): ("halpha", "white"),
          ("FinishSettings", "sun_colour"): ("auto", "none", "gold", "red", "yellow")}
 
 
-def _changed(settings, pairs: list[str]):
-    """The settings with NAME=VALUE pairs put in. Problem: a name that is not there, or a value the setting cannot have."""
+def _changed(settings, pairs: list[str], names: tuple[str, ...] | None = None):
+    """The settings with NAME=VALUE pairs put in. Problem: a name that is not there (names: only these), or a value the
+    setting cannot have."""
     new = {}
-    known = {f.name: f for f in fields(settings)}
+    known = {f.name: f for f in fields(settings) if names is None or f.name in names}
     for pair in pairs:
         name, eq, text = pair.partition("=")
         if not eq or name not in known:
@@ -311,6 +324,8 @@ def _value(owner: str, f, text: str):
             value = None
         if isinstance(value, list):
             return value
+        if owner == "Options":  # (the words written on the night's animations)
+            return [w for w in (x.strip() for x in text.split(",")) if w and w != "none"]
         if "None" not in kinds:
             return text  # ("time, scale": the animation's words, which it takes apart itself)
         raise Problem(f"'{f.name}' is a list like [1, 1.1, 1.2], not '{text}'")

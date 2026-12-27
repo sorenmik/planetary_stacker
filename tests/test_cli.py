@@ -165,6 +165,25 @@ def test_a_night_that_could_not_be_done_is_told(how, monkeypatch, capsys, tmp_pa
     assert "Another Planetary Stacker is working" in capsys.readouterr().err
 
 
+def test_a_nights_choices_on_the_command_line(monkeypatch, capsys, tmp_path):
+    from planetary_stacker.night import plan
+    _small_recording(tmp_path / "a.ser")
+    seen, real = [], plan.make_plan
+    monkeypatch.setattr(plan, "make_plan", lambda night, options: seen.append(options) or real(night, options))
+
+    def night(*sets: str) -> int:
+        return main.main(["night", str(tmp_path), "--dry-run", *(x for s in sets for x in ("--set", s))])
+    assert night() == 0 and seen[-1].anim_text == ["time"]
+    assert night("anim_text=none", "make_mosaic=false", "same_look=each") == 0
+    assert (seen[-1].anim_text, seen[-1].make_mosaic, seen[-1].same_look) == ([], False, "each")
+    assert night("anim_text=time, scale") == 0 and seen[-1].anim_text == ["time", "scale"]
+    count = len(seen)
+    capsys.readouterr()
+    for wrong in ("anim_text=clock", "anim_format=mov", "same_look=both", "results=x", "make_mosaic=2"):
+        assert night(wrong) == 1 and len(seen) == count  # (said now, not at the end of the night)
+        assert wrong.split("=")[0].replace("anim_", "") in capsys.readouterr().err
+
+
 def test_what_an_old_code_page_lacks_is_written_in_plain_letters():
     text = "10 stacks → 3 derotated, 0.55″, ≥ 2 · 5 × ☂"
     assert text.encode("cp1252", "planetary-stacker-plain").decode("cp1252") == \

@@ -274,6 +274,7 @@ def test_choose_by_eye_with_the_keys(app, window):
     w = window
     p = stacked(app, w)
     w.show_tab(w.sharpen)
+    others = [w.session.pieces[k] for k in w.session.order[1:]]
     w.sharpen.start_choosing()
     assert pump(app, 1, lambda: len(w.choose_view.versions) == 6), w.log.toPlainText()
     assert w.stage.currentWidget() is w.choose_view
@@ -287,11 +288,40 @@ def test_choose_by_eye_with_the_keys(app, window):
     QTest.keyClick(w, Qt.Key.Key_Return)
     assert not w.sharpen.choosing and w.stage.currentWidget() is w.view
     assert p.finish_settings.strength == want.strength
-    others = [w.session.pieces[k] for k in w.session.order[1:]]
-    assert all(q.finish_settings.strength == want.strength for q in others)  # (for the whole night)
+    assert want.strength != 0 and all(q.finish_settings.strength == 0 for q in others)  # (one click: one picture)
+    w.undo()
+    assert p.finish_settings.strength == 0
+    w.sharpen.start_choosing()
+    assert pump(app, 1, lambda: len(w.choose_view.versions) == 6), w.log.toPlainText()
+    w.sharpen.eye_night.setChecked(True)
+    pump(app, 0.05)
+    QTest.keyClick(w, Qt.Key.Key_5)
+    want = w.choose_view.versions[4].settings
+    QTest.keyClick(w, Qt.Key.Key_Return)
+    assert want.strength != 0 and all(q.finish_settings.strength == want.strength for q in [p, *others])
     w.undo()
     assert p.finish_settings.strength == 0 and others[0].finish_settings.strength == 0
     assert ready(app, w)
+
+
+def test_date_and_time_in_the_animation_is_one_choice_on_two_tabs(app, window):
+    w, s = window, window.settings
+    s.anim_text = ["time", "moons"]
+    w.show_tab(w.batch)
+    pump(app, 0.05)
+    assert w.batch.clock.isChecked() and w.batch.clock.isEnabled()
+    w.batch.clock.click()
+    assert s.anim_text == ["moons"]
+    w.show_tab(w.animate)
+    pump(app, 0.05)
+    assert not w.animate.texts["time"].isChecked() and w.animate.texts["moons"].isChecked()
+    w.animate.texts["time"].click()
+    w.show_tab(w.batch)
+    pump(app, 0.05)
+    assert w.batch.clock.isChecked() and set(s.anim_text) == {"time", "moons"}
+    s.make_animation = False
+    w.batch.refresh()
+    assert not w.batch.clock.isEnabled()
 
 
 @pytest.mark.slow
