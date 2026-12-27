@@ -53,7 +53,7 @@ jobs:
           retention-days: 7
 
   test:
-    name: Test ${{ matrix.os }}
+    name: Test ${{ matrix.os }}${{ matrix.python && format(', Python {0}', matrix.python) }}
     needs: moon-maps
     strategy:
       fail-fast: false
@@ -61,6 +61,9 @@ jobs:
         # a Linux build runs on systems with the same or a newer glibc. x64: the oldest Ubuntu GitHub offers.
         # ARM64 (Raspberry Pi and others): 24.04, because current PySide6 packages for ARM need glibc 2.39
         os: [windows-latest, ubuntu-22.04, ubuntu-24.04-arm]
+        include:
+          - os: ubuntu-24.04
+            python: "3.11"  # the oldest that the readme promises
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -70,7 +73,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version: ${{ matrix.python || env.PYTHON_VERSION }}
       # as in the program people download. Without them the simulator has a made-up Moon
       - uses: actions/download-artifact@v8
         with:
