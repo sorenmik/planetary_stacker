@@ -231,7 +231,8 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
                 edges = f_._edge_model({"img": shaded, "nc": nc, "detail": d, "level": level}, blurs)
             if edges is not None:
                 rest = shaded - edges[1]
-                clean = cv2.GaussianBlur(edges[0], (0, 0), f_._clean_edge(d)).reshape(img.shape)
+                mid = min(1, nc - 1)
+                clean = cv2.GaussianBlur(edges[0], (0, 0), f_._clean_edge(d, blurs[mid].fwhm(mid))).reshape(img.shape)
 
         def sharpened(way: Callable[[np.ndarray], np.ndarray], everywhere: bool = False) -> np.ndarray:
             if rest is None or (limb is None and not everywhere):

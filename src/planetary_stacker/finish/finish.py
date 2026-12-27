@@ -141,6 +141,9 @@ class Finisher:
         sky, sky_at = light.sky_level(img, lit0), light.sky_area(lit0)
         given = (np.broadcast_to(np.asarray(st.black, np.float32).ravel(), (nc,)) if np.ndim(st.black) <= 1
                  else np.zeros(nc, np.float32))
+        if st.surface and sky is not None and not light.is_flat(lum0, sky_at, _mean(a - b) / 2, lit0):
+            # the darkest ground of a piece of the Moon, in haze: it must not become black
+            sky, sky_at, given = None, None, np.minimum(given, light.below_ground(img, sky_at))
         black = sky if sky is not None else given.copy()
         for x in (img, a, b):
             x -= black
@@ -335,7 +338,7 @@ class Finisher:
             # detail. Through a wrong one it would leave a ring)
             model_blur = p["model_blur"] if by_limb else edges[1]
             # the clean edge: as soft as the finest detail that is real, and never sharper than the pixels can show
-            soft = _clean_edge(d)
+            soft = _clean_edge(d, blurs[min(1, nc - 1)].fwhm(min(1, nc - 1)))
             model_clean = cv2.GaussianBlur(model_sharp, (0, 0), soft)
             if model_clean.ndim == 2:
                 model_clean = model_clean[..., None]
@@ -452,7 +455,7 @@ class Finisher:
         if sh["clean"] == "edges":  # (the disk model knows how far the blur's light reaches; here it is measured)
             rest = rest - _glow(rest, beyond[..., 0])
             rest = rest - _lines_beside(rest, beyond[..., 0], blur_px)
-        kept = _sky_kept(rest, _mean(n), p["level"], blur_px, beyond, max(1.5, 2.5 * _clean_edge(p["detail"])),
+        kept = _sky_kept(rest, _mean(n), p["level"], blur_px, beyond, max(1.5, 2.5 * _clean_edge(p["detail"], blur_px)),
                          2.0 * lost, p["few"])
         return x * kept + model * bal * ((1.0 - kept) * outside), kept
 
@@ -735,9 +738,10 @@ def finish(stack: Stack, settings: FinishSettings | None = None, job: Job | None
 
 
 # ---------------------------------------------------------------------- helpers
-def _clean_edge(d: detail_.Detail) -> float:
-    """How soft (sigma, px) a model's clean edge is made."""
-    return float(np.clip(d.detail_px / 2.27, 1.0, 6.0)) / 2.355
+def _clean_edge(d: detail_.Detail, blur_px: float) -> float:
+    """How soft (sigma, px) a model's clean edge is made: as the finest detail that is real. A disk of a few pixels has no
+    detail to go by; its edge is made at least twice as sharp as the blur left it."""
+    return float(np.clip(d.detail_px / 2.27, 1.0, max(1.0, min(6.0, 0.5 * blur_px)))) / 2.355
 
 
 def _away(obj: np.ndarray) -> np.ndarray:

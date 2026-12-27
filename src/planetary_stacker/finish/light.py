@@ -19,6 +19,22 @@ def sky_area(lit: np.ndarray) -> np.ndarray | None:
     return None if sky.sum() < max(200, 0.02 * sky.size) else sky
 
 
+def is_flat(lum: np.ndarray, sky: np.ndarray, noise: np.ndarray, lit: np.ndarray) -> bool:
+    """Whether the darkest part of a surface is empty sky or full shadow and not ground: its dark end changes by the noise
+    alone. (Real pictures of the Moon's edge and of shadows: up to 0.2 % of the bright ground; ground in haze: 1 % and more.)"""
+    soft = cv2.GaussianBlur(lum, (0, 0), 2.0)
+    low, more, middle = np.percentile(soft[sky], (2, 25, 50))
+    bright = float(np.percentile(soft[lit], 99)) - float(middle) if lit.any() else 0.0
+    return float(more - low) < 0.003 * bright + 4.0 * float(np.std(cv2.GaussianBlur(noise, (0, 0), 2.0)[sky]))
+
+
+def below_ground(img: np.ndarray, dark: np.ndarray) -> np.ndarray:
+    """A black for ground without any sky or full shadow, of each colour: as far below its darkest part (`dark`, a mask) as half
+    the way from there to its middle."""
+    low = np.array([np.percentile(img[..., c][dark], 2) for c in range(img.shape[2])], np.float32)
+    return np.maximum(low - 0.5 * (np.median(img, axis=(0, 1)) - low), 0.0).astype(np.float32)
+
+
 def sky_level(img: np.ndarray, lit: np.ndarray) -> np.ndarray | None:
     """The sky's level for each colour: the median well away from the object. None when the picture has no sky (a surface)."""
     sky = sky_area(lit)

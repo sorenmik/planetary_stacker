@@ -344,3 +344,36 @@ def test_a_line_beside_the_edge_goes_and_a_moon_and_what_lies_in_a_gap_stay():
     left = line + moon + inner - gone
     assert left[(line > 0.02)].max() < 0.02
     assert left[188, 150] > 0.045 and left[(inner > 0.04)].min() > 0.035
+
+
+def test_a_disk_of_a_few_pixels_is_not_made_softer_than_it_was():
+    """Uranus, or Mars far away: no detail can be measured on it, and its edge was then drawn as soft as could be."""
+    truth, outline, scale = trial.planet("mars", 8.0, (90, 96))
+    f = Finisher(trial.observed(truth, Blur(2.0), 0.004, outline=outline, scale=scale))
+    made, plain = f.finish(), f.finish(FinishSettings(method="none", denoise=0.0))
+
+    def off(a: np.ndarray) -> float:  # (brightness alone, each as its own brightest part)
+        x, aim = a.mean(axis=2), truth.mean(axis=2) ** (1 / made.settings.gamma)
+        return float(np.sqrt(np.mean((x / np.percentile(x, 99.5) - aim / np.percentile(aim, 99.5)) ** 2)))
+    assert off(made.image) < 0.75 * off(plain.image)
+
+
+def test_dark_ground_in_haze_is_not_taken_for_sky():
+    """A piece of the Moon without any sky: haze lies over it, and its darkest part must not become black."""
+    rng = np.random.default_rng(3)
+    ground = 0.35 + 0.10 * cv2.GaussianBlur(rng.standard_normal((260, 300)).astype(np.float32), (0, 0), 18) / 0.016
+    ground = np.clip(ground, 0.12, 0.8).astype(np.float32)
+    ground[:70, :80] = 0.12 + 0.03 * np.linspace(0, 1, 80, dtype=np.float32)  # a dark plain, a little uneven
+    ground = cv2.GaussianBlur(ground, (0, 0), 6)
+    a, b = (ground + 0.15 + 0.002 * rng.standard_normal(ground.shape).astype(np.float32) for _ in range(2))
+    whole = np.full(ground.shape, 1000, np.float32)
+    stack = Stack((a + b) / 2, a, b, whole, black=0.02, surface=True)
+    made = Finisher(stack).finish(FinishSettings(method="none", denoise=0.0))
+    assert np.percentile(made.image[10:60, 10:70], 5) > 0.05  # (it is dark, but there)
+    shade = ground.copy()
+    shade[:70, :80] = 0.0  # the same with a full shadow there: that is black
+    shade = cv2.GaussianBlur(shade, (0, 0), 1) + 0.05
+    a, b = (shade + 0.002 * rng.standard_normal(ground.shape).astype(np.float32) for _ in range(2))
+    stack = Stack((a + b) / 2, a, b, whole, black=0.02, surface=True)
+    made = Finisher(stack).finish(FinishSettings(method="none", denoise=0.0))
+    assert abs(float(made.settings.black) - 0.05) < 0.003
