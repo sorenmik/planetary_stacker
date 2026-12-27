@@ -184,6 +184,114 @@ def test_other_methods_in_blocks(big, s):
     assert np.isfinite(p.image).all() and p.image.max() > 0.6
 
 
+HAND = [[1.8, 0.3], [2.0, 0.2], [1.3, 0.1], [1.0, 0.0], [1.0, 0.0], [1.0, 0.0]]
+
+
+def _apart(a: np.ndarray, b: np.ndarray) -> float:
+    """How far two pictures are apart, of 255 (root mean square)."""
+    return float(np.sqrt(np.mean((a - b) ** 2))) * 255
+
+
+@pytest.mark.parametrize("change", [{}, {"auto": False}, {"auto": False, "layers": HAND},
+                                    {"auto": False, "layers": [[1.5, 0.3], [1.3, 0.2]] + [[1.1, 0.0]] * 4, "linked": True},
+                                    {"method": "none"}, {"method": "none", "auto": False, "layers": HAND}, {"black": 0.06},
+                                    {"local_contrast": 0.6}])
+def test_just_below_and_just_above_the_size_for_blocks_look_the_same(change):
+    # By hand was up to 13 of 255 away (no clean edges, not begun at Auto's picture, `linked` and `denoise` not listened to),
+    # a black level 6
+    from planetary_stacker.finish.which import finisher_for
+    s = FinishSettings(**change)
+    stack = _noisy(moon_picture(1700)[60:860, 800:1600])  # with a piece of the limb and of the sky
+    whole, blocks = finisher_for(stack).finish(s), finish_large(stack, s, block=400)
+    assert _apart(whole.image, blocks.image) < 2.0
+    assert blocks.settings.white == pytest.approx(whole.settings.white, rel=0.02)
+    assert np.allclose(blocks.settings.layers, whole.settings.layers, atol=0.02)
+
+
+@pytest.mark.parametrize("change", [{}, {"saturation": 2.0}, {"local_contrast": 0.6}, {"auto": False, "layers": HAND}])
+def test_colours_smeared_by_the_air_come_out_the_same_in_blocks(change):
+    # the smear was measured and never taken out, and what is white was looked for before the colours were made stronger
+    from planetary_stacker.finish.which import finisher_for
+    stack = _noisy(moon_picture(1700)[200:900, 600:1300], colour=True)
+    stack.info["colour_shift_px"] = {"red": (0.0, 1.5), "green": (0.0, 0.0), "blue": (0.0, -1.8)}
+    s = FinishSettings(**change)
+    whole, blocks = finisher_for(stack).finish(s), finish_large(stack, s, block=350)
+    assert blocks.info["smear_px"] == whole.info["smear_px"] and any(np.hypot(*v) > 0.6 for v in blocks.info["smear_px"])
+    assert _apart(whole.image, blocks.image) < 0.6
+    assert np.allclose(blocks.settings.balance, whole.settings.balance, rtol=0.005)
+
+
+def test_by_hand_begins_with_the_picture_of_auto_in_blocks_too(big):
+    s = FinishSettings(local_contrast=0.25)
+    auto = finish_large(big, s, block=600)
+    for hand in (replace(s, auto=False), replace(s, auto=False, layers=auto.settings.layers), auto.settings,
+                 replace(auto.settings, auto=False)):
+        assert np.abs(finish_large(big, hand, block=600).image - auto.image).max() * 255 < 0.1
+    # a little further is a little different: no jump, and no block looks different from the next
+    near = replace(s, auto=False, layers=[[a + 0.02, n] for a, n in auto.settings.layers])
+    one, two = finish_large(big, near, block=600), finish_large(big, near, block=900)
+    assert 0.0 < _apart(one.image, auto.image) < 2.0
+    assert np.percentile(np.abs(one.image - two.image), 99.9) * 255 < 1.0
+
+
+def test_six_strong_layers_leave_no_seams(big):
+    for linked, layers in ((False, [[1.6, 0.5]] * 6), (True, [[1.2, 0.5]] * 6)):
+        s = FinishSettings(auto=False, layers=layers, linked=linked)
+        one, two = finish_large(big, s, block=500), finish_large(big, s, block=830)
+        assert np.percentile(np.abs(one.image - two.image), 99.9) * 255 < 1.0
+
+
+def test_no_line_at_the_stripes_of_the_local_contrast():
+    # the last rows of the stripe before were read again after they had been finished: a line every 512 rows
+    from planetary_stacker.finish.finish import finish
+    stack = _noisy(moon_picture(1700)[200:900, 600:1300])
+    s = FinishSettings(local_contrast=0.6, clean_limb=False)
+    off = np.abs(finish(stack, s).image - finish_large(stack, s, block=350).image).mean(axis=1) * 255
+    assert off[508:520].max() < 2.0 * np.median(off) + 0.2
+
+
+def test_places_without_a_number_are_empty_places_in_blocks():
+    clear = _noisy(moon_picture(1400)[200:900, 500:1200])
+    whole = finish_large(clear, FinishSettings(), block=350)
+    bad = replace(clear, image=clear.image.copy(), half_a=clear.half_a.copy())
+    bad.image[300:303, 200:204], bad.half_a[:, :3], bad.image[600, 600] = np.nan, np.inf, np.nan
+    p = finish_large(bad, FinishSettings(), block=350)
+    assert np.isfinite(p.image).all()
+    assert not p.image[300:303, 200:204].any() and not p.image[:, :3].any() and p.image[600, 600] == 0
+    far = np.ones(p.image.shape, bool)
+    far[290:313, 190:214] = far[590:611, 590:611] = far[:, :13] = False
+    assert np.abs(p.image - whole.image)[far].mean() * 255 < 0.5
+    assert np.isnan(bad.image[301, 201])  # (the stack itself is left as it is)
+
+
+@pytest.mark.parametrize("halves, auto", [(True, True), (True, False), (False, True)])
+def test_taking_out_noise_does_the_same_in_blocks(halves, auto):
+    # by hand it did nothing, and nothing in a picture without halves
+    from planetary_stacker.finish.finish import finish
+    s = _noisy(moon_picture(1400)[200:900, 500:1200])
+    s = s if halves else replace(s, half_a=s.image, half_b=s.image)
+    none, much = (FinishSettings(auto=auto, layers=None if auto else HAND, denoise=v, white=0.8) for v in (0.0, 3.0))
+    whole = finish(s, much).image - finish(s, none).image
+    blocks = finish_large(s, much, block=350).image - finish_large(s, none, block=350).image
+    assert _apart(whole, 0 * whole) > 0.1
+    # (without halves the noise is made up: other random numbers of the same strength)
+    assert _apart(whole, blocks) < (0.2 if halves else 0.35) * _apart(whole, 0 * whole)
+
+
+def test_stopped_while_the_large_picture_is_measured(big):
+    from planetary_stacker.jobs import Job, Stopped
+    seen = []
+
+    def on_progress(done: float, text: str) -> None:
+        seen.append(done)
+        if len(seen) == 3:
+            job.stop()
+    job = Job(on_progress)
+    with pytest.raises(Stopped):
+        finish_large(big, FinishSettings(), job)
+    assert seen[-1] <= 0.1
+
+
 def test_colour_in_blocks():
     p = finish_large(_noisy(moon_picture(1400)[200:1100, 500:1300], colour=True), FinishSettings(), block=500, workers=4)
     assert p.image.shape == (900, 800, 3) and np.isfinite(p.image).all()
