@@ -239,7 +239,12 @@ def _build(n: int, said: Said) -> Settled:
     if side.get("start") and side.get("end") and side["end"] > side["start"] and n > 1:
         t = np.linspace(side["start"], side["end"], n)
         note = "The file has no frame times: they are spread evenly between the start and the end in its settings file"
-        return Settled(t, said.side_source, "settings file", [note])
+        off = said.name.t - float(t[0] + t[-1]) / 2 if said.name and said.name.winjupos else 0.0
+        notes = [note]
+        if abs(off) > max(NAME_OFF_S, float(t[-1] - t[0]) / 2 + 30):
+            notes.append(f"The file's name says {_clock(said.name.t)}, {_long(off)} {'later' if off > 0 else 'earlier'} than "
+                         f"its settings file. The settings file's times are used. If the name is right, type the time in")
+        return Settled(t, said.side_source, "settings file", notes)
     how = "" if fps else "one frame after the other without a pause"
     if not fps and said.exposure_ms:
         fps = 1000.0 / said.exposure_ms

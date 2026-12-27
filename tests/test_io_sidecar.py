@@ -216,6 +216,39 @@ def test_firecapture_with_other_formats():
     assert side.when["start"] == utc(2020, 5, 14, 6, 45, 20)
 
 
+def firecapture_times(*lines):
+    return sidecar.parse_settings("\n".join(("FireCapture v2.6  Settings", "Date_format=ddMMyy", "Time_format=HHmmss", *lines)))
+
+
+def test_firecapture_lines_called_ut_count_for_more_than_its_time_zone():
+    # (made up after a real file, whose clock was at UT although its "LT" says one hour ahead)
+    side = firecapture_times("Date=030419", "Start=201000.500", "Mid=201100.500", "End=201200.500", "Start(UT)=201000.500",
+                             "Mid(UT)=201100.500", "End(UT)=201200.500", "LT=UT +1h")
+    assert side.when == {"start": utc(2019, 4, 3, 20, 10) + 0.5, "mid": utc(2019, 4, 3, 20, 11) + 0.5,
+                         "end": utc(2019, 4, 3, 20, 12) + 0.5}
+    assert len(side.notes) == 1 and "contradicts itself" in side.notes[0] and "1 hour ahead of UT" in side.notes[0]
+    # nothing to tell when they agree, on both sides of midnight, and far from Greenwich
+    side = firecapture_times("Date=040419", "Start=003000", "End=003200", "Start(UT)=233000", "End(UT)=233200", "LT=UT +1h")
+    assert side.when == {"start": utc(2019, 4, 3, 23, 30), "end": utc(2019, 4, 3, 23, 32)} and not side.notes
+    side = firecapture_times("Date=040419", "Start=005900", "End=010100", "Start(UT)=235900", "End(UT)=000100", "LT=UT +1h")
+    assert side.when == {"start": utc(2019, 4, 3, 23, 59), "end": utc(2019, 4, 4, 0, 1)} and not side.notes
+    side = firecapture_times("Date=040419", "Start=210000", "Start(UT)=070000", "LT=UT +14h")
+    assert side.when == {"start": utc(2019, 4, 4, 7)} and not side.notes
+    side = firecapture_times("Date=030419", "Start=200000", "Start(UT)=070000", "LT=UT -11h")
+    assert side.when == {"start": utc(2019, 4, 4, 7)} and not side.notes
+    # only UT lines, and a zone that says which day it was there
+    side = firecapture_times("Date=030419", "Start(UT)=030000", "Mid(UT)=030100", "LT=UT -5h")
+    assert side.when == {"start": utc(2019, 4, 4, 3), "mid": utc(2019, 4, 4, 3, 1)}
+
+
+def test_a_name_that_does_not_fit_the_settings_file():
+    side = {"start": T0, "mid": T0 + 30, "end": T0 + 60}
+    name = times.NameTime(T0 + 30 + 3600, True, True)
+    got = settle(None, 7, Said(side=side, name=name))
+    assert got.times[0] == T0 and any("1.0 hours later" in n or "60.0 minutes later" in n for n in got.notes)
+    assert len(settle(None, 7, Said(side=side, name=times.NameTime(T0 + 33, True, True))).notes) == 1
+
+
 SHARPCAP = """[ZWO ASI715MC]
 Output Format=SER file (*.ser)
 Binning=1

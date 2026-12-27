@@ -286,7 +286,8 @@ def _firecapture(head: str, v: dict[str, str]) -> SideFiles:
     s.fps = _positive(v.get("FPS (avg.)"))
     if not s.meta.get_value("focal_mm"):
         put("scale", _positive(v.get("Resolution")))  # (two digits only: the focal length is better)
-    s.when = _firecapture_times(v)
+    s.when, notes = _firecapture_times(v)
+    s.notes += notes
     return s
 
 
@@ -298,13 +299,14 @@ def _pattern(java: str) -> str:
     return re.sub(r"yyyy|yy|MMM|MM|dd|HH|mm|ss", lambda m: _JAVA[m[0]], java.replace("%", "%%"))
 
 
-def _firecapture_times(v: dict[str, str]) -> dict[str, float]:
-    """Start, middle and end in UTC. The date is the one of the local start."""
+def _firecapture_times(v: dict[str, str]) -> tuple[dict[str, float], list[str]]:
+    """(start, middle and end in UTC, what to tell). The date is the one of the local start. The lines that are called UT count
+    for more than the time zone in "LT", which can be wrong: a real file has "LT=UT +1h", and the same times for both."""
     try:
         day = datetime.strptime(v["Date"], _pattern(v.get("Date_format", "ddMMyy")))
     except (KeyError, ValueError):
-        return {}
-    fmt = _pattern(v.get("Time_format", "HHmmss"))
+        return {}, []
+    fmt, whole_day = _pattern(v.get("Time_format", "HHmmss")), timedelta(days=1)
 
     def clock(key: str) -> timedelta | None:
         text, _, part = v.get(key, "").partition(".")
@@ -315,29 +317,52 @@ def _firecapture_times(v: dict[str, str]) -> dict[str, float]:
         return timedelta(hours=d.hour, minutes=d.minute, seconds=d.second + (float(f"0.{part}") if part.isdigit() else 0.0))
 
     zone = v.get("LT", "")
-    offset = None
+    told = None  # local time minus UTC
     if zone.startswith("UT"):
-        offset = timedelta(hours=_num(zone[2:].replace(" ", "")) or 0.0)
+        told = timedelta(hours=_num(zone[2:].replace(" ", "")) or 0.0)
         if m := re.search(r"([-+])\s*(\d+):(\d\d)", zone):
-            offset = (1 if m[1] == "+" else -1) * timedelta(hours=int(m[2]), minutes=int(m[3]))
-    local, ut = clock("Start"), clock("Start(UT)")
-    if offset is None and local is not None and ut is not None:
-        offset = (local - ut + timedelta(hours=11)) % timedelta(days=1) - timedelta(hours=11)  # (-11 h .. +13 h)
-    first = local if local is not None else ut
+            told = (1 if m[1] == "+" else -1) * timedelta(hours=int(m[2]), minutes=int(m[3]))
+    local = {name: clock(name) for name in ("Start", "Mid", "End")}
+    ut = {name: clock(f"{name}(UT)") for name in local}
+    offset, notes = told, []
+    both = next(((local[k], ut[k]) for k in local if local[k] is not None and ut[k] is not None), None)
+    if both is not None:  # (whole days cannot be seen in it: the one nearest to what is told, else -11 h .. +13 h)
+        about = told if told is not None else timedelta(hours=1)
+        offset = (both[0] - both[1] - about + whole_day / 2) % whole_day - whole_day / 2 + about
+        if told is not None and abs(offset - told) > timedelta(minutes=2):
+            notes.append(f"The settings file contradicts itself: its time zone says that the computer's clock was "
+                         f"{_ahead(told)}, its times that it was {_ahead(offset)}. The times it calls UT are used. If they are "
+                         f"wrong, type the time in")
+    first = local["Start"]
+    if first is None and ut["Start"] is not None and offset is not None:
+        first = (ut["Start"] + offset) % whole_day
     if first is None or offset is None:
-        return {}
-    out, start = {}, day + first
-    for name, key in (("start", "Start"), ("mid", "Mid"), ("end", "End")):
-        c = clock(key)
-        if c is None:
+        return {}, []
+    out, start = {}, day + first - offset  # (in UTC from here on)
+    midnight = datetime(start.year, start.month, start.day)
+    for name in local:
+        c = ut[name]
+        if c is not None:
+            at = midnight + c
+        elif local[name] is not None:
+            at = day + local[name] - offset
+        else:
             continue
-        at = day + c
-        if at < start - timedelta(hours=12):  # (past midnight)
-            at += timedelta(days=1)
-        t = (at - offset).replace(tzinfo=timezone.utc).timestamp()
+        at += whole_day * round((start - at) / whole_day)  # (past midnight)
+        t = at.replace(tzinfo=timezone.utc).timestamp()
         if plausible(t):
-            out[name] = t
-    return out
+            out[name.lower()] = t
+    return out, notes
+
+
+def _ahead(offset: timedelta) -> str:
+    """What a clock shows against UTC: "1 hour ahead of UT"."""
+    minutes = round(offset.total_seconds() / 60)
+    if abs(minutes) <= 2:
+        return "at UT"
+    h, m = divmod(abs(minutes), 60)
+    text = " ".join([f"{h} hour{'s' * (h != 1)}"] * bool(h) + [f"{m} minutes"] * bool(m))
+    return f"{text} {'ahead of' if minutes > 0 else 'behind'} UT"
 
 
 # --- SharpCap -----------------------------------------------------------------------------------------------------------------
