@@ -549,6 +549,7 @@ def place_tiles(looks: Sequence[Look], hints: Sequence[Hint | None] | None = Non
                 pa, pb, m = r
                 pairs.append(Pair(i, j, pa, pb, np.ones(len(pa)), m))
             job.step(0.15 + 0.25 * (c + 1) / len(todo))
+        pairs += _beyond_the_list(feats, pairs, todo, n, pool)
         pairs += _from_hints(looks, hints, pairs, todo, pool)
         if not pairs:
             pairs = []
@@ -650,6 +651,21 @@ def _helps(pairs: Sequence[Pair], places: list[Place]) -> bool:
     return float(np.median(after)) < 0.97 * float(np.median(before))
 
 
+def _beyond_the_list(feats, pairs: list[Pair], todo: list[tuple[int, int]], n: int, pool) -> list[Pair]:
+    """Tiles whose craters none of their neighbours in the list shows, compared with all the other tiles: the list may be
+    wrong (of another mosaic, or its tiles mixed up)."""
+    if len(todo) == n * (n - 1) // 2:
+        return []
+    main = set(_tree(pairs, n)[2][0])
+    asked = set(todo)
+    more = [(i, j) for i in range(n) for j in range(i + 1, n) if (i, j) not in asked and (i not in main or j not in main)]
+    out = []
+    for (i, j), r in zip(more, pool.map(lambda t: _recognise(feats[t[0]], feats[t[1]]), more)):
+        if r is not None:
+            out.append(Pair(i, j, r[0], r[1], np.ones(len(r[0])), r[2]))
+    return out
+
+
 def _from_hints(looks, hints, pairs: list[Pair], todo: list[tuple[int, int]], pool) -> list[Pair]:
     """Neighbours in the list whose craters were not recognised (too few, too dim): the whole overlap compared near the place
     given."""
@@ -711,14 +727,22 @@ def _place_the_rest(out: Placing, hints, sizes) -> None:
     """Tiles that no crater ties to the others: where the imager's list has them, as seen from the tiles that are placed."""
     done = [k for k, pl in enumerate(out.places) if pl is not None and hints[k] is not None]
     left = [k for k, pl in enumerate(out.places) if pl is None]
-    if not left or len(done) < 2:
+    if not left or not done:
         return
     mid = {k: np.array([(sizes[k][0] - 1) / 2, (sizes[k][1] - 1) / 2]) for k in range(len(sizes))}
     src = np.array([[hints[k].x, hints[k].y] for k in done], float)
     dst = np.array([np.array(out.places[k].to_mosaic(*mid[k])).ravel() for k in done])
-    g, inl = cv2.estimateAffinePartial2D(src, dst, method=cv2.LMEDS)
+    if len(done) == 1:  # one tile to go by: the list's px are taken as this tile's own, turned as it is
+        t = math.radians(out.places[done[0]].turn_deg - hints[done[0]].turn_deg)
+        lin = np.array([[math.cos(t), -math.sin(t)], [math.sin(t), math.cos(t)]])
+        g = np.hstack([lin, (dst[0] - lin @ src[0])[:, None]])
+    else:
+        g, _ = cv2.estimateAffinePartial2D(src, dst, method=cv2.LMEDS)
     if g is None:
         return
+    off = np.hypot(*(src @ g[:, :2].T + g[:, 2] - dst).T)
+    if len(done) > 2 and float(np.median(off)) > 0.25 * min(min(s) for s in sizes):
+        return  # the list does not fit the tiles that the craters placed: it tells nothing about the others
     votes = [(hints[k].turn_deg, out.places[k].turn_deg) for k in done]
     way = 1.0 if sum((a - votes[0][0]) * (b - votes[0][1]) for a, b in votes) >= 0 else -1.0
     base = float(np.median([b - way * a for a, b in votes]))

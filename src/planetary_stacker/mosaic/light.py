@@ -25,6 +25,9 @@ FACTOR, SLOPE, STRAY, STRAY_SLOPE = 0.06, 0.003, 0.01, 0.005
 SHARED = (0.003, 0.003, 0.04, 0.04, 0.04, 0.01, 0.01, 0.04)
 
 SKY = 0.04  # what is darker than this part of the brightest ground can be the sky
+# A tile with less than this part of its neighbour's light on the same ground shows nothing (thick cloud, the cap): no factor
+# makes the two equal, and asked to, the fit darkens all the other tiles instead. It is left out of the comparison.
+NOTHING = 0.08
 
 
 def _slopes(u: np.ndarray, v: np.ndarray) -> list[np.ndarray]:
@@ -99,8 +102,9 @@ def even_out(pictures: Sequence[np.ndarray], blacks: Sequence, places: Sequence[
     lights = [list(row) for row in none]
     before, after = [], []
     clear = np.ones((n, colours))
+    dark: dict[int, float] = {}
     for c in range(colours):
-        eqs = _equations(seen, on, places, [lv[c] for lv in level], c, cell)
+        eqs = _equations(seen, on, places, [lv[c] for lv in level], c, cell, dark)
         if not eqs:
             continue
         before += [e.apart(None) for e in eqs]
@@ -115,7 +119,10 @@ def even_out(pictures: Sequence[np.ndarray], blacks: Sequence, places: Sequence[
     job.step(1.0)
     med = lambda a: float(np.median(np.concatenate(a))) if a else 0.0  # noqa: E731
     cl = clear.mean(axis=1)
-    return Evened(lights, med(before), med(after), [float(v) for v in cl / np.median(cl[on])])
+    cl = cl / np.median(cl[on])
+    for k, part in dark.items():
+        cl[k] = min(cl[k], part)
+    return Evened(lights, med(before), med(after), [float(v) for v in cl])
 
 
 def _small(pic: np.ndarray, valid: np.ndarray, place: Place, cell: int, x0: int, y0: int) -> tuple:
@@ -167,7 +174,9 @@ class _Equations:
         return np.abs(d[on]) / m[on]
 
 
-def _equations(seen: dict, on: list[int], places, blacks: list[float], c: int, cell: int) -> list[_Equations]:
+def _equations(seen: dict, on: list[int], places, blacks: list[float], c: int, cell: int,
+               dark: dict[int, float] | None = None) -> list[_Equations]:
+    """dark: filled with the tiles that show nothing where a neighbour shows lit ground (tile -> its part of the light)."""
     tops = [np.percentile(seen[k][0][..., c][seen[k][2]] if seen[k][0].ndim == 3 else seen[k][0][seen[k][2]], 99)
             for k in on if seen[k][2].any()]
     if not tops:
@@ -189,6 +198,13 @@ def _equations(seen: dict, on: list[int], places, blacks: list[float], c: int, c
                 continue
             get = lambda s, i, k: (s[k][i][..., c] if s[k].ndim == 3 else s[k][i])[both].astype(np.float64)  # noqa: E731
             pa, pb = get(sa, ia, 0) - blacks[on[a]], get(sb, ib, 0) - blacks[on[b]]
+            lit = np.maximum(pa, pb) > 0.1 * top
+            la, lb = (max(0.0, float(p[lit].sum())) for p in (pa, pb)) if lit.sum() >= 6 else (1.0, 1.0)
+            if min(la, lb) < NOTHING * max(la, lb):
+                if dark is not None:
+                    k = on[a] if la < lb else on[b]
+                    dark[k] = min(dark.get(k, 1.0), min(la, lb) / max(la, lb))
+                continue
             steep = np.maximum(get(sa, ia, 1), get(sb, ib, 1))
             sigma = np.sqrt((0.004 * 0.5 * np.abs(pa + pb)) ** 2 + (0.0015 * top) ** 2 + (0.1 * steep) ** 2)
             out.append(_Equations(a, b, pa, pb, (sa[3][ia][both].astype(float), sa[4][ia][both].astype(float)),

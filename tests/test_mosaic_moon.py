@@ -187,3 +187,36 @@ def test_other_methods_in_blocks(big, s):
 def test_colour_in_blocks():
     p = finish_large(_noisy(moon_picture(1400)[200:1100, 500:1300], colour=True), FinishSettings(), block=500, workers=4)
     assert p.image.shape == (900, 800, 3) and np.isfinite(p.image).all()
+
+
+def test_north_up_turns_the_map_too(monkeypatch):
+    """Names and grid must lie on their craters after the mosaic was turned north up (and mirrored back)."""
+    import math
+    from planetary_imager.lunar.ephemeris import Site, moon_view
+    from planetary_imager.lunar.frame import MoonFrame
+    n = 1500
+    v = moon_view(WHEN, Site(50.0, 0.0))
+    s = 2 * v.radius_arcsec * 1.04 / n
+    a = math.radians(200.0)  # north 200 degrees clockwise from up, mirrored: east is a quarter turn clockwise of north
+    north = np.array([math.sin(a), -math.cos(a)])
+    east = np.array([-north[1], north[0]])
+    truth = MoonFrame(v, np.linalg.inv(np.column_stack([east, north])) * s, ((n - 1) / 2, (n - 1) / 2))
+    t = make_trial(moon_picture(n), 620, 440, time0=WHEN.timestamp(), turn_deg=0.0)
+    tiles, true = t.tiles[3:6], t.true[3:6]
+
+    def on_the_map(tiles_, looks, placing, names, notes, job):  # the mosaic lies as its reference tile: the truth is known
+        m = true[placing.ref].matrix
+        centre = np.linalg.solve(m[:, :2], np.asarray(truth.centre) - m[:, 2])
+        return MoonFrame(v, truth.px_to_sky @ m[:, :2], (float(centre[0]), float(centre[1])))
+    monkeypatch.setattr(make, "_onto_the_map", on_the_map)
+    for up in (False, True):
+        m = make.join(tiles, None, make.MosaicOptions(workers=4, north_up=up))
+        for k, place in zip((p.source for p in m.placed), m.places):
+            x, y = (g.ravel() for g in np.meshgrid(np.linspace(20, 600, 5), np.linspace(20, 420, 5)))
+            lat, lon, on = truth.selen_of(*true[k].to_truth(x, y))
+            u, w, _ = m.frame.px_of_selen(lat[on], lon[on])
+            p, q = place.to_mosaic(x[on], y[on])
+            assert on.sum() > 5 and np.hypot(u - p, w - q).max() < 1.0
+        if up:
+            sky = m.frame.px_to_sky / m.frame.arcsec_per_px
+            assert np.allclose(sky, [[-1, 0], [0, -1]], atol=0.01)  # east to the left, north up

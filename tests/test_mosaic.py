@@ -267,3 +267,106 @@ def test_two_real_panels():
     tiles = [pipeline.stack_file(f, StackSettings(surface=True))[0] for f in files[:2]]
     m = make.join(tiles, None, PLAIN)
     assert m.apart_px < 0.5 and m.stack.info["mosaic"]["light_after"] < 0.01
+
+
+def test_wrong_list_is_not_believed(goal):
+    """The list of another mosaic, or one whose tiles are mixed up: the craters say where the tiles belong."""
+    listed = [goal.hints["tiles"][t.index] for t in goal.true]
+    mixed = np.random.default_rng(3).permutation(len(listed))
+    hints = [Hint(listed[k]["mx"], listed[k]["my"], listed[k]["rotation_deg"]) for k in mixed]
+    p = place_tiles([look_at(s) for s in goal.tiles], hints, workers=4)
+    on = [k for k in range(len(goal.tiles)) if p.how[k] == "craters"]
+    assert len(on) >= len(goal.tiles) - 2 and "list" not in p.how  # (the two behind clouds may be left out)
+    e = place_error(goal, lambda k, x, y: p.places[k].to_mosaic(x, y), on)
+    assert e.rms < 0.3 and e.worst < 1.0
+
+
+def test_tile_that_shows_nothing_does_not_darken_the_others():
+    """A tile behind thick cloud (or with the cap on): no factor makes it equal to its neighbours."""
+    rng = np.random.default_rng(1)
+    ground = np.clip(0.5 + 0.1 * cv2.GaussianBlur(rng.standard_normal((400, 1150)).astype(np.float32), (0, 0), 6) * 8, 0.1, 1)
+    at = (0, 250, 500, 400)
+    places = [Place(np.array([[1.0, 0, x], [0, 1, 0]]), (400, 400)) for x in at]
+    gains = (1.0, 0.95, 1.0, 1.05)
+    pics = [ground[:, x:x + 400] * g for x, g in zip(at, gains)]
+    pics[2] = rng.normal(0.002, 0.002, (400, 400)).astype(np.float32)
+    e = even_out(pics, [0.0] * 4, places, [np.ones((400, 400), np.float32)] * 4)
+    for k in (0, 1, 3):  # each of the others is as bright as the ground, times one number for all
+        assert e.lights[k][0].factor[0] * gains[k] == pytest.approx(e.lights[0][0].factor[0], rel=0.03)
+        assert 0.9 < e.lights[k][0].factor[0] * gains[k] < 1.1
+    assert e.clear[2] < 0.1 and min(e.clear[k] for k in (0, 1, 3)) > 0.9
+
+
+def test_north_up_is_written_down(moon):
+    """Turned north up, a mirrored mosaic is mirrored no more, and north is at 0."""
+    t = make_trial(moon, 620, 440, turn_deg=0.0)
+    tiles = t.tiles[3:6]
+    for s in tiles:
+        s.meta.put("north_deg", 90.0, "measured")
+        s.meta.put("mirrored", True, "file")
+    m = make.join(tiles, None, make.MosaicOptions(on_map=False, workers=4, north_up=True))
+    assert m.stack.meta.get_value("mirrored") is False and m.stack.meta.get_value("north_deg") == 0.0
+    # north was to the right and east down: the tile's lower right corner is now in the upper left
+    x, y = m.places[0].to_mosaic([0.0, 619.0], [0.0, 439.0])
+    assert x[1] < x[0] and y[1] < y[0] and abs(abs(x[1] - x[0]) - 439) < 2 and abs(abs(y[1] - y[0]) - 619) < 2
+
+
+def test_damaged_list_does_not_stop_the_mosaic(moon):
+    """An entry of the list without its place (cut off, edited by hand): the tiles are joined all the same."""
+    t = make_trial(moon, 620, 440, missing=(2,))
+    for k in ("x", "y", "mx", "my"):
+        t.hints["tiles"][0].pop(k)
+    t.hints["tiles"][1]["my"] = None
+    t.hints["tiles"].append({"row": 9, "col": 9})
+    m = make.join(t.tiles[:4], t.hints, PLAIN)
+    assert sum(p.state == "placed" for p in m.placed) == 4 and any(p.state == "missing" and p.number == 3 for p in m.placed)
+
+
+def test_two_tiles_that_do_not_touch_go_by_the_list(goal):
+    middle = [np.array(t.to_truth(234.5, 164.5)).ravel() for t in goal.true]
+    far = max(range(len(middle)), key=lambda k: float(np.hypot(*(middle[k] - middle[0]))))
+    listed = goal.hints["tiles"]
+    hints = [Hint(listed[goal.true[k].index]["mx"], listed[goal.true[k].index]["my"], listed[goal.true[k].index]["rotation_deg"])
+             for k in (0, far)]
+    p = place_tiles([look_at(goal.tiles[k]) for k in (0, far)], hints, workers=2)
+    assert p.how == ["craters", "list"]
+    apart = np.array(p.places[1].to_mosaic(234.5, 164.5)).ravel() - np.array(p.places[0].to_mosaic(234.5, 164.5)).ravel()
+    assert np.hypot(*(apart - (middle[far] - middle[0]))) < 40  # px: the mount and the list are no better
+    # and without the list it is left out
+    assert place_tiles([look_at(goal.tiles[k]) for k in (0, far)], None, workers=2).places[1] is None
+
+
+def test_list_counts_the_cameras_px_also_for_enlarged_stacks(moon):
+    """Stacks enlarged twice: the place of a missing tile is as large as a tile, not four times that."""
+    t = make_trial(moon, 620, 440, missing=(2,))
+    big = [make.Stack(*(cv2.resize(a, None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR)
+                        for a in (s.image, s.half_a, s.half_b, s.weight)), s.time, s.first, s.last, meta=s.meta)
+           for s in t.tiles[:4]]
+    m = make.join(big, t.hints, PLAIN)
+    gap = next(p for p in m.placed if p.state == "missing" and p.number == 3)
+    assert cv2.contourArea(np.float32(gap.outline)) == pytest.approx(4 * 620 * 440, rel=0.05)
+
+
+def test_mosaic_keeps_the_seeing_and_what_the_tiles_agree_on(moon):
+    """Finishing takes the blur from the seeing and the telescope: a mosaic without them is sharpened less than its tiles."""
+    t = make_trial(moon, 620, 440)
+    seeing = [1.0, 2.0, 3.0, None]
+    tiles = []
+    for k, s in enumerate(t.tiles[:4]):
+        meta = make.Meta(s.meta)
+        meta.put("aperture_mm", 200.0, "imager")
+        if k != 1:  # one tile does not say it, the others agree
+            meta.put("obstruction", 0.33, "imager")
+        meta.put("filter", "R" if k else "G", "imager")  # they disagree: not kept
+        meta.put("seeing", seeing[k], "imager")
+        tiles.append(make.Stack(s.image, s.half_a, s.half_b, s.weight, s.time, s.first, s.last, scale=0.5, meta=meta))
+    m = make.join(tiles, t.hints, PLAIN)
+    got = m.stack.meta
+    part = {t.source: t.used for t in m.placed if t.source is not None and t.state != "other try"}
+    told = [k for k in part if seeing[k] is not None]
+    mean = sum(part[k] * seeing[k] for k in told) / sum(part[k] for k in told)
+    assert got.source("seeing") == "measured" and got.get_value("seeing") == pytest.approx(mean, abs=0.02)
+    assert 1.2 < got.get_value("seeing") < 2.8
+    assert got.get_value("aperture_mm") == 200.0 and got.get_value("obstruction") == 0.33
+    assert "filter" not in got
+    assert m.stack.scale == pytest.approx(0.5, rel=0.02) and m.stack.time == pytest.approx(np.mean([s.time for s in tiles]))

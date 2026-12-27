@@ -113,3 +113,12 @@ def test_what_cannot_be_done_is_said(tmp_path):
     bad.write_text(json.dumps({"tiles": [{"index": 0, "row": 0, "col": 0, "x": 0, "y": 0, "file": "gone.ser"}]}))
     with pytest.raises(ValueError, match="no recording"):
         make_mosaic([bad])
+
+
+def test_enlarged_tiles_have_the_scale_of_their_own_px(night):
+    """The list gives the recording's scale; a stack made twice as large has half as many arcseconds in a pixel."""
+    from planetary_stacker.model import StackSettings
+    folder, path = night
+    made = make_mosaic([path], options=MosaicOptions(on_map=False, keep_tiles=False, stack=StackSettings(enlarge=2.0)))
+    assert made.stack.image.shape[1] > 2 * 1.5 * W
+    assert made.stack.scale == pytest.approx(0.3, rel=0.02)

@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 from ..jobs import Job
-from ..model import Meta, Stack, StackSettings
+from ..model import Meta, Stack, StackSettings, Value
 from .blend import SeamCheck, Seams, Source, blend, check_seams, lay_seams
 from .light import Evened, even_out
 from .place import Hint, Look, Place, Placing, look_at, place_tiles
@@ -136,19 +136,21 @@ def join(tiles: Sequence[Stack], hints: dict | None = None, options: MosaicOptio
         raise ValueError("Some of the tiles are in colour and some are not: join them separately")
     notes: list[str] = []
     numbers = [_number(s) for s in tiles]
-    listed = {t["index"] + 1: t for t in (hints or {}).get("tiles", [])}
+    listed = {int(t["index"]) + 1: t for t in (hints or {}).get("tiles", []) if t.get("index") is not None}
     job.step(0.0, "Looking at the tiles")
     looks = [look_at(s) for s in tiles]
     chosen, tries = _choose_tries(tiles, looks, numbers, listed, opt, notes)
-    near = [_hint(listed.get(numbers[k])) if listed else None for k in chosen]
+    grow = _grown(tiles, hints)
+    near = [_hint(listed.get(numbers[k]), grow) if listed else None for k in chosen]
     placing = place_tiles([looks[k] for k in chosen], near, job.part(0.02, 0.35), opt.bend, opt.workers)
     names = [str(numbers[k] or k + 1) for k in chosen]
     frame = None
     if opt.on_map:
         frame = _onto_the_map([tiles[k] for k in chosen], [looks[k] for k in chosen], placing, names, notes,
                               job.part(0.35, 0.5))
-    if opt.north_up:
-        _north_up(placing, [tiles[k] for k in chosen], frame, notes)
+    turned = _north_up(placing, [tiles[k] for k in chosen], frame, notes) if opt.north_up else None
+    if turned is not None and frame is not None:
+        frame = _moved_frame(frame, turned[:, :2], turned[:, 2])
     move, shape = _frame_all(placing.places)
     placing.places = [p.moved(move) if p is not None else None for p in placing.places]
     if frame is not None:
@@ -179,9 +181,13 @@ def join(tiles: Sequence[Stack], hints: dict | None = None, options: MosaicOptio
     placed = _report([tiles[k] for k in chosen], chosen, names, placing, light, seams, on, notes)
     placed += [PlacedTile(numbers[k] or k + 1, None, "other try", k, note="Another recording of this tile was better")
                for k in tries]
-    placed += _gaps(listed, numbers, placing, chosen, done.weight, notes)
+    placed += _gaps(listed, numbers, placing, chosen, done.weight, notes, grow)
     placed.sort(key=lambda t: (t.number, t.state == "other try"))
     stack = _as_stack(tiles, [chosen[k] for k in on], done, placing, sources, seams)
+    if turned is not None:  # (north is up now, and a mirrored picture is mirrored back)
+        source = "measured" if frame is not None else tiles[chosen[placing.ref]].meta.source("north_deg")
+        for name, value in (("north_deg", 0.0), ("north_end_deg", 0.0), ("mirrored", False)):
+            stack.meta[name] = Value(value, source)
     if frame is not None:
         from .moonmap import frame_to_json
         stack.info["moon"] = frame_to_json(frame)
@@ -205,11 +211,24 @@ def _number(s: Stack) -> int | None:
         return None
 
 
-def _hint(t: dict | None) -> Hint | None:
-    if t is None or (t.get("mx") is None and t.get("x") is None):
+def _grown(tiles: Sequence[Stack], hints: dict | None) -> float:
+    """How many px of the stacks one px of the list is (the list counts the camera's px; the stacks may be enlarged)."""
+    w, h = (hints or {}).get("tile_w"), (hints or {}).get("tile_h")
+    if not w or not h:
+        return 1.0
+    kx, ky = (float(np.median([s.weight.shape[1 - i] for s in tiles])) / float(v) for i, v in enumerate((w, h)))
+    return kx if abs(kx / ky - 1) < 0.02 else 1.0
+
+
+def _hint(t: dict | None, grow: float = 1.0) -> Hint | None:
+    if t is None:
         return None
-    x, y = (t["mx"], t["my"]) if t.get("mx") is not None else (t["x"], t["y"])
-    return Hint(float(x), float(y), float(t.get("rotation_deg") or 0.0), t.get("status") in ("done", "missing"))
+    x, y = t.get("mx"), t.get("my")
+    if x is None or y is None:
+        x, y = t.get("x"), t.get("y")
+    if x is None or y is None:
+        return None
+    return Hint(grow * float(x), grow * float(y), float(t.get("rotation_deg") or 0.0), t.get("status") in ("done", "missing"))
 
 
 def _choose_tries(tiles, looks: list[Look], numbers, listed: dict, opt: MosaicOptions,
@@ -310,8 +329,8 @@ def _onto_the_map(tiles, looks, placing: Placing, names, notes: list[str], job: 
     return r.frame
 
 
-def _north_up(placing: Placing, tiles, frame, notes: list[str]) -> None:
-    turn = None
+def _north_up(placing: Placing, tiles, frame, notes: list[str]) -> np.ndarray | None:
+    """Turns the mosaic. Returns how (2x3, mosaic px before -> after), or None when north is not known."""
     if frame is not None:
         inv = np.linalg.inv(frame.px_to_sky)
         north, east = inv @ (0.0, 1.0), inv @ (1.0, 0.0)
@@ -320,7 +339,7 @@ def _north_up(placing: Placing, tiles, frame, notes: list[str]) -> None:
         deg = ref.get_value("north_deg")
         if deg is None or ref.get_value("north_from") == "assumed":
             notes.append("Which way is north is not known, so the mosaic lies as the camera saw it.")
-            return
+            return None
         a = math.radians(deg)
         north = np.array([math.sin(a), -math.cos(a)])
         east = np.array([-north[1], north[0]]) if ref.get_value("mirrored") else np.array([north[1], -north[0]])
@@ -329,6 +348,7 @@ def _north_up(placing: Placing, tiles, frame, notes: list[str]) -> None:
     turn /= math.sqrt(abs(float(np.linalg.det(turn))))
     g = np.hstack([turn, np.zeros((2, 1))])
     placing.places = [p.moved(g) if p is not None else None for p in placing.places]
+    return g
 
 
 def _report(tiles, chosen, names, placing: Placing, light: Evened, seams: Seams, on: list[int],
@@ -362,14 +382,16 @@ def _report(tiles, chosen, names, placing: Placing, light: Evened, seams: Seams,
     return out
 
 
-def _gaps(listed: dict, numbers, placing: Placing, chosen, weight: np.ndarray, notes: list[str]) -> list[PlacedTile]:
+def _gaps(listed: dict, numbers, placing: Placing, chosen, weight: np.ndarray, notes: list[str],
+          grow: float = 1.0) -> list[PlacedTile]:
     """Tiles of the imager's plan that have no recording, and how much of them is empty."""
-    left = [n for n, t in sorted(listed.items()) if n not in numbers and t.get("status") != "skipped"]
+    left = [n for n, t in sorted(listed.items()) if n not in numbers and t.get("status") != "skipped"
+            and t.get("x") is not None and t.get("y") is not None]
     done = [(listed[numbers[c]], placing.places[k]) for k, c in enumerate(chosen)
-            if placing.places[k] is not None and numbers[c] in listed]
+            if placing.places[k] is not None and numbers[c] in listed and _hint(listed[numbers[c]]) is not None]
     if not left or len(done) < 2:
         return []
-    src = np.array([[_hint(t).x, _hint(t).y] for t, _ in done])
+    src = np.array([[_hint(t, grow).x, _hint(t, grow).y] for t, _ in done])
     dst = np.array([np.array(p.to_mosaic((p.size[0] - 1) / 2, (p.size[1] - 1) / 2)).ravel() for _, p in done])
     g, _ = cv2.estimateAffinePartial2D(src, dst, method=cv2.LMEDS)
     if g is None:
@@ -377,7 +399,7 @@ def _gaps(listed: dict, numbers, placing: Placing, chosen, weight: np.ndarray, n
     w, h = done[0][1].size
     out = []
     for n in left:
-        x, y = float(listed[n]["x"]), float(listed[n]["y"])
+        x, y = grow * float(listed[n]["x"]), grow * float(listed[n]["y"])
         c = np.array([[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]])
         o = c @ g[:, :2].T + g[:, 2]
         k = max(1, max(weight.shape) // 2000)
@@ -398,9 +420,15 @@ def _as_stack(tiles: Sequence[Stack], on: list[int], done, placing: Placing, sou
     used = [tiles[k] for k in on]
     meta = Meta()
     for name in SHARED_META:
-        vals = [s.meta[name] for s in used if name in s.meta]
-        if len(vals) == len(used) and all(v.value == vals[0].value for v in vals):
+        vals = [s.meta[name] for s in used if name in s.meta]  # (a tile that does not say it does not speak against it)
+        if vals and all(v.value == vals[0].value for v in vals):
             meta[name] = vals[0]
+    share = np.bincount(seams.labels[seams.labels >= 0].ravel(), minlength=len(used))[:len(used)].astype(float)
+    for name in ("seeing", "seeing_best"):  # finishing takes the blur from it: the tiles' mean, each by its part of the picture
+        vals = [(float(s.meta.get_value(name)), n) for s, n in zip(used, share) if s.meta.get_value(name)]
+        if vals:
+            v, n = np.array(vals).T
+            meta.put(name, float(v @ n / n.sum()) if n.sum() > 0 else float(v.mean()), "measured")
     times = [s.time for s in used if s.time is not None]
     first = [s.first for s in used if s.first is not None]
     last = [s.last for s in used if s.last is not None]
@@ -481,7 +509,7 @@ def make_mosaic(files: Sequence[str | Path], out_dir: str | Path | None = None, 
             s.meta.put("mosaic_tile", f"{number}/{len((found.hints or {}).get('tiles', [])) or count}", "file")
         if s.scale is None and (found.hints or {}).get("arcsec_per_px"):
             s.meta.put("scale", float(found.hints["arcsec_per_px"]), "imager")
-            s.scale = s.meta.get_value("scale")
+            s.scale = s.meta.get_value("scale") / (s.settings.enlarge or 1.0)  # (the list has the recording's scale)
         stacks.append(room.take(s))
     if not stacks:
         raise ValueError(" ".join(["None of the tiles could be stacked.", *notes]))
