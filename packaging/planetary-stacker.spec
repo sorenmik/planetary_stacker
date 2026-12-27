@@ -23,7 +23,7 @@ EXCLUDES = [
     # the imager is only a library here. Its window, cameras and mounts are named in what we use of it, for type checking or for
     # buttons that this program does not have
     "planetary_imager.gui.main_window", "planetary_imager.gui.tabs", "planetary_imager.hardware.cameras", "planetary_imager.hardware.detect",
-    "planetary_imager.hardware.connections", "planetary_imager.hardware.sdk_store",
+    "planetary_imager.hardware.connections",
     *(f"planetary_imager.hardware.{m}" for m in ("alpaca", "ascom", "ascom_common", "indi", "ioptron", "lx200", "nexstar", "synscan",
                                                 "synscan_altaz")),
     "serial", "win32com", "pythoncom", "pywintypes", "win32api", "win32pdh", "win32ui", "pywin",

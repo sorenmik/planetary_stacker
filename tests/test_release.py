@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import os
 import re
 import shutil
 import subprocess
@@ -294,3 +295,19 @@ def test_the_code_can_be_read_by_python_3_11():
             ast.parse(source, feature_version=(3, 11))
             wrong += [f"{p.relative_to(ROOT).as_posix()}:{n}" for n in _newer_than_311(source)]
     assert not wrong, f"only Python 3.12 and newer can read these f-strings: {', '.join(wrong)}"
+
+
+def test_what_the_build_leaves_out_is_not_needed():
+    """The window, its Help and the command line import none of the modules that the build leaves out. (A build without a module of
+    the imager's that its Help window needs could not open the window at all.)"""
+    spec = (ROOT / "packaging" / "planetary-stacker.spec").read_text(encoding="utf-8")
+    tree = ast.parse(spec)
+    left_out = next(n.value for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "EXCLUDES")
+    names = [n.value for n in ast.walk(left_out) if isinstance(n, ast.Constant) and n.value.startswith("planetary_imager.")]
+    assert "planetary_imager.gui.main_window" in names
+    code = ("import sys, planetary_stacker.cli, planetary_stacker.gui.main_window, planetary_stacker.gui.help_dialog; "
+            f"print([m for m in {names!r} if m in sys.modules])")
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "[]"
