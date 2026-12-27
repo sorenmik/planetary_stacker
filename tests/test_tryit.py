@@ -238,7 +238,7 @@ def window(monkeypatch):
     from planetary_stacker.gui.settings import Settings
     app = make_app()
     w = MainWindow(Settings(check_updates=False, open_last=False, measure_at_once=False))
-    w.ask_unsaved = lambda _n: "discard"  # (nobody is there to answer)
+    w.ask_close, w.ask_unsaved = lambda _what: True, lambda _n: "discard"  # (nobody is there to answer)
     w.resize(1300, 800)
     w.show()
 
@@ -270,11 +270,13 @@ def test_the_button_makes_the_night_and_opens_it(monkeypatch, window):
 
 
 def test_the_button_stops_it(monkeypatch, window):
+    from planetary_stacker.gui import start_view
     few = less(400)
     monkeypatch.setattr(tryit, "shots", lambda: few)
     start = window.start
     start.try_b.click()
     assert window.until(lambda: start._making.at > 0)
+    start._began -= start_view.TWICE_S  # (a click right after the first one is a double-click, and not "Stop")
     start.try_b.click()
     assert window.until(lambda: start._making is None, 10)
     assert start.isVisible() and start.try_b.text() == "Try it with a simulated night"
