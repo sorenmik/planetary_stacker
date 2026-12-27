@@ -1,0 +1,515 @@
+# Planetary Stacker: user guide
+
+This program turns recordings of the planets, the Moon and the Sun into finished pictures and animations. A recording is a
+short video of thousands of frames. Most frames are blurred by the air, a few are sharp, and all are noisy. The program finds
+the sharp ones, lays them exactly on each other and adds them up. Then it brings out the detail that is really there.
+
+You need no knowledge of stacking to begin. Everything has an automatic setting, and it is a good one to start with. Words in
+**bold** are written in the window exactly as here. Rest the pointer on any control to read what it does.
+
+## Contents
+
+1. [First steps](#1-first-steps)
+2. [The window](#2-the-window)
+3. [From a night to the finished animation](#3-from-a-night-to-the-finished-animation)
+4. [The tabs one by one](#4-the-tabs-one-by-one)
+5. [When something looks wrong](#5-when-something-looks-wrong)
+6. [How to record for the best result](#6-how-to-record-for-the-best-result)
+7. [The files it writes](#7-the-files-it-writes)
+8. [Recordings of other programs](#8-recordings-of-other-programs)
+9. [Recipes and settings](#9-recipes-and-settings)
+10. [The command line](#10-the-command-line)
+11. [What the program never does](#11-what-the-program-never-does)
+12. [Words](#12-words)
+
+## 1. First steps
+
+![One frame, the stack, and the finished picture](media/steps.webp)
+
+*One frame of a recording, the stack of the best frames, and the finished picture. All pictures in this guide are made from
+simulated recordings.*
+
+**You have recordings.** Press **Open a folder…** and choose the folder of a night, or drop it on the window. Click a recording
+on the timeline, then press **▶ This one**. After some seconds to a few minutes the finished picture is there, and it is saved.
+Your recordings are only read.
+
+**You have none yet.** Press **Try it with a simulated night**. The program makes the recordings of a simulated evening and
+opens them: the half Moon in overlapping pictures, Jupiter ten times within an hour, Saturn, and clouds in two of them. That
+takes less than a minute, and about 280 MB in the folder that the message tells you. The next time the same recordings are
+opened. Delete the folder when you no longer want it.
+
+## 2. The window
+
+![The window with a stacked Jupiter](media/window.webp)
+
+* At the top: which **Object** and which **Night** you see, **Open…**, the **Recipe** (the settings to begin with), and the two
+  buttons that do the work: **▶ This one** and **▶ Whole night**. While something is being made, **■ Stop** takes their place.
+  What is finished stays.
+* In the middle: the picture. Turn the mouse wheel to zoom, and drag to move it. A double-click changes between the whole
+  picture and 100 %. Drag the orange line to compare before and after.
+* Below the picture: the timeline.
+* At the bottom: how far the work is, and the messages: what was found, what was saved and where, and what went wrong.
+* On the right: ten tabs, in the order of the work.
+
+**Undo** and **Redo** go back and forth through your changes. **Night mode** turns everything red, for your eyes at the
+telescope. The keyboard shortcuts are on their own page of this Help window (key F1).
+
+### The timeline
+
+![The timeline of the simulated night](media/timeline.webp)
+
+Every recording is a block at its time. The orange line above is the seeing that Planetary Imager wrote down: high is bad. A
+dashed line shows how high the planet stood, when the program knows where the telescope is
+([Settings](#9-recipes-and-settings)).
+
+| Colour of the block | What it means |
+|---|---|
+| Grey | Not stacked yet |
+| Orange | Being worked on |
+| Green | Stacked |
+| Blue | Stacked, but with other settings than now |
+| Red | Clouds, over-exposed, cut off or another problem. Rest the pointer on it to read which |
+
+Click a block to see the recording. Drag over several, or hold Ctrl and click, to choose them for derotation or an animation.
+Long breaks are folded together.
+
+## 3. From a night to the finished animation
+
+This is the whole way once, with Jupiter. You can stop at any step and have a good picture.
+
+1. **Open the night.** Press **Open…** or drop the folder on the window. The program reads the times, the scale and the
+   direction of north from the files, and shows the recordings on the timeline. Red blocks had a problem.
+2. **Stack one.** Click a good recording: one where the orange line is low. Press **▶ This one**. The best frames are found,
+   laid on each other and added up. The result is sharpened as far as its detail is real.
+3. **Make it yours.** On the **Sharpen** tab, move the slider between softer and sharper. Or press **Choose by eye…**: six
+   versions appear beside each other, and you click the one you like. Every change is shown at once and can be undone.
+4. **Less noise.** Jupiter turns so fast that one recording may last only about two minutes. But you can add up several: drag
+   over three or four blocks that lie within 20 minutes, and press **⟳ Turn and add up** on the **Derotate** tab. Each recording
+   is turned to the same moment before it is added.
+5. **The animation.** Choose Jupiter under **Object** at the top, so that the timeline shows nothing else. Click the timeline
+   and press Ctrl + A: all are chosen. On the **Animate** tab, press **▶ Put it together**. The film plays in the window. **Save
+   animation** writes the file.
+6. **Or everything at once.** The **Batch** tab shows what will be made of the night, how long it takes and how much room it
+   needs. Switch off what you do not want, then press **▶ Whole night**. You can stop at any time. The next time it goes on from
+   there.
+
+For the Moon, step 4 is a mosaic instead: open the folder with the tiles and press **▦ Make the mosaic** on the **Mosaic** tab.
+
+## 4. The tabs one by one
+
+The first row is about the stack: **Quality**, **Align**, **Stack**, **Derotate**, **Mosaic**. The second row is about the
+finished picture: **Sharpen**, **Colour**, **Animate**, **Batch**, **Save**. Changes in the second row are shown at once. After
+a change on **Quality**, **Align** or **Stack** the recording has to be stacked again: press **▶ This one**.
+
+A number that the program has found by itself has a small **AUTO** beside it. Type another number to choose it yourself, and
+press **AUTO** to go back.
+
+### Quality
+
+**Which frames** decides how many of the frames are used, the sharpest first.
+
+* **Auto**: several stacks are made from more and fewer frames in one go, and the best one is kept.
+* **By hand** and **Use**: you say how many percent. The keys P and Shift + P change it too.
+
+The upper graph shows all frames, sorted from sharp to blurred. Drag its line to choose. The lower graph shows the same frames
+in the order of time, so you see when the air was steady.
+
+**Measure the frames** looks at every frame without stacking. This happens by itself before a stack. **Look at the frames** lets
+you step through the recording (keys F and Shift + F).
+
+The second card shows what is known about the recording. With files from Planetary Imager it is called **What the imager knew**:
+**Seeing**, **Exposure**, **Rotation** (how long a recording may last before the planet's rotation smears it), **Lost** frames,
+**Scale**, **Camera**, **North** and **Telescope**. Rest the pointer on a value to read where it comes from.
+
+### Align
+
+The air bends the picture, each place differently. So the picture is aligned in many small squares, the patches.
+
+* **What to hold on to**: **Object** says whether the frames are aligned on a planet's disk or on a surface with detail, as on
+  the Moon. **Reference** says how often the comparison picture is made again from the stack. Two rounds are nearly always
+  enough.
+* **Alignment patches**: **Patches** tells how many were placed, **Size** how wide they are. With **Each patch picks its own
+  best frames** every place is made from the frames that were sharp there. Switch it off when clouds passed. **Show the patches
+  on the picture** (key O) colours them: green where many frames were sharp, red where few were.
+* **How**: **Method** offers **Patches**, the proven way, and two experiments. The experiments have no effect in this version:
+  they give the same picture as **Patches**. **Lay red and blue onto green** takes away colour fringes from the air.
+
+### Stack
+
+* **Size**: **1×** is right for most recordings. **1.5×**, **2×** and **3×** make a larger picture. It shows more only when the
+  camera's pixels were too large for the telescope. The line below tells whether that is so for your recording.
+* **Colour**: **Made** says how a colour camera's pixels become a picture. **From the raw pixels** invents nothing between the
+  pixels, but needs many frames. **From full colour frames** is for few frames. **Find out by itself** chooses between them.
+* **Long recordings**: **Turn every frame to the middle of the recording** takes the planet's rotation out frame by frame. Use
+  it when the recording is longer than the rotation limit on the **Quality** tab.
+* **Flats and darks**: **Use a flat when one fits** and **Use a dark when one fits**. They are looked for beside the recording,
+  in a folder called `flats`, `darks` or `calibration` there, and in the folders of the days before and after. They are used
+  only when they fit: the same camera, gain, binning and place on the sensor, and for a dark the same exposure. The card says
+  what was used, or why not.
+* **This stack**: **▶ Stack it now** does the same as **▶ This one**. The list beside it is for a graphics card. This version
+  does all work on the processor, whatever you choose there.
+
+### Derotate
+
+A planet turns while you record it. Here several recordings are turned to one moment and added up. This gives less noise, and
+nothing is smeared. Choose the recordings on the timeline first.
+
+* **What to add up**: **Better recordings count more** weighs them by their sharpness and noise. **Leave out clouds and very
+  poor seeing** drops recordings with a problem, and those with a seeing of more than 1.6 times the usual one.
+* **Turn to**: **Time (UT)** is the moment the picture will show. By itself it is the middle. **Facing us** tells the longitude
+  in the middle of the disk then.
+* **The planet in the picture**: **Outline** is the disk as it was found. **North** and **Mirrored** come from Planetary Imager.
+  Without them they are found from the way the detail moves from one recording to the next. Correct them here when they are
+  wrong.
+* **How it turns**: every latitude turns at its own measured speed. With **Jupiter's equator a little faster (System I)** two
+  speeds are used instead, as visual observers do. **Moons and their shadows move on their own** keeps them round. **Keep the
+  best single one when that is better** compares the result with the best single recording, and keeps the better of the two.
+* **Do it**: press **⟳ Turn and add up**. Recordings that are not stacked yet are stacked first. A sentence tells whether it
+  helped, with numbers.
+
+### Mosaic
+
+Several pictures of the Moon or the Sun become one large one.
+
+* **Tiles**: **Mosaic** chooses between the mosaics of the night. Planetary Imager writes a list of the tiles, and the program
+  uses it. Without a list, choose the recordings of the tiles on the timeline. A tile that was recorded twice, because of clouds
+  perhaps, is used once: the better one. **Show the tiles** and **Show the seams** draw them over the picture.
+* **Join**: **Even out the brightness between tiles**, **Lay the seams where nothing shows them** and **Bend the tiles so that
+  craters meet** should stay on. **Put craters where the Moon's map has them** lays the mosaic on NASA's map of the Moon, so
+  that its shape is right and north is known. **North up** turns it.
+* **On the picture**: **Names of craters**, **Latitude and longitude**, **Scale in km**. They are drawn over the picture only.
+  The **Save** tab can write a second file with them. **Pixel size** is asked for when no file tells it.
+* **Flats and darks**: which of them the folder has.
+* **Do it**: press **▦ Make the mosaic**.
+
+![The mosaic of the simulated Moon](media/mosaic.webp)
+
+### Sharpen
+
+* **How sharp**: with **Auto** the program sharpens as far as the frames allow. The slider makes it a little **Softer** or
+  **Sharper** than that (keys S and Shift + S). **By hand** lets you set the layers below. **Choose by eye…** shows six
+  versions.
+* **What is real detail**: the program always makes two stacks from different frames. Where both show the same, the detail is
+  real. The graph shows how well they agree, from coarse detail to fine. Where the line falls, noise begins. **Show it on the
+  picture** colours the uncertain places red.
+* **The blur taken out**: **Blur** is how wide a star would look on this stack. It is measured on the planet's edge and on its
+  detail. **Method**: **Deconvolution, then layers** is the best for most pictures. **Deconvolution in steps (Richardson-Lucy)**
+  is slower and was not better in our tests. **Layers only** is what RegiStax does.
+* **Layers**: six sizes of **Detail**, the finest first. **Amount** lifts it, **Noise out** takes noise out of it. With
+  **Linked** each layer works on what the finer ones have made. **Noise out, all** changes all of them together.
+* **The edge**: **No bright or dark ring at the limb** keeps the planet's edge clean. Leave it on for planets.
+* **Keep it**: **Use it for the whole night** gives all recordings of this object the same look. **Remember it…** saves a
+  [recipe](#9-recipes-and-settings).
+
+**Choose by eye** works like this. Six versions are shown. Click the best one, or press 1 to 6. **Six more like it** makes six
+new ones around it with smaller steps. **Use number 1** (or the number you clicked, key Enter) takes it, and **Back** goes back.
+Under **What changes** you say what differs between them: **Sharpness**, **Noise**, **Contrast** or **Colour**. Tick **Use it
+for the whole night** or **Remember it** first to keep the choice for more than this picture. The line under the graph warns
+when a version shows more than the frames contain.
+
+### Colour
+
+* **White balance**: with **Auto** the planet gets the colour that it is known to have. **By hand** gives you **Red**, **Green**
+  and **Blue**. **Lay red and blue onto green** takes away a red rim on one side and a blue one on the other.
+* **Strength of the colours**: from grey to strong.
+* **Black and white**: **Black** and **White** say what becomes black and white. **Middle tones** makes the dark parts brighter
+  without burning out the bright ones.
+* **Contrast**: **Local contrast** lifts belts and plains. **Even the edge** makes the darker edge of a planet or of the Sun as
+  bright as the middle.
+* **The Moon** (only for the Moon): **Dark side** lifts the ground along the line between day and night.
+* **On the picture** (only for the Moon): the same names, grid and scale as on the **Mosaic** tab.
+* **The Sun** (only for the Sun): **White light** or **H-alpha**; under **Colour**: **As usual**, **None**, **Gold**, **Red** or
+  **Yellow**; **Prominences** makes them brighter without changing the disk; **The disk as a negative** turns the disk's
+  brightness over.
+
+### Animate
+
+* **Pictures**: **From** tells which recordings are used: the chosen ones. **In between** is how many pictures are made between
+  two recordings. The planet is turned to each moment, one picture is not faded into the next. **Each made of** says how many
+  recordings are added up for every picture: more means less noise.
+* **Play**: **Speed** in pictures a second. **At the end**: **There and back**, **Begin again** or **Pause, then begin again**.
+* **The same look in every picture**: **One sharpening for all**, **Even out brightness and colour**, **Fill in recordings lost
+  to clouds**, **Hold the planet still, north up**. Leave them on, and nothing flickers or trembles.
+* **Written on the picture**: **Date and time (UT)**, **Central meridian**, **Moons' names**, **Telescope and camera**.
+* **Save as**: **▶ Put it together** makes the film and plays it (Space: pause). **File** and **Size** say what is written.
+  **Save animation** writes the film, **Save the pictures** every single picture as a 16-bit PNG.
+
+WebP is the best choice for the web. GIF works everywhere, but has only 256 colours. The MP4 video holds the VP9 kind of video:
+browsers and VLC play it, some phone apps do not.
+
+### Batch
+
+* **What to make**: **A sharpened picture of every recording**; **Recordings close in time: derotate and add up**; **An
+  animation of 10 or more recordings**; **R, G and B: one colour picture**, for a mono camera with filters; **Mosaic tiles: one
+  mosaic**. The table beside it has one line for each object of the night. Switch off what you do not want.
+* **The same look**: **Settings** are **Found once for each object**, on its best recording, so that the pictures can be
+  compared. Or they are **Found for every recording**.
+* **By itself**: **Watch the folder: process what is new** works on every recording as soon as it is finished. **Slow down while
+  Planetary Imager records** leaves the computer to the camera. **Shut the computer down at the end** asks a last time for one
+  minute.
+* **Where**: **Results** are written beside the recordings or in another folder, which **Change…** chooses. **Keep** says
+  whether the stacks stay. **The page about the night** is a page for your browser with the pictures, the seeing and what went
+  wrong.
+
+### Save
+
+* **The finished picture**: **PNG, 16 bit**; **TIFF, 16 bit**; **JPEG**; **FITS, 32 bit**; for the Moon **Also with names, grid
+  and scale (PNG)**.
+* **To go on later**: **Everything needed to change it (.stacker)** holds the stack and all settings. Open it later and change
+  what you like, without the recording. **The stack, not sharpened (TIFF, 16 bit)** is for other programs.
+* **Where**: **Name**, and **As WinJUPOS names it** for the way that program reads the time. **Folder**. **Save by itself after
+  stacking** writes the files as soon as a picture is ready.
+* **Save** (Ctrl + S) writes the picture as you see it now. **Open the folder** shows the files.
+
+## 5. When something looks wrong
+
+### A bright or dark ring at the edge
+
+![Without and with the clean edge](media/edge.webp)
+
+*One stack, sharpened with a blur that was set far too wide by hand. Left, with* **No bright or dark ring at the limb** *off: a
+dark gap and a bright ring around the planet. Right, with it on: the ring is gone. The doubled belts come from the wrong blur
+too, and stay.*
+
+Sharpening makes a false ring where the bright planet meets the black sky.
+
+* See that **No bright or dark ring at the limb** is on (**Sharpen** tab).
+* The program needs the outline for it. If the planet is cut off by the picture's edge, or very small, the outline may not be
+  found.
+* A blur that is set too wide by hand makes a ring too. Press **AUTO** beside **Blur**.
+* On Saturn small marks can stay in the gap between the globe and the rings. That is a [known
+  limit](how-it-works.md#13-known-limits).
+* A thin bright line at the edge of Mars comes from the telescope itself. Sharpening makes it stronger.
+
+### Onion rings
+
+Even steps in the smooth parts of the planet, like the skins of an onion, or a net of lines all over it.
+
+* It is sharpened too much. Go back to **Auto** on the **Sharpen** tab, and move the slider to the middle.
+* Steps in the brightness come from too dark a recording: the camera then used only a few of its brightness values. Record
+  brighter, or with more bits.
+* JPEG and GIF make steps of their own. Look at the PNG.
+
+### Noisy
+
+* Use more frames: **By hand** and a higher number at **Use** on the **Quality** tab.
+* Add up several recordings: the **Derotate** tab. Four recordings have half the noise of one.
+* Turn up **Noise out, all** on the **Sharpen** tab a little.
+* Very few frames, or a very dark recording, stay noisy. The red text on the **Quality** tab tells you so.
+
+### Soft
+
+* Look at the seeing. In bad air no program finds fine detail. Try the recording where the orange line is lowest.
+* Move the slider on the **Sharpen** tab to the right. When the graph's line has already fallen there, you sharpen noise.
+* Use fewer frames: a lower number at **Use**.
+* The recording was longer than the rotation limit: switch on **Turn every frame to the middle of the recording** (**Stack**
+  tab).
+* Out of focus: all recordings of the night are then equally soft. That cannot be put right afterwards.
+* **Show the patches on the picture**: many red patches mean that few frames were sharp there.
+
+### Colour fringes: red on one side, blue on the other
+
+* The air does this when the planet is low. See that **Lay red and blue onto green** is on (**Align** and **Colour** tab).
+* What is left is a smear inside each colour. An atmospheric dispersion corrector in front of the camera takes that away, no
+  program does completely.
+
+### The derotated picture does not fit
+
+Doubled spots, or the sentence that turning did not help.
+
+* **The time is wrong.** See [below](#the-time-is-wrong). A shared error of all recordings does little harm here. An error that
+  differs between them does.
+* **North or mirrored is wrong.** Look at the **Derotate** tab. The imager's `.txt` says `NorthFrom=assumed` when nobody told
+  it. Clear **North** with **AUTO** and set **Mirrored** to **Find out by itself**.
+* **The outline is wrong.** The **Outline** line tells the size that was found. A planet that is cut off gives a wrong one.
+* **The recordings are too far apart.** On Jupiter keep to about 20 minutes, else one side has turned out of view.
+* One recording is much worse than the others. Leave it out on the timeline (Ctrl + click).
+
+### The picture is mirrored
+
+A star diagonal mirrors the picture. Left and right are then exchanged, and no turning puts that right.
+
+* Planetary Imager writes into the `.txt` whether the picture is mirrored, once lock-on is calibrated.
+* Without that, **Mirrored** on the **Derotate** tab finds it out from two or more recordings. Check it: with north up and not
+  mirrored, spots on Jupiter move from left to right.
+* Animations are shown right way round when it is known. Single pictures are saved as they were recorded.
+
+### The time is wrong
+
+The time matters for derotation, for the longitudes and for the moons.
+
+* The program checks the times in the file. When it had to correct or guess something, a message says so.
+* Choose the recording and **The time it was recorded…** in the menu behind **⚙**. Type the middle of the recording in UT. The
+  other chosen recordings move with it.
+* One hour off is nearly always summer time: the recording program wrote local time as if it were UT.
+
+### The program names the wrong planet, or none
+
+Choose it under **This is …** in the menu behind **⚙**. The planet's name in the name of the file or of its folder is enough for
+the next time.
+
+## 6. How to record for the best result
+
+**How long.** A planet turns, and its detail moves. A recording is too long when a spot in the middle of the disk has moved by
+the finest detail that the telescope shows. These are the lengths with the planets at their largest:
+
+| Telescope | Jupiter | Saturn | Mars | Sun |
+|---|---|---|---|---|
+| 100 mm | 4 min 40 s | 12 min | 38 min | 7 min 40 s |
+| 150 mm | 3 min | 8 min | 25 min | 5 min |
+| 200 mm | 2 min 20 s | 6 min | 19 min | 3 min 50 s |
+| 250 mm | 1 min 50 s | 5 min | 15 min | 3 min |
+| 280 mm | 1 min 40 s | 4 min 20 s | 14 min | 2 min 40 s |
+| 350 mm | 1 min 20 s | 3 min 30 s | 11 min | 2 min 10 s |
+
+The Moon has no such limit: one minute is plenty. Planetary Imager works the length out for tonight and sets it by itself.
+
+* **Many short ones are better than one long one.** Record again and again at the limit. Add the good ones up on the
+  **Derotate** tab. For an animation record every three to five minutes, for as long as you can.
+* **Enough frames.** Below 300 frames of a planet, or 50 of the Moon, the program warns you. Several thousand are better.
+* **Bright enough, not too bright.** The brightest part of the planet at 70 to 80 % of full scale ("Peak" in Planetary Imager).
+  What is white in the recording has no detail.
+* **Short exposures.** Ten milliseconds or less freeze the air. More gain is better than a longer exposure.
+* **Room around the planet.** The whole disk must stay in the picture. Keep a margin of a quarter of the disk.
+
+**Set the clock.** The picture's time must be right to some seconds. Jupiter's spots move by the finest detail in about two
+minutes, and all longitudes come from the time. Let the computer set its clock over the internet. Planetary Imager checks it and
+writes the error into the `.txt`. This program then takes the error out.
+
+**Tell it where north is.** Press Calibrate on the Mount tab of Planetary Imager, and again whenever you have turned the camera.
+The imager then knows where north is on the picture, also while the sky turns, and whether the picture is mirrored. It writes
+both into the `.txt`, and derotation begins with the right directions.
+
+**Tell it the telescope.** Aperture and focal length on the Setup tab of Planetary Imager. From them come the scale and the blur
+of the telescope.
+
+**Mosaics of the Moon.** Neighbouring tiles should overlap by 20 %, the imager's usual value. The craters in the overlap put the
+tiles in place. Use the same exposure and gain for every tile. A tile that was cloudy can be recorded again: the better one is
+used.
+
+**Flats.** Dust and stripes on the sensor look like detail to a stacker. A flat with the same place on the sensor, gain, binning
+and focal length takes them out.
+
+## 7. The files it writes
+
+Results go into a folder called `stacked` beside the recordings, or into the folder you chose. A file that is there already is
+never replaced: the new one gets `_2`, `_3` and so on at the end of its name. Only the page about the night and the list of what
+is finished are written anew by the next run.
+
+| File | What is in it |
+|---|---|
+| `NAME.png` | The finished picture, 16 bit |
+| `NAME-stack.tif` | The stack before sharpening, 16 bit, for other programs. It is linear: twice the light is twice the number. It looks dark and soft, and that is right |
+| `NAME.stacker` | Everything needed to go on later: the stack, its two halves and all settings. It is a ZIP file with number tables (NumPy) and the settings as text (JSON) |
+| `NAME-derotated` … | The same three, from several recordings turned to one moment |
+| `NAME-animation.webp` | The animation, or another ending for another kind of file |
+| `NAME-animation.webp.json` | What it was made from: the recordings, the times, what was left out or filled in |
+| `night-DATE.html` | The page about the night, for your browser. It is one file with everything in it, and it does not name your folders or your place |
+| `planetary-stacker-night.json` | What a run of the whole night has finished, so that it can go on |
+
+`NAME` is the name of the recording. Settings, recipes and the log are in the program's own folder, never beside your
+recordings.
+
+**With other programs.** Open the `-stack.tif` in RegiStax or waveSharp to sharpen it yourself. Press **As WinJUPOS names it**
+for WinJUPOS: it reads the date and the middle time from the name.
+
+## 8. Recordings of other programs
+
+SER files of every program can be read: 8 and 16 bit, mono, colour and raw colour. So can AVI files that are not compressed. Of
+the compressed AVI kinds, HuffYUV, FFV1 and MJPEG work.
+
+These settings files are read when they lie beside the recording:
+
+| Program | Files |
+|---|---|
+| Planetary Imager | `.txt` and `.csv`: everything the program can use |
+| FireCapture | `.txt` |
+| SharpCap | `.CameraSettings.txt` |
+| ASICap, ASIAIR | `.txt` |
+
+Without a settings file the program finds out what it can: the planet from the names, the colour pattern from the pixels, the
+size and the scale from the planet's disk, the times from the file. What it could not find it says. Look at these three things
+then:
+
+* **Object** in the toolbar. If it is wrong: **This is …** behind **⚙**.
+* The time. Most SER files hold a time for each frame, most AVI files do not. The program then uses the time in the file's name.
+* **North** and **Mirrored** on the **Derotate** tab.
+
+## 9. Recipes and settings
+
+A recipe is a set of settings for one object with one telescope and camera. **Auto** in the **Recipe** list uses the one that
+suits the object. The program brings one for every planet, the Moon and the Sun.
+
+In the menu behind **⚙**:
+
+* **Save these settings as a recipe…** keeps your settings for the next recordings of this object with this telescope and
+  camera.
+* **Back to the automatic settings** forgets your changes to this recording.
+* **Delete a recipe** is for those you saved.
+* **This is …** and **The time it was recorded…** correct what the files say.
+* **Settings…** opens the program's own settings: **Measure a recording as soon as it is chosen**, **Save the files after
+  stacking**, **Open the last night at the start**, **A sound when long work is done**, **Look for a newer version once a day**,
+  **Done by** (this version always uses the processor), and **Show how high the planet stood** with **Latitude** and
+  **Longitude**. The place stays on your computer. It is never written into a picture.
+
+## 10. The command line
+
+Everything important works without the window too, for scripts and for computers without a screen.
+
+| Command | What it does |
+|---|---|
+| `planetary-stacker` | Open the window |
+| `planetary-stacker FOLDER` | Open the window with this night |
+| `planetary-stacker info video.ser` | What is known about a recording, and where each value came from |
+| `planetary-stacker stack video.ser` | One recording to a finished picture |
+| `planetary-stacker finish picture.stacker` | Sharpen a stack again, with other settings |
+| `planetary-stacker derotate a.stacker b.stacker c.stacker` | Turn several to one moment and add them up |
+| `planetary-stacker night FOLDER` | Everything in the folder |
+| `planetary-stacker animate a.stacker b.stacker c.stacker` | An animation |
+| `planetary-stacker mosaic FOLDER` | The tiles of a mosaic to one picture |
+| `planetary-stacker try FOLDER` | Make the simulated night in this folder |
+
+Some examples:
+
+    planetary-stacker stack video.ser --percent 25 --out D:/results
+    planetary-stacker stack long.ser --derotate --enlarge 1.5
+    planetary-stacker finish picture.stacker --set strength=0.3 --set saturation=1.2
+    planetary-stacker night D:/captures/Jupiter/2026-12-26 --dry-run
+    planetary-stacker night D:/captures --watch
+    planetary-stacker animate stacked/ --set seconds=5 --set format=gif
+
+* `--dry-run` shows what would be made of a night, and stops there.
+* `--watch` keeps looking for new recordings. Ctrl + C ends it.
+* `--only-picture` keeps only the finished picture.
+* `--json` prints the result for other programs (`info` and `stack`).
+* `planetary-stacker stack --help` lists all settings of a command.
+
+A run of the whole night that was stopped goes on where it was. Finished work is not done again.
+
+## 11. What the program never does
+
+* **It never changes your recordings.** The `.ser`, `.txt`, `.csv` and `tiles.json` files are only read: not changed, not moved,
+  not deleted.
+* **It never replaces a picture.** A new one gets a new name.
+* **It never invents detail.** There is no trained network in it that knows how a planet should look. Sharpening brings out what
+  the frames contain. What only one half of the frames shows counts as noise.
+* **It sends nothing.** The only thing it asks the internet is which version is the newest, once a day, and you can switch that
+  off. A problem report is a text that you read, change and post yourself.
+
+## 12. Words
+
+| Word | Meaning |
+|---|---|
+| Frame | One picture of the recording |
+| Stack | Many frames added up. The noise averages out, the detail stays |
+| Seeing | How wide the air smears a star, in arc seconds. Small is good: 1″ is a very good night, 3″ a poor one |
+| Patch | A small square that is aligned on its own |
+| Limb | The edge of the planet's disk |
+| Terminator | The line between day and night on the Moon or a planet |
+| Derotate | Turn pictures of a planet to one moment, so that recordings of many minutes can be added up |
+| Central meridian | The longitude in the middle of the disk |
+| Rotation limit | How long one recording may last before the planet's rotation smears its finest detail |
+| Scale | How much sky one pixel shows, in arc seconds |
+| UT | Universal Time, the same everywhere on Earth. Recordings and pictures use it |
+
+How all this is done, and how well, is on the page [How it works](how-it-works.md).

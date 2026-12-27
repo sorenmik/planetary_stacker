@@ -1,42 +1,22 @@
-"""The Help window: the first steps, the keyboard shortcuts (F1), about the program, and the licences."""
+"""The Help window (at the right end of the toolbar): the user guide, the keyboard shortcuts (F1; from `shortcuts`), how the
+program works, about the program, and the licences. The two documents are in the package (`help/`), and are drawn by the
+imager's `doc_view`, so that they look and work as its own guide does: links, contents, back, find."""
 from __future__ import annotations
 
 import html
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QFontDatabase, QImage, QTextDocument
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QTabWidget, QTextBrowser, QVBoxLayout
+from planetary_imager.gui.doc_view import PICTURE_W, DocView
 
 from .. import credits, update
+from .. import help as documents
+from ..help import GUIDE, HOW
 from . import shortcuts
 
-STEPS = """<h2>First steps</h2>
-<p><b>1. Open a night.</b> Drop the folder with your recordings on the window, or press <b>Open…</b>. SER files of any
-program work. Those of Planetary Imager come with a text file beside them, which tells the scale, north and the times,
-so more is found by itself.</p>
-<p><b>2. Look at the timeline.</b> Under the picture every recording is a block at its time. The orange line is the
-seeing (high is bad), the dashed one how high the planet stood. Red blocks had clouds or another problem. Click a block
-to see the recording.</p>
-<p><b>3. Press ▶ This one</b> (key R). The best frames are found, laid on each other and added up, and the result is
-sharpened as far as its detail is real. The files are written into a folder called “stacked” beside the recording. The
-recording itself is never changed.</p>
-<p><b>4. Make it yours.</b> Drag the line in the picture to compare before and after. On the <b>Sharpen</b> tab move the
-slider, or press <b>Choose by eye…</b>: six versions, click the one you like. Every change is shown at once and can be
-undone.</p>
-<p><b>5. Less noise.</b> A planet turns while you record. Drag over several blocks on the timeline and press <b>Turn and
-add up</b> on the <b>Derotate</b> tab.</p>
-<p><b>6. The whole night</b> (key W) makes everything at once: pictures, derotated ones, animations, mosaics. The
-<b>Batch</b> tab shows beforehand what that will be, and how long it takes. You can stop at any moment; the next time it
-goes on from there.</p>
-<h3>What the colours of the blocks mean</h3>
-<p><span style="color:#5cb860">Green</span>: stacked. <span style="color:#a59a90">Grey</span>: not yet. <span
-style="color:#ff8a00">Orange</span>: being worked on. <span style="color:#5fa8cc">Blue</span>: stacked, but with other
-settings than now. <span style="color:#ff6b6b">Red</span>: clouds or another problem.</p>
-<h3>Words</h3>
-<p><b>Stack</b>: many frames added up; the noise averages out. <b>Patch</b>: a small square that is aligned on its own,
-because the air bends every place of the picture differently. <b>Limb</b>: the edge of the planet's disk. <b>Seeing</b>:
-how wide the air smears a star, in arc seconds; small is good. <b>Derotate</b>: turn pictures of a planet to one moment,
-so that recordings of many minutes can be added up. <b>CM</b>: the longitude in the middle of the disk.</p>"""
+USER_GUIDE, KEYS, HOW_IT_WORKS = "User guide", "Shortcuts", "How it works"
+NAMES = {GUIDE: USER_GUIDE, HOW: HOW_IT_WORKS, "First steps": USER_GUIDE}  # what a link or a caller may say for a page
 
 
 def about_html() -> str:
@@ -55,6 +35,45 @@ def about_html() -> str:
     return "\n".join(parts)
 
 
+class _Browser(QTextBrowser):
+    def loadResource(self, kind: int, url: QUrl):  # noqa: N802
+        """A picture of the document, made small enough for the window. Nothing else is loaded, from anywhere."""
+        if kind != QTextDocument.ResourceType.ImageResource.value or url.scheme():
+            return None
+        img, dpr = QImage(str(documents.folder() / url.path())), self.devicePixelRatioF()
+        if img.width() > PICTURE_W * dpr:
+            img = img.scaledToWidth(round(PICTURE_W * dpr), Qt.TransformationMode.SmoothTransformation)
+        img.setDevicePixelRatio(dpr)
+        return img
+
+
+class Document(DocView):
+    """One of the program's own documents, drawn as the imager draws its guide."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        view = _Browser()
+        view.setOpenLinks(False)
+        view.anchorClicked.connect(self._link)
+        self.layout().replaceWidget(self.view, view)
+        self.view.setParent(None)  # (at once: until it is deleted it would lie over the search)
+        self.view.deleteLater()
+        self.view = view
+
+    def load(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        try:
+            text = documents.text(self.name)
+        except OSError as e:
+            self.view.setMarkdown(f"This document is not here ({e.strerror}). Installing the program again brings it back. "
+                                  f"[The program's page on the internet]({credits.HOMEPAGE})")
+            return
+        self.view.setMarkdown(text)
+        self._finish(self.view.document())
+
+
 class HelpDialog(QDialog):
     def __init__(self, parent=None) -> None:
         # Tool: above the main window, which can be used meanwhile, and it leaves the keyboard there
@@ -63,17 +82,23 @@ class HelpDialog(QDialog):
         self.setWindowTitle("Help")
         self.resize(640, 620)
         self.tabs = QTabWidget()
-        for title, text in (("First steps", STEPS), ("Shortcuts", shortcuts.list_html()), ("About", about_html())):
-            b = QTextBrowser()
-            b.setOpenExternalLinks(True)
-            b.setHtml(text)
-            self.tabs.addTab(b, title)
+        self.guide, self.how = Document(GUIDE), Document(HOW)
+        keys, about = QTextBrowser(), QTextBrowser()
+        keys.setOpenLinks(False)
+        keys.setHtml(shortcuts.list_html())
+        about.setOpenExternalLinks(True)
+        about.setHtml(about_html())
         licences = QPlainTextEdit("\n".join(f"{'=' * 78}\n{t}\n{'=' * 78}\n\n{text}\n" for t, text in credits.licence_texts()))
         licences.setReadOnly(True)
         licences.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
-        self.tabs.addTab(licences, "Licences")
+        for w, title in ((self.guide, USER_GUIDE), (keys, KEYS), (self.how, HOW_IT_WORKS), (about, "About"),
+                         (licences, "Licences")):
+            self.tabs.addTab(w, title)
+        for d in (self.guide, self.how):
+            d.other.connect(self.open)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setAutoDefault(False)  # (Enter in the search is the next one)
         lay = QVBoxLayout(self)
         lay.addWidget(self.tabs)
         lay.addWidget(buttons)
@@ -82,8 +107,13 @@ class HelpDialog(QDialog):
         return self.tabs.tabText(self.tabs.currentIndex())
 
     def open(self, page: str) -> None:
+        """A page by its title, or by a link of the documents: "user-guide.md#7-the-files-it-writes"."""
+        name, _, heading = page.partition("#")
+        name = NAMES.get(name, name)
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == page:
+            if self.tabs.tabText(i) == name:
                 self.tabs.setCurrentIndex(i)
+                if heading and isinstance(self.tabs.widget(i), Document):
+                    self.tabs.widget(i).go(heading)
         self.show()
         self.raise_()

@@ -172,8 +172,19 @@ def mosaic(a: argparse.Namespace) -> int:
     return 0
 
 
+def try_(a: argparse.Namespace) -> int:
+    """A small simulated night to try the program with: Jupiter, Saturn and the Moon, about 280 MB."""
+    from . import tryit
+    progress = Progress("try", quiet=a.quiet)
+    folder = tryit.make_night(a.folder, Job(progress))
+    progress.end("ready")
+    print(f"  {folder}")
+    print(f'  Open it: planetary-stacker "{folder}"')
+    return 0
+
+
 COMMANDS = {"info": info, "stack": stack, "finish": finish, "derotate": derotate, "night": night, "animate": animate,
-            "mosaic": mosaic}
+            "mosaic": mosaic, "try": try_}
 
 
 # --- arguments ----------------------------------------------------------------------------------------------------------------
@@ -226,6 +237,8 @@ def add_commands(sub) -> None:
                    help="settings of the animation, for example seconds=5")
     p = command("mosaic", "recordings or stacks of the tiles, or the imager's tiles.json")
     results(p)
+    p = command("try", None)
+    p.add_argument("folder", nargs="?", metavar="FOLDER", help="where to put it (else: the program's own folder)")
 
 
 def run(a: argparse.Namespace) -> int:

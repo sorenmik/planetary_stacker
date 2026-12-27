@@ -11,6 +11,7 @@ EPILOG = """examples:
   planetary-stacker D:/captures/Jupiter/2026-12-26      open the window with this night
   planetary-stacker stack video.ser                     one recording, from the file to the finished picture
   planetary-stacker night D:/captures/Jupiter/2026-12-26  everything in the folder
+  planetary-stacker try                                 make a small simulated night to try the program with
 """
 
 

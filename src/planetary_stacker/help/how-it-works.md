@@ -1,0 +1,284 @@
+# How it works
+
+This page says what the program does to your recordings, why, and how well it does it. The numbers were measured while the
+program was made. "Simulated" means: on made-up recordings, where the true picture is known. "Real" means: on recordings from a
+telescope, where nobody knows the truth, so that only the agreement of independent pictures can be tested.
+
+How to use the program is in the [user guide](user-guide.md).
+
+## Contents
+
+1. [The idea](#1-the-idea)
+2. [Finding the sharp frames](#2-finding-the-sharp-frames)
+3. [Laying the frames on each other](#3-laying-the-frames-on-each-other)
+4. [Two halves: what is real?](#4-two-halves-what-is-real)
+5. [Sharpening by itself](#5-sharpening-by-itself)
+6. [The clean edge](#6-the-clean-edge)
+7. [Colour](#7-colour)
+8. [Derotation](#8-derotation)
+9. [Animations](#9-animations)
+10. [Mosaics of the Moon](#10-mosaics-of-the-moon)
+11. [The Sun](#11-the-sun)
+12. [The numbers you see](#12-the-numbers-you-see)
+13. [Known limits](#13-known-limits)
+14. [Papers](#14-papers)
+
+## 1. The idea
+
+The air above the telescope is never still. It bends the light, a hundred times a second, and each time differently. Most short
+frames are smeared. Now and then one is nearly as sharp as the telescope allows. This is called lucky imaging.
+
+One frame also holds little light, so it is noisy. When a hundred frames are added up, the detail stays and the noise shrinks to
+a tenth. That is stacking. The air's smear that is left can partly be undone afterwards, because it is known well what a blur
+does. How far it can be undone depends on the noise. That is sharpening.
+
+## 2. Finding the sharp frames
+
+Every frame is measured: how much fine detail it shows in each part of the picture, and how bright it is. Frames that are empty,
+double, torn, cut off or clouded are left out.
+
+Few frames give a sharp and noisy stack, many give a smooth and soft one. The best number differs from one recording to the
+next. With **Auto** the program makes several stacks in one go, from a quarter of the suggested number up to twice as many. It
+then measures how much blur and how much noise each one has, and keeps the one where both together are least.
+
+Sharp frames count more than less sharp ones, so there is no hard border between used and not used.
+
+## 3. Laying the frames on each other
+
+First the whole frame is moved to its place. Then it is divided into small squares, the patches, and each is compared with a
+comparison picture (the reference). Between the patches the picture is bent smoothly. The reference is made from the first good
+frames, and then again from the better stack.
+
+The comparison is the common one of lucky imaging: normalised correlation, to a small part of a pixel. Patches come in three
+sizes. In places with little detail a larger one is used, and a patch that nothing can be read from follows its neighbours.
+
+Every place of the picture chooses its own best frames, as the air is sharp here at one moment and there at another. Every frame
+is moved only once: all movements are added up first. Moving a picture blurs it a little, and doing it three times would blur it
+three times.
+
+A colour camera sees only one colour in each pixel. The usual way fills in the two others by guessing. **From the raw pixels**
+does not: each pixel is put where it belongs, for its own colour only. The frames wander a little, so in the end every place has
+all three. This is "drizzle", made for the Hubble telescope.
+
+Measured, simulated: detail lies within 0.02 to 0.03 pixels of its true place. The patches bring 2 to 13 points of 100 over
+moving whole frames. Letting each place choose its frames brings about 1 point, raw colour 0.2 to 0.5.
+
+## 4. Two halves: what is real?
+
+![How well the two halves agree](media/agreement.webp)
+
+*Coarse detail on the left, fine detail on the right. Where the line falls to the dashed limit, the two halves no longer show
+the same.*
+
+Is that small spot on Jupiter a cloud, or noise? One picture cannot tell. So the program always makes two stacks. The recording
+is cut into short stretches of time, and they go in turn to the one half and the other. Each half is stacked for itself, with
+its own reference. They never see each other.
+
+What both halves show is real. What only one shows is noise. This is measured for every size of detail, from coarse to fine. The
+method comes from electron microscopy, where the question is the same, and is called Fourier ring correlation. An agreement of 1
+means: the same in both. 0 means: nothing in common. The usual limit is 0.143. There the whole stack, which has twice the light
+of a half, agrees half with the truth.
+
+The picture you get is made from both halves together. Nothing is thrown away for the test.
+
+**What it cannot see.** A dust shadow or a stripe of the camera is in both halves, so the halves agree on it. The program looks
+for this and corrects for it. On a real Jupiter the halves claimed detail of 0.5″. Corrected it was 1.1″. A flat, and a planet
+that wanders over the sensor a little, are the better cure.
+
+## 5. Sharpening by itself
+
+![Too soft, right, and too sharp](media/sharpness.webp)
+
+*The same stack: not sharpened, as the program chose it, and with the slider at its sharp end and no noise taken out. The net of
+fine lines on the right is not on the planet. It is noise.*
+
+First the blur is measured. It is described as the blur of the telescope (from its aperture, and the shadow of its second
+mirror) and the blur of the air. How wide it is can be seen at two places: at the planet's edge, which is sharp in truth, and in
+how fast the detail fades towards the fine sizes.
+
+Then each size of detail is made as strong again as the blur made it weak, but only as far as it is real. If half of what is
+there is noise, half is kept. Where the two halves stop agreeing, nothing is made stronger. This is called a Wiener filter. The
+program has nothing to guess: the blur and the noise are both measured.
+
+Whether the strength is right can be tested directly. One half is sharpened and compared with the other half, which it has never
+seen. Too soft or too sharp, and the difference grows. On simulated planets the strength that the program chose was the best one
+or the one next to it.
+
+The slider on the **Sharpen** tab goes to both sides of this point. To the right of it you see more, but not more that is true.
+The noise that is left is then taken out layer by layer, stronger where there is more of it, and colour noise more than
+brightness noise.
+
+The six layers are the ones that RegiStax made popular (wavelets). They are there for your taste, on top of the measured part.
+
+## 6. The clean edge
+
+A planet's edge is a step from bright to black. Every method of sharpening makes a bright and a dark ring beside such a step.
+The program therefore draws a smooth disk with the measured size, brightness and darkening towards the edge, and takes it away
+from the stack. What is left has no step. That is sharpened. Then the disk is put back with a clean edge.
+
+Measured, simulated: rings of 5 to 11 % of the disk's brightness shrink to about 1 %.
+
+## 7. Colour
+
+Nothing on a planet is white, so "make the white white" does not work. But the colour of every planet as a whole is known from
+measurements. The program sets red, green and blue so that the whole disk has this colour, as seen in sunlight. That is good to
+a few per cent. Your taste may differ, and **By hand** is there for it.
+
+The air also spreads the colours: blue stands a little higher than red. The three colours are laid on each other by the detail
+they show. Inside each colour the spread stays.
+
+## 8. Derotation
+
+Jupiter turns once in less than ten hours. In two or three minutes a spot in the middle of its disk moves by the finest detail
+that a 20 cm telescope shows. So the time for one recording is short, and the noise is what it is. Derotation adds up several.
+
+**Where is the planet?** A globe is drawn as it looked at that time: flattened, tilted, with its phase, darker towards the edge.
+It is laid on the stack and changed until it fits: the middle, the size, the direction of the axis. On Jupiter and Saturn the
+belts tell the direction as well. Saturn is drawn with its rings.
+
+**Which way does it turn?** Planetary Imager writes down where north is and whether the picture is mirrored. When that is
+missing, two stacks of one night tell it: the detail must move the right way from one to the other. One picture alone cannot
+tell which end of Jupiter is north.
+
+**How fast?** A planet of gas has no single day. Each latitude has its own wind. The program uses measured winds: Jupiter's from
+the Hubble telescope, Saturn's from the Voyager probes. Mars turns as the solid body it is.
+
+**All together.** Every stack is turned to the same moment, moved once to its exact place, and added up. A better stack counts
+more. What has turned into view only in one of them comes from that one. Moons and their shadows move at their own speed. They
+are cut out of each stack and put back once, where they were at that moment.
+
+**Did it help?** The result is compared with the best single stack, again by the two halves: is the detail still there, and is
+it further out of the noise? If not, the best single stack is kept, and you are told.
+
+Measured, simulated: the middle of Jupiter is found within 0.03 pixels, its size within 0.08 %, its axis within 0.06°. Real:
+eight stacks of Jupiter turned to one moment kept 98 % of the fine detail of the best one, with 0.42 times its noise. Two real
+stacks 34 minutes apart fitted with the measured winds. Turned as a solid ball they were half a pixel apart.
+
+## 9. Animations
+
+Between two recordings, the pictures in between are made by turning the planet, from both sides, not by fading one picture into
+the next. Fading makes a spot vanish in one place and appear in another. Turning makes it move.
+
+Neighbouring pictures are compared, and small errors of place, size, direction, brightness and colour are taken out together. A
+real change stays: a bright zone that turns into view still makes the planet brighter. All pictures are sharpened with the same
+settings.
+
+Measured, simulated: the pictures in between are off by 0.35 % in fine detail, against 1.0 % with fading. At moons and shadows
+it is 1.4 % against 7.7 %. Jumps are 0.005 pixels, flicker is 0.004 %. Eight real pictures of Jupiter jumped by 0.055 pixels in
+green and red, and by 0.2 in blue.
+
+A picture in between is worked out from its neighbours. It is not a recording of its own. The `.json` file beside the animation
+lists for every picture which recordings it was made from.
+
+## 10. Mosaics of the Moon
+
+Each tile is stacked. Then craters that two tiles both show are found, and many small patches in the overlap are compared. All
+tiles are placed at once, so that all pairs fit as well as they can together. What is left is bent away softly, half from each
+side.
+
+The tiles are made equally bright from what they show of the same ground. The seam is laid along the line where the two tiles
+differ least. Coarse brightness is blended wide and fine detail narrow, so that nothing is doubled.
+
+With NASA's map of the Moon, which Planetary Imager uses too, the program finds out which crater is where. That gives north, the
+scale, names and a grid. The map is only used to place the picture. No detail is taken from it.
+
+Measured, simulated: tiles within 0.2 pixels, steps at the seams below 1 %.
+
+## 11. The Sun
+
+The Sun's edge is found also when only a piece of it is in the picture. The darker edge can be evened out. Light from one side
+and the stripes called Newton's rings are taken out, as far as they are regular. In H-alpha the prominences beside the disk are
+a hundred times fainter than the disk, so they get a brightness of their own. In a series the surface is turned back, faster at
+the equator than near the poles, so that spots stay in place.
+
+The colour is painted on. A picture through an H-alpha filter has only one colour, and gold is a custom, not a measurement.
+
+## 12. The numbers you see
+
+| Number | What it is | How it is found |
+|---|---|---|
+| Detail, in ″ | The finest pattern that both halves show, from one bright stripe to the next | The two halves |
+| Blur | How wide a star would look on the stack, at half its height | The planet's edge and its detail |
+| Seeing | How wide the air smeared a star during the recording | Written down by Planetary Imager |
+| Rotation limit | The time in which the middle of the disk moves by the finest detail of the telescope | Aperture, size of the planet and its rotation. The finest detail is 116″ divided by the aperture in mm (Dawes), or one pixel where that is more |
+| Scale | Sky in one pixel | The files. Without them the planet's size on the picture and in the sky |
+| Noise, "times less" | The noise of the result against the best single stack | The difference between the halves |
+
+Rest the pointer on a value on the **Quality** tab to read whether it was written by the imager, measured, or typed in by you.
+
+## 13. Known limits
+
+### What the program cannot do
+
+* Detail that no frame shows cannot come back. Poor seeing stays poor.
+* Dust shadows and stripes of the camera need a flat. The two halves can agree on them, because both have them.
+* The colour smear inside each colour, low in the sky, stays. An atmospheric dispersion corrector prevents it.
+* Only Jupiter, Saturn, Mars, Uranus and Neptune can be turned. On Venus and Mercury ordinary light shows nothing that
+  is known to move with them. The Moon needs no turning, and the Sun is held still in animations only.
+* Satellites and birds that cross the picture are left out only when they are easy to see.
+* Video in H.264 is not written, as its licence is not free. Some players will therefore not show the MP4.
+
+### Where it is weaker
+
+* Saturn: small marks can stay in the gap between the globe and the rings after sharpening.
+* A very wide blur is taken for 20 to 35 % wider than it is. The slider puts the look right.
+* Mars: its size is found less exactly, 0.4 to 1.2 % off, because its edge is bright and hazy. The same goes for very small
+  disks.
+* A larger picture (**1.5×** and more) is never chosen by itself. The **Stack** tab only tells when it is worth a try.
+* Weak or wide Newton's rings stay.
+
+### What has not been tested enough
+
+* Mono recordings through red, green and blue filters, and mosaics with the imager's list of tiles, were tried on simulated
+  recordings only.
+* The results have not been compared with those of WinJUPOS yet.
+* The two experiments under **Method** on the **Align** tab, and the choice of a graphics card, have no effect in this version.
+
+If you find a recording that goes wrong, press **Report a problem** at the bottom of the window.
+
+## 14. Papers
+
+The methods were written from these papers, not from other programs.
+
+### Frames and stacks
+
+* D. L. Fried 1966, "Optical resolution through a randomly inhomogeneous medium for very long and very short exposures", J. Opt.
+  Soc. Am. 56, 1372
+* J. P. Lewis 1995, "Fast normalized cross-correlation", Vision Interface
+* A. S. Fruchter, R. N. Hook 2002, "Drizzle: a method for the linear reconstruction of undersampled images", PASP 114, 144
+
+### What is real, and sharpening
+
+* W. O. Saxton, W. Baumeister 1982, "The correlation averaging of a regularly arranged bacterial cell envelope protein", J.
+  Microsc. 127, 127
+* P. B. Rosenthal, R. Henderson 2003, "Optimal determination of particle orientation, absolute hand, and contrast loss in
+  single-particle electron cryomicroscopy", J. Mol. Biol. 333, 721
+* M. van Heel, M. Schatz 2005, "Fourier shell correlation threshold criteria", J. Struct. Biol. 151, 250
+* S. H. W. Scheres, S. Chen 2012, "Prevention of overfitting in cryo-EM structure determination", Nat. Methods 9, 853
+* N. Wiener 1949, "Extrapolation, Interpolation, and Smoothing of Stationary Time Series"
+* W. H. Richardson 1972, J. Opt. Soc. Am. 62, 55, and L. B. Lucy 1974, Astron. J. 79, 745: deconvolution in steps
+* J. W. Goodman, "Introduction to Fourier Optics": the blur of a telescope
+* J.-L. Starck, F. Murtagh, "Astronomical Image and Data Analysis": the layers
+* M. Minnaert 1941, "The reciprocity principle in lunar photometry", Astrophys. J. 93, 403: the darkening towards the edge
+
+### The planets
+
+* E. Karkoschka 1998, "Methane, ammonia, and temperature measurements of the Jovian planets and Titan from
+  CCD-spectrophotometry", Icarus 133, 134: colours of Jupiter, Saturn, Uranus and Neptune
+* A. Mallama, B. Krobusek, H. Pavlov 2017, "Comprehensive wide-band magnitudes and albedos for the planets", Icarus 282, 19:
+  colours of Mercury, Venus and Mars
+* H. H. Kieffer, T. C. Stone 2005, "The spectral irradiance of the Moon", Astron. J. 129, 2887
+* E. García-Melendo, A. Sánchez-Lavega 2001, "A study of the stability of Jovian zonal winds from HST images: 1995-2000", Icarus
+  152, 316
+* A. Sánchez-Lavega, J. F. Rojas, P. V. Sada 2000, "Saturn's zonal winds at cloud level", Icarus 147, 405
+
+### Mosaics and the Sun
+
+* D. G. Lowe 2004, "Distinctive image features from scale-invariant keypoints", Int. J. Comput. Vis. 60, 91
+* M. A. Fischler, R. C. Bolles 1981, "Random sample consensus", Commun. ACM 24, 381
+* P. J. Burt, E. H. Adelson 1983, "A multiresolution spline with application to image mosaics", ACM Trans. Graphics 2, 217
+* T. F. Chan, S. Esedoglu, M. Nikolova 2006, "Algorithms for finding global minimizers of image segmentation and denoising
+  models", SIAM J. Appl. Math. 66, 1632
+* E. H. Land, J. J. McCann 1971, "Lightness and retinex theory", J. Opt. Soc. Am. 61, 1
+* H. B. Snodgrass 1983, "Magnetic rotation of the solar photosphere", Astrophys. J. 270, 288
+* J. R. Kuhn, H. Lin, D. Loranz 1991, "Gain calibrating nonuniform image-array data using only the image data", PASP 103, 1097
