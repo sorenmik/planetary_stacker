@@ -55,6 +55,18 @@ class Options:
     # what the user knows better than the files, by the recording's path: any of "mid" (UTC seconds of its middle), "object",
     # "north_deg", "mirrored", "scale" (arcsec per pixel)
     said: dict[Path, dict] = field(default_factory=dict)
+    # the Animate tab, for the night's animations: the names and what they start with are the window's (gui/settings.py)
+    anim_between: int = 3  # pictures between two recordings
+    anim_each: int = 3  # how many recordings each picture is made of
+    anim_fps: int = 24
+    anim_end: str = "back"  # "back" (there and back) | "again" | "pause"
+    anim_format: str = "webp"
+    anim_size: int = 0  # 0: as large as the picture
+    anim_text: list = field(default_factory=lambda: ["time"])
+    anim_same: bool = True  # one sharpening for all pictures
+    anim_even: bool = True  # brightness and colour the same in every picture
+    anim_fill: bool = True  # recordings lost to clouds are filled in
+    anim_hold: bool = True  # the planet held still, north up
 
     def to_json(self) -> dict:
         return {**asdict(self), "said": {str(p): dict(d) for p, d in self.said.items()}}
@@ -404,7 +416,8 @@ def _colour(row: Row, s: FilterSet, singles: dict[int, Piece], options: Options)
 
 def _together(row: Row, members: list[Piece], options: Options, look: str) -> tuple[list[Piece], list[Piece]]:
     """(derotated pictures, animations) from pictures that can be compared, in order of time."""
-    members = [m for m in members if all(i.start is not None for i in m.sources)]
+    # (turning needs the real time: the date of a file is that of its copy, and then the planet is turned by a wrong amount)
+    members = [m for m in members if all(_timed(i, options) for i in m.sources)]
     if len(members) < 2:
         return [], []
     planet = _turns(row.object)
@@ -431,6 +444,12 @@ def _together(row: Row, members: list[Piece], options: Options, look: str) -> tu
                                _stem(items, row, "animation"),
                                ("animation",), list(some)))
     return turned, films
+
+
+def _timed(i: Item, options: Options) -> bool:
+    """When it was recorded is known: from the files, or because the user said so."""
+    said = (options.said.get(i.path) or {}).get("mid") is not None
+    return i.start is not None and (said or i.meta.get_value("time_from") != "file's date")
 
 
 def _ends(p: Piece) -> float:

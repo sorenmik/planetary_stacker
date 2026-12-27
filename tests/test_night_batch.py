@@ -58,9 +58,11 @@ class Fakes:
         monkeypatch.setattr(pipeline, "place", lambda stack: [])
         import sys
         import types
+
+        from planetary_stacker.animate.make import AnimationSettings
         for name, what in {
             "geometry.derotate": {"derotate_if_it_helps": self.derotate}, "geometry.mono": {"combine_filters": self.combine},
-            "animate.make": {"AnimationSettings": lambda: None, "animate_projects": self.animate},
+            "animate.make": {"AnimationSettings": AnimationSettings, "animate_projects": self.animate},
             "mosaic.make": {"make_mosaic": self.make_mosaic},
         }.items():
             module = types.ModuleType(f"planetary_stacker.{name}")
@@ -119,6 +121,7 @@ class Fakes:
     def animate(self, projects, settings, out, job):
         assert all(p.suffix == ".stacker" and p.exists() for p in projects)
         self.films.append(len(projects))
+        self.film_settings = settings
         path = Path(out) / f"film{len(self.films)}.gif"
         path.write_bytes(b"GIF89a")
         return path
@@ -231,6 +234,21 @@ def test_what_cannot_be_put_together(folder):
         record(folder / "b", T0 + 40000 + 100 * k, 90, target="Moon", frames=30)  # the Moon does not turn
         record(folder / "c", T0 + 80000 + 100 * k, 90, txt=False, log=False, name=f"x{k}", frames=30)  # nobody knows what it is
     assert [r.becomes for r in planned(folder).rows] == ["3 stacks"] * 3
+
+
+def test_the_date_of_a_file_is_no_time_to_turn_by(folder):
+    """Recordings of other programs without times, copied here: their dates are those of the copy, a second apart."""
+    for k in range(3):
+        path = record(folder, T0, 60, txt=False, log=False, name=f"Jup_{k}", frames=30)
+        data = bytearray(path.read_bytes()[:178 + 30 * 24 * 32])  # (without the frames' times)
+        data[162:178] = bytes(16)  # (... and the times in the header)
+        path.write_bytes(data)
+        os.utime(path, (T0 + k, T0 + k))
+    night = scan_folder(folder)
+    assert [i.meta.get_value("time_from") for i in night.recordings] == ["file's date"] * 3
+    assert rows(make_plan(night, Options(page=False))) == {"Jupiter": "3 stacks"}
+    said = {i.path: {"mid": T0 + 300 * k} for k, i in enumerate(night.recordings)}  # the user says when: now they are turned
+    assert rows(make_plan(night, Options(page=False, said=said))) == {"Jupiter": "3 stacks → 1 derotated"}
 
 
 def test_other_scales_are_not_mixed(folder):
@@ -426,6 +444,22 @@ def test_the_best_one_first_when_nobody_measured(folder, fakes):
     assert any("2218_0" in str(e) and e.kind == "note" for e in events)
 
 
+def test_the_animate_tab_reaches_the_nights_animation(folder, fakes):
+    sequence(folder, 12, frames=30)
+    chosen = Options.from_json({"page": False, "anim_fps": 12, "anim_between": 1, "anim_end": "pause", "anim_format": "gif",
+                                "anim_text": ["time", "scale"], "anim_hold": False, "anim_fill": False, "tab": "Animate"})
+    assert Options.from_json(json.loads(json.dumps(chosen.to_json()))) == chosen and Options().anim_text == ["time"]
+    report, _ = run(folder, chosen)
+    s = fakes.film_settings
+    assert (s.fps, s.between, s.end, s.format, s.text, s.up, s.steady, s.fill_gaps) == \
+        (12, 1, "pause", "gif", ["time", "scale"], "recorded", False, False)
+    # another choice there: the animation is made again, the pictures are not
+    report, _ = run(folder, replace(chosen, anim_fps=30))
+    assert [p.what for p in report.made] == ["animation"] and fakes.film_settings.fps == 30 and len(fakes.stacked) == 12
+    report, _ = run(folder, replace(chosen, anim_fps=30))
+    assert not report.made
+
+
 def test_pictures_only_need_no_stacks_in_the_end(folder, fakes):
     sequence(folder, 12, frames=30)
     report, _ = run(folder, Options(keep="pictures", page=False))
@@ -490,6 +524,73 @@ def test_after_a_crash_half_files_are_cleaned_up(folder, fakes):
     assert len(list(out.glob("*.part"))) == 2 and (out / "somebody-elses.part").exists()
     assert (folder / ".recording-5.ser.part").exists()
     assert len(report.made) == 3 and len(report.before) == 1 and len(fakes.stacked) == 4 and paths[0].exists()
+
+
+class PowerCut(BaseException):
+    pass
+
+
+def test_killed_while_saving_leaves_nothing_twice(folder, fakes, monkeypatch):
+    """The picture and the stack are written, the project file is half there: the next run makes them once, under their name."""
+    sequence(folder, 3, frames=30)
+    out, real, calls = folder / "stacked", pipeline.write_results, []
+
+    def dying(made, recipe, o, stem, keep=pipeline.KEEP, extra=None):
+        calls.append(stem)
+        if len(calls) == 2:
+            real(made, recipe, o, stem, ("picture", "stack"), extra)
+            (o / f".{stem}.stacker.4711-12.part").write_bytes(b"half")  # (as io.save names what it is writing)
+            raise PowerCut
+        real(made, recipe, o, stem, keep, extra)
+
+    monkeypatch.setattr(pipeline, "write_results", dying)
+    with pytest.raises(PowerCut):
+        run_plan(planned(folder), recording_now=lambda: False)
+    assert (out / f"{calls[1]}.png").exists() and not (out / f"{calls[1]}.stacker").exists()
+    (out / "holiday.png").write_bytes(b"somebody else's")
+    (folder / ".recording-5.ser.part").write_bytes(b"the imager's")
+    monkeypatch.setattr(pipeline, "write_results", real)
+    report, _ = run(folder)
+    assert len(report.made) == 3 and len(report.before) == 1
+    assert len(list(out.glob("*.png"))) == 3 + 1 + 1 and not list(out.glob("*_2*")) and not list(out.glob(".*.part"))
+    assert (out / "holiday.png").exists() and (folder / ".recording-5.ser.part").exists()
+
+
+def test_killed_after_saving_it_is_not_made_again(folder, fakes, monkeypatch):
+    """All files of a picture are there, but the note that it is finished is not: it is found by its project file."""
+    sequence(folder, 3, frames=30)
+    out, real, calls = folder / "stacked", State.finish, []
+
+    def dying(self, key, p, project):
+        calls.append(p)
+        if len(calls) == 2:
+            raise PowerCut
+        real(self, key, p, project)
+
+    monkeypatch.setattr(State, "finish", dying)
+    with pytest.raises(PowerCut):
+        run_plan(planned(folder), recording_now=lambda: False)
+    monkeypatch.setattr(State, "finish", real)
+    report, _ = run(folder)
+    assert len(fakes.stacked) == 3 and len(report.before) == 2 and not list(out.glob("*_2*"))
+    assert set(report.before[1].files) == {"picture", "stack", "project"} or set(report.before[0].files) == {"picture", "stack",
+                                                                                                          "project"}
+    assert fakes.joined == [3]  # (and the one made from them has it in it)
+
+
+def test_stopped_at_the_very_end_of_saving(folder, fakes, monkeypatch):
+    sequence(folder, 2, frames=30)
+    job, real = Job(), pipeline.write_results
+
+    def stop_after(*a, **k):
+        real(*a, **k)
+        job.stop()
+
+    monkeypatch.setattr(pipeline, "write_results", stop_after)
+    assert run(folder, job=job)[0].stopped
+    monkeypatch.setattr(pipeline, "write_results", real)
+    report, _ = run(folder)
+    assert len(fakes.stacked) == 2 and not list((folder / "stacked").glob("*_2*"))
 
 
 def test_a_damaged_state_file(folder, fakes):

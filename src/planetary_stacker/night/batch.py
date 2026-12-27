@@ -334,7 +334,7 @@ class _Run:
     def _animation(self, p: Piece, job: Job, state: State, key: str) -> None:
         from ..animate.make import AnimationSettings, animate_projects
         there = sorted((q for q in p.needs if q.project is not None), key=lambda q: q.sources[0].start or 0.0)
-        path = animate_projects([q.project for q in there], AnimationSettings(), p.folder, job)
+        path = animate_projects([q.project for q in there], AnimationSettings.from_window(self.plan.options), p.folder, job)
         p.files = {"animation": Path(path)}
         if len(there) < len(p.needs):
             p.notes.append(f"{len(p.needs) - len(there)} of {len(p.needs)} pictures are missing in it")

@@ -5,11 +5,14 @@ with the same settings and the same program version."""
 from __future__ import annotations
 
 import contextlib
+import glob
 import hashlib
 import json
 import logging
 import os
+import re
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 from .items import DARK, FLAT
@@ -19,6 +22,8 @@ log = logging.getLogger(__name__)
 
 FILE = "planetary-stacker-night.json"
 LOCK = "planetary-stacker-night.lock"
+PROJECT = ".stacker"
+SAVING = re.compile(r"\.(.+)\.\d+-\d+\.part")  # io.save.write_new: ".<the file's name>.<process>-<thread>.part"
 
 
 class BusyError(Exception):
@@ -35,6 +40,8 @@ def key_of(p: Piece, options, store=None) -> str:
     files += {i.uses[k] for i in p.sources for k in use if k in i.uses and i.uses[k].exists()}
     settings = {"what": p.what, "stack": stacking.to_json(), "finish": r.finish.to_json(), "keep": sorted(p.keep),
                 "same look": options.same_look if p.look else "each"}
+    if p.what == "animation":
+        settings["animation"] = {k: v for k, v in asdict(options).items() if k.startswith("anim_")}
     said = {i.path.name: d for i in p.sources if (d := {k: v for k, v in (options.said.get(i.path) or {}).items()
                                                         if v is not None})}
     return work_key(files, {**settings, "said": said} if said else settings)
@@ -118,20 +125,50 @@ class State:
 
     def tidy(self) -> None:
         """Deletes the half-written files of the work that was broken off: `.part` in the name, begun since then, and named as
-        ours are."""
+        ours are. Also the finished files of a work that was killed while it saved, before its last file was there: a picture
+        without its project file, which would be made a second time beside it."""
         w = self.working or {}
         stem, what = w.get("stem"), w.get("what")
         if not stem:
             return
+        self._adopt(w)
+        since = w.get("since", 0) - 5
+        kept = {self.folder / f for rec in self.made.values() for f in [*(rec.get("files") or {}).values(), rec.get("project")]
+                if f}
         for folder in (self.folder, self.folder / WORK):
+            ends = (".png", "-stack.tif", *([PROJECT] if folder.name == WORK else []))
             for f in folder.iterdir() if folder.is_dir() else ():
                 name = f.name
-                half = name.endswith(".part") or Path(name).stem.endswith(".part")  # (videos: film.part.mp4)
+                saving = SAVING.fullmatch(name)  # (io.save's own half file; the imager's .recording-….ser.part is none)
+                name = saving[1] if saving else name
+                half = bool(saving) or name.endswith(".part") or Path(name).stem.endswith(".part")  # (videos: film.part.mp4)
                 # (those choose their names)
                 ours = name.startswith(stem) or (what in ("animation", "mosaic") and what in name)
+                end = next((e for e in ends if name.endswith(e)), "")
+                whole = (not half and end and re.fullmatch(re.escape(stem) + r"(_\d+)?", name[:-len(end)]) and f not in kept
+                         and (folder.name == WORK or not (folder / (name[:-len(end)] + PROJECT)).exists()))
                 with contextlib.suppress(OSError):
-                    if half and ours and not name.startswith(".") and f.is_file() and f.stat().st_mtime > w.get("since", 0) - 5:
+                    if (half or whole) and ours and not name.startswith(".") and f.is_file() and f.stat().st_mtime > since:
                         f.unlink()
+
+    def _adopt(self, w: dict) -> None:
+        """The work was killed after its last file was written and before that was noted here: it is finished."""
+        from ..pipeline import read_project_head
+        for f in sorted(self.folder.glob(f"{glob.escape(w['stem'])}*{PROJECT}")) if w.get("key") else ():
+            try:
+                head = read_project_head(f)
+                if (head.get("night") or {}).get("key") != w["key"] or f.stat().st_mtime <= w.get("since", 0) - 5:
+                    continue
+            except Exception:  # noqa: BLE001, S112  (not ours, or damaged)
+                continue
+            base = f.name[:-len(PROJECT)]
+            files = {"picture": f.with_name(base + ".png"), "stack": f.with_name(base + "-stack.tif"), "project": f}
+            self.made[w["key"]] = {
+                "what": w.get("what"), "title": w.get("title"), "sources": [str(n) for n in head.get("sources", [])],
+                "files": {k: self._name(v) for k, v in files.items() if v.exists()}, "project": self._name(f),
+                "made": head.get("made"), "seconds": 0.0, "notes": list(head.get("notes", [])), "detail": None,
+                "detail_px": False, "without": []}
+            return
 
     def broken_off(self) -> None:
         self.tidy()

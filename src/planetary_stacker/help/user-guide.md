@@ -267,9 +267,8 @@ browsers and VLC play it, some phone apps do not.
 
 ### Save
 
-* **The finished picture**: **PNG, 16 bit**; **TIFF, 16 bit**; **JPEG**; **FITS, 32 bit** (this one holds the stack, not sharpened,
-  for astronomy programs); for the Moon **Also with names, grid
-  and scale (PNG)**.
+* **The finished picture**: **PNG, 16 bit**; **TIFF, 16 bit**; **JPEG**; **FITS, 32 bit** (this one holds the stack, not
+  sharpened, for astronomy programs); for the Moon **Also with names, grid and scale (PNG)**.
 * **To go on later**: **Everything needed to change it (.stacker)** holds the stack and all settings. Open it later and change
   what you like, without the recording. **The stack, not sharpened (TIFF, 16 bit)** is for other programs.
 * **Where**: **Name**, and **As WinJUPOS names it** for the way that program reads the time. **Folder**. **Save by itself after

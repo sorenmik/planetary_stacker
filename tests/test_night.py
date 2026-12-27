@@ -397,6 +397,16 @@ def test_a_copy_that_is_not_whole_yet_is_left_out(tmp_path):
     assert not n.now and len(n.recordings) == 5
 
 
+def test_a_date_in_the_future_is_not_growing(tmp_path):
+    """The clock of the computer that recorded was ahead: its files must not wait until this one's clock has caught up."""
+    data = record(tmp_path / "a", T0, 60, 30).read_bytes()
+    for name, part in (("film.avi", b"RIFF" + bytes(2000)), ("half.ser", data[:9000]), (".recording-7.ser.part", data)):
+        (tmp_path / name).write_bytes(part)
+        os.utime(tmp_path / name, (time.time() + 3 * 3600,) * 2)
+    n = scan_folder(tmp_path)
+    assert not n.now and len(n.recordings) == 4
+
+
 def test_recordings_are_only_read(tmp_path):
     sequence(tmp_path, 3)
     mosaic(tmp_path, T0 - 7200)

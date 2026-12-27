@@ -27,6 +27,7 @@ RECORDINGS = (".ser", ".avi")
 RESULTS = "stacked"  # our results beside the recordings: not looked at for recordings
 SKIP = {"$RECYCLE.BIN", "System Volume Information", RESULTS}
 QUIET_S = 120.0  # a file that nobody has written to for so long is not being recorded any more
+AHEAD_S = 900.0  # a file dated further in the future than this was not written a moment ago (a network disk's clock may differ)
 SETTLED_S = 10.0  # ... an .avi: whether it is whole cannot be seen quickly
 THREADS = 6
 
@@ -156,12 +157,14 @@ def _growing(path: Path) -> bool:
     a recording that was broken off."""
     try:
         st = os.stat(path)
-        if time.time() - st.st_mtime > QUIET_S:
+        age = time.time() - st.st_mtime
+        # (a date well in the future: the clock that wrote it was wrong, and nothing tells how old the file is)
+        if age > QUIET_S or age < -AHEAD_S:
             return False
         if path.name.lower().endswith(PART):
             return True
         if path.suffix.lower() != ".ser":
-            return time.time() - st.st_mtime < SETTLED_S
+            return age < SETTLED_S
         with open(path, "rb") as f:
             head = f.read(178)
             if len(head) < 178:
