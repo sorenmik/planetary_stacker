@@ -21,7 +21,7 @@ from ..io.names import object_of
 from ..jobs import Job
 from . import groups, judge, masters
 from .items import DARK, FLAT, TIMES, Item, Night, Problem, Result, body_name, by_time
-from .quick import PART, read_item, stamp_of
+from .quick import is_part, read_item, stamp_of
 
 RECORDINGS = (".ser", ".avi")
 RESULTS = "stacked"  # our results beside the recordings: not looked at for recordings
@@ -136,7 +136,7 @@ def _find(root: Path, results: Path | None, night: Night) -> tuple[list[Path], l
         folders[:] = sorted(f for f in folders if f not in SKIP and not (results and here / f == results))
         for f in files:
             low = f.lower()
-            if low.endswith(RECORDINGS) or low.endswith(PART):
+            if low.endswith(RECORDINGS) or is_part(low):
                 videos.append(here / f)
             elif low.startswith("mosaic-") and low.endswith("-tiles.json"):
                 tiles.append(here / f)
@@ -161,7 +161,7 @@ def _growing(path: Path) -> bool:
         # (a date well in the future: the clock that wrote it was wrong, and nothing tells how old the file is)
         if age > QUIET_S or age < -AHEAD_S:
             return False
-        if path.name.lower().endswith(PART):
+        if is_part(path):
             return True
         if path.suffix.lower() != ".ser":
             return age < SETTLED_S

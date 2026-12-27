@@ -128,7 +128,7 @@ def test_a_failure_leaves_nothing(tmp_path):
     def bad(f):
         f.write(b"half")
         raise OSError(28, "No space left on device")
-    with pytest.raises(SaveError, match="No space left"):
+    with pytest.raises(SaveError, match="is full. Make room"):
         save.write_new(tmp_path / "a.png", bad)
     (tmp_path / "old.json").write_text("{}")
     with pytest.raises(RuntimeError):

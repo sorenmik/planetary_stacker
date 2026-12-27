@@ -22,6 +22,13 @@ ROWS = 600  # so many lines of a frame log are looked at, evenly spread
 POINTS = 60  # so many points has the curve made from them
 DIM = 0.7  # less light than this share of the brightest frames': something is in front of the planet
 PART = ".ser.part"  # the imager's file while it records: .recording-….ser.part
+# (... and .recording-….ser_1.part beside a file that was left behind from the same second)
+_PART = re.compile(r"\.ser(_\d+)?\.part$", re.IGNORECASE)
+
+
+def is_part(path: str | Path) -> bool:
+    """The imager's name for a recording that is being made, or was broken off."""
+    return _PART.search(Path(path).name) is not None
 
 # what the reader says about a file, told as a problem when it has these words in it
 SERIOUS_NOTES = (
@@ -34,12 +41,12 @@ FILTERS = {"R", "G", "B", "L", "IR", "UV", "CH4", "Ha", "CaK"}
 
 def stem_of(path: Path) -> str:
     name = path.name
-    return name[:-len(PART)] if name.lower().endswith(PART) else path.stem
+    return _PART.sub("", name) if is_part(name) else path.stem
 
 
 def files_of(path: Path) -> list[Path]:
     """The recording with the files that tell about it."""
-    log = path.with_name(path.name.replace(".ser", ".csv")) if path.name.lower().endswith(PART) else path.with_suffix(".csv")
+    log = path.with_name(path.name.replace(".ser", ".csv")) if is_part(path) else path.with_suffix(".csv")
     return [path, *(p for p in sidecar.candidates(path) if p != path), log]
 
 
@@ -92,7 +99,7 @@ class _Headers(reader.SerRecording):
 
 
 def _open(path: Path) -> reader.Recording:
-    if not path.name.lower().endswith((".ser", PART)):
+    if not path.name.lower().endswith(".ser") and not is_part(path):
         return reader.open_recording(path)
     side = None
     for p in sidecar.candidates(path):
@@ -133,7 +140,7 @@ def _facts(item: Item, rec: reader.Recording, found: list[Problem]) -> None:
             item.notes.append(note)
         else:
             found.append(Problem(note, kind))
-    if item.path.name.lower().endswith(PART):
+    if is_part(item.path):
         found.insert(0, Problem(f"The recording was broken off before it was finished; {item.frames:,} frames can still be "
                                 f"read", OTHER))
     dropped = m("dropped")

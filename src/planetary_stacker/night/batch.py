@@ -15,7 +15,6 @@ itself tell how far it is (`Row.progress()`, `Piece.state`), and `job` gets the 
 from __future__ import annotations
 
 import contextlib
-import errno
 import logging
 import math
 import os
@@ -24,13 +23,14 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from ..io.save import below, full_text, is_full
 from ..jobs import Job, Stopped
 from ..model import FinishSettings, Stack
 from . import judge
 from .items import plural
 from .plan import SPARE, WORK, Piece, Plan, Row, free_bytes, recipe_of, size_text, stacking_of, time_text
 from .speed import Speeds
-from .state import BusyError, State, key_of
+from .state import BusyError, State, by_hand, key_of
 
 log = logging.getLogger(__name__)
 
@@ -83,14 +83,17 @@ class Report:
     def files(self) -> list[Path]:
         return [f for p in self.made for f in p.files.values()]
 
-    def as_text(self) -> str:
-        n = [f"{plural(len(self.made), 'work')} finished in {time_text(self.seconds)}" if self.made else "nothing new was made"]
+    def as_text(self, short: bool = False) -> str:
+        """short: without the lines about each failed piece, which were told when they failed."""
+        works = plural(len(self.made), "piece of work", "pieces of work")
+        n = [f"{works} finished in {time_text(self.seconds)}" if self.made else "nothing new was made"]
         n += [f"{plural(len(self.before), 'was', 'were')} finished before"] if self.before else []
         n += [f"{len(self.failed)} failed"] if self.failed else []
         n += [f"{len(self.left_out)} left out"] if self.left_out else []
-        out = [("Stopped: " if self.stopped else "") + ", ".join(n)]
+        out = [("Stopped: " if self.stopped else "") + ", ".join(n) + (". The next run goes on from here" if self.stopped
+                                                                         else "")]
         out += [self.halted] if self.halted else []
-        out += [f"  ! {p.title}: {p.problem}" for p in self.failed + self.left_out]
+        out += [f"  ! {p.title}: {p.problem}" for p in self.failed + self.left_out] if not short else []
         out += [f"The page about the night: {self.page}"] if self.page else []
         return "\n".join(out)
 
@@ -111,8 +114,7 @@ class _Run:
         self.row_of = {id(p): r for r in plan.rows for p in r.pieces}
         self.states: dict[Path, State] = {}
         self.again: set[int] = set()  # made earlier, and now with more in it
-        self.total = sum(p.seconds for p in self.pieces) or 1.0
-        self.gone = 0.0  # of the total
+        self.at = 0.0  # 0..1 of the whole, in time: what is left is estimated anew with each piece, as the speed is learnt
         if recording_now is None and plan.options.slow_down:
             from .watch import Recorder
             recording_now = Recorder(plan.night.folder)
@@ -127,13 +129,10 @@ class _Run:
             for p in self.pieces:
                 if not p.ended or self._out_of_date(p):
                     self._one(p)
-                self.gone += p.seconds
         except Stopped:
             r.stopped = True
-            self._tell("stopped", "Stopped. The next run goes on from here")
         except _Halt as e:
             r.halted, r.away = str(e), e.away
-            self._tell("note", str(e))
         finally:
             with contextlib.suppress(OSError):
                 self._clear_work()
@@ -146,7 +145,7 @@ class _Run:
         if not r.stopped:
             with contextlib.suppress(Stopped):
                 self.job.step(1.0, "Done")
-        self._tell("end", r.as_text())
+        self._tell("end", r.as_text(short=True))  # (one line for a stop, and for what ended it all)
         return r
 
     def _sort_out(self) -> None:
@@ -158,7 +157,8 @@ class _Run:
                 p.problem = ""
             try:
                 state = self._state(p)
-                if state.take(key_of(p, self.plan.options, self.store), p, id(p) in needed):
+                if state.take(key_of(p, self.plan.options, self.store), p, id(p) in needed) or by_hand(
+                        p, self.plan.night.results, self.store):
                     self.report.before.insert(0, p)
                     continue
             except OSError as e:
@@ -168,7 +168,8 @@ class _Run:
                 continue
             needed |= {id(q) for q in p.needs}
         if self.report.before:
-            self._tell("before", f"{plural(len(self.report.before), 'work was', 'works were')} finished in an earlier run")
+            were = plural(len(self.report.before), "piece of work was", "pieces of work were")
+            self._tell("before", f"{were} finished in an earlier run")
 
     def _best_first(self) -> None:
         """The look is found on the first of the pictures that share it. Where nothing tells which recording is the best (files
@@ -224,7 +225,7 @@ class _Run:
 
     # -- one piece ---------------------------------------------------------------------------------
     def _one(self, p: Piece) -> None:
-        self.job.step(self.gone / self.total, p.title)
+        self.job.step(self.at, p.title)
         why = self._cannot(p)
         if why:
             p.state, p.problem = "left out", why
@@ -236,7 +237,9 @@ class _Run:
         p.state, p.without = "running", [q.stem for q in p.needs if q.project is None]
         self._tell("start", p.title, p)
         t0 = time.perf_counter()
-        part = self.job.part(self.gone / self.total, min(1.0, (self.gone + p.seconds) / self.total))
+        rest = sum(self._takes(q) for q in self.pieces if q is p or not q.ended)
+        start, self.at = self.at, min(1.0, self.at + (1 - self.at) * self._takes(p) / max(rest, 1e-9))
+        part = self.job.part(start, self.at)
         try:
             key = key_of(p, self.plan.options, self.store)
             state.begin(key, p)
@@ -257,7 +260,7 @@ class _Run:
                 raise _Halt(gone, away=True) from e
             self._failed(p, e)
             if is_full(e):
-                raise _Halt(f"The disk with {p.folder} is full. Make room and start again: what is finished stays") from e
+                raise _Halt(f"{full_text(p.folder)}. What is finished stays") from e
             return
         p.state = "done"
         self.report.made.append(p)
@@ -265,6 +268,9 @@ class _Run:
             self.speeds.learn(p.what, p.units, p.took)
         said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else [])
         self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({p.took:.0f} s)", *said]), p)
+
+    def _takes(self, p: Piece) -> float:
+        return self.speeds.seconds(p.what, p.units)
 
     def _away(self, p: Piece) -> str:
         """Why nothing at all can be read or written any more, "" when it can."""
@@ -350,10 +356,10 @@ class _Run:
         from ..mosaic.make import make_mosaic
         tiles = [q for q in p.needs if q.project is not None]
         files = [p.mosaic.file] if p.mosaic is not None and p.mosaic.file is not None else []
-        made = make_mosaic([*files, *(q.project for q in tiles)], p.folder, job)
+        made = make_mosaic([*files, *(q.project for q in tiles)], p.folder, _late(job, 0.8, 0.1))
         for kind in set(made.files) - set(p.keep):  # (it writes them all)
             made.files.pop(kind).unlink(missing_ok=True)
-        p.files = {k: Path(f) for k, f in made.files.items()}
+        p.files = _renamed({k: Path(f) for k, f in made.files.items()}, self._mosaic_name(p, made.stack))
         notes = [t for t in made.notes if not t.startswith("The mosaic will be ")]  # (it is there now)
         p.notes += notes[-1:] + notes[:-1]  # (how well the tiles fit is said last)
         detail = made.picture.detail_arcsec
@@ -361,6 +367,11 @@ class _Run:
         gone = [q.title for q in p.needs if q.project is None]
         if gone:
             p.notes.append(f"Missing in it: {', '.join(gone)}")
+
+    def _mosaic_name(self, p: Piece, stack: Stack) -> str:
+        """As the Mosaic tab names it: by the stack's own time."""
+        from ..io.save import winjupos_name
+        return winjupos_name(stack.time, self.row_of[id(p)].name, "mosaic") if stack.time is not None else p.stem
 
     def _stacks(self, p: Piece, job: Job) -> Iterator[tuple[Piece, Stack]]:
         there = [q for q in p.needs if q.project is not None]
@@ -426,7 +437,7 @@ class _Run:
         if self.on_event is None:
             return
         left = sum(self.speeds.seconds(q.what, q.units) for q in self.pieces if not q.ended and q.state != "running")
-        self.on_event(Event(kind, text, p, self.row_of.get(id(p)) if p else None, min(1.0, self.gone / self.total), left))
+        self.on_event(Event(kind, text, p, self.row_of.get(id(p)) if p else None, self.at, left))
 
 
 def _which_way(stacks: list[Stack], job: Job) -> list[str]:
@@ -507,18 +518,28 @@ def _there(folder: Path) -> bool:
         return False
 
 
-def below(e: BaseException | None) -> OSError | None:
-    """The system's own error in or under an error of ours."""
-    while e is not None and not isinstance(e, OSError):
-        e = e.__cause__
-    return e
+def _late(outer: Job, at: float, to: float) -> Job:
+    """A job for work that says it is `at` when it has only done `to` of its time: joining tiles that are stacked already
+    begins at 80 % of the mosaic's own count."""
+    def on(done: float, text: str) -> None:
+        outer.step(done * to / at if done < at else to + (done - at) * (1 - to) / (1 - at), text or None)
+
+    inner = Job(on)
+    inner._stop = outer._stop
+    return inner
 
 
-def is_full(e: BaseException) -> bool:
-    """The disk is full, or what the user may use of it."""
-    o = below(e)
-    full = errno.ENOSPC, getattr(errno, "EDQUOT", -1)
-    return o is not None and (o.errno in full or getattr(o, "winerror", 0) in (39, 112, 1295))
+def _renamed(files: dict[str, Path], stem: str) -> dict[str, Path]:
+    """The files of one piece of work under another name, the same for all of them; never over a file that is there."""
+    from ..pipeline import PROJECT, free_stem
+    ends = {"picture": ".png", "stack": "-stack.tif", "project": PROJECT}
+    if not files or any(k not in ends or not f.name.endswith(ends[k]) for k, f in files.items()):
+        return files
+    folder = next(iter(files.values())).parent
+    if all(f.name == stem + ends[k] for k, f in files.items()):
+        return files
+    stem = free_stem(folder, stem)
+    return {k: f.rename(folder / (stem + ends[k])) for k, f in files.items()}
 
 
 def is_plain(e: BaseException) -> bool:
@@ -536,7 +557,7 @@ def in_words(e: BaseException) -> str:
     if isinstance(e, FileNotFoundError):
         return f"{e.filename or 'A file'} is not there any more. Was it moved, or the disk taken out?"
     if is_full(e):
-        return "The disk is full"
+        return str(e) if "is full" in str(e) else full_text()
     if isinstance(e, OSError):
         return e.strerror or str(e)
     if isinstance(e, ImportError):

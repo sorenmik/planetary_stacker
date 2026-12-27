@@ -18,8 +18,9 @@ from planetary_imager.imaging.ser import SerWriter
 from planetary_stacker.jobs import Job, Stopped
 from planetary_stacker.night import judge
 from planetary_stacker.night.items import BROKEN, CLOUDS, CUT, DROPPED, FEW, FOCUS, OVER, TIMES
-from planetary_stacker.night.quick import filter_in, read_item
+from planetary_stacker.night.quick import filter_in, read_item, stem_of
 from planetary_stacker.night.scan import height_of, scan_folder
+from planetary_stacker.night.watch import _being_written
 
 T0 = datetime(2026, 12, 26, 21, 39, tzinfo=timezone.utc).timestamp()
 SITE = (50.0, 10.0)  # made up
@@ -186,6 +187,8 @@ def test_a_damaged_list_of_tiles(tmp_path):
     mosaic(tmp_path, T0).write_text('{"tiles": [{"index"')
     n = scan_folder(tmp_path)
     assert "tiles.json" in n.notes[0] and len(n.mosaics) == 1 and n.mosaics[0].file is None
+    # in plain words, once, and without Python's own ("Expecting ',' delimiter: line 1 column 20")
+    assert len(n.notes) == 1 and "is damaged" in n.notes[0] and "Expecting" not in n.notes[0] and "column" not in n.notes[0]
 
 
 def test_nights_are_split_at_long_breaks(tmp_path):
@@ -315,6 +318,19 @@ def test_a_recording_that_was_broken_off(tmp_path):
     os.utime(part, (time.time() - 600,) * 2)
     [i] = scan_folder(tmp_path).recordings
     assert i.usable and i.frames in (249, 250) and "broken off" in i.problems[0]
+
+
+def test_the_imagers_second_name_for_a_growing_file(tmp_path):
+    """Beside a file left behind from the same second the imager's file is called .recording-123.ser_1.part."""
+    p = record(tmp_path, T0, txt=False, log=False)
+    raw = p.read_bytes()[:178 + 250 * 24 * 32 + 11]
+    p.unlink()
+    part = tmp_path / ".recording-123.ser_1.part"
+    part.write_bytes(raw)
+    assert scan_folder(tmp_path).now == [part] and list(_being_written(tmp_path)) == [part]
+    os.utime(part, (time.time() - 600,) * 2)
+    [i] = scan_folder(tmp_path).recordings
+    assert i.usable and "broken off" in i.problems[0] and stem_of(part) == ".recording-123"
 
 
 # --- heights ------------------------------------------------------------------------------------------------------------------

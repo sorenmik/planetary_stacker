@@ -12,11 +12,12 @@ from statistics import median
 import numpy as np
 
 from ..model import Picture, Stack
-from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, Item, Night, Problem, plural
+from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, SERIOUS, Item, Night, Problem, plural
 
 NEAR_S = 45 * 60.0  # recordings this near in time are compared
 FEWEST = {"moon": 50, "sun": 50}  # frames
 FEWEST_PLANET = 300
+MUCH_WORSE = 1.6  # times the usual seeing of the group: not added up
 WHITE = 0.97  # of full scale: a pixel of the stack this bright was at the end of the scale in most frames
 
 
@@ -100,6 +101,17 @@ def _against(i: Item, same: list[Item]) -> list[Problem]:
         return [Problem(f"Much less sharp than the recordings before and after ({100 * c.median / sharp:.0f} %): "
                         "out of focus, or a spell of bad air", FOCUS)]
     return []
+
+
+def worth_adding(items: Sequence[Item]) -> list[Item]:
+    """Those of some recordings that are turned and added up: not the ones with clouds or another serious problem, nor those
+    with much worse seeing than the others. The rule of the Derotate tab ("Leave out clouds and very poor seeing")."""
+    good = [i for i in items if not any(p.kind in SERIOUS for p in i.problems)]
+    seeing = sorted(i.seeing for i in good if i.seeing)
+    if len(seeing) > 2:
+        most = MUCH_WORSE * seeing[len(seeing) // 2]
+        good = [i for i in good if (i.seeing or 0) <= most]
+    return good
 
 
 def score(i: Item, among: Sequence[Item] = ()) -> float:

@@ -32,7 +32,7 @@ from ..io.names import object_of
 from ..jobs import Job
 from ..model import FinishSettings, Meta, Picture, Stack
 from .items import body_name, plural
-from .scan import PART
+from .quick import is_part
 from .watch import _being_written
 
 EVERY_S = 2.0  # between two looks at the growing file
@@ -228,7 +228,7 @@ class _Finder:
                 continue
             fresh = time.time() - st.st_mtime < SILENT_S
             if (st.st_size > before if before is not None else fresh) or (self.where == p and p not in self.done):
-                found.append((p.name.lower().endswith(PART), st.st_mtime, p))
+                found.append((is_part(p), st.st_mtime, p))
         self._next = time.monotonic() + max(1.0, 30 * (time.monotonic() - t))
         return max(found)[2] if found else None
 
@@ -846,7 +846,7 @@ def _follow(r: _Recording, job: Job, show, frames, pictures, every: float, pictu
                 with contextlib.suppress(OSError, ValueError):
                     r.look()
             ended = True
-        part = r.g.path.name.lower().endswith(PART)  # (whole, but not renamed yet: the imager is about to do it)
+        part = is_part(r.g.path)  # (whole, but not renamed yet: the imager is about to do it)
         if (r.g.complete and not part) or t - r.grew > (SILENT_PART_S if part else SILENT_S):
             ended, name = True, name or r.g.path
         wanted = r.choose(0.9 * every if not ended else max(2 * every, 4.0))

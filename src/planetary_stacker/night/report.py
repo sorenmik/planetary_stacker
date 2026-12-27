@@ -106,8 +106,7 @@ def page(plan: Plan, report=None) -> str:
     items = {id(i): i for r in plan.rows for i in r.items}.values()
     names = list(dict.fromkeys(r.name for r in plan.rows))
     facts = [plural(len(items), "recording"), ", ".join(names), size_text(sum(i.size for i in items))]
-    if report is not None and report.made:
-        facts.append(f"{plural(len(report.made), 'picture')} made in {time_text(report.seconds)}")
+    facts.append(_made(plan, report))
     out = [f"<h1>{_t(title)}</h1><p class=muted>{_t(' · '.join(f for f in facts if f))}</p>"]
     if report is not None and report.halted:
         out.append(f"<p class=bad>{_t(report.halted)}</p>")
@@ -128,6 +127,21 @@ def page(plan: Plan, report=None) -> str:
             f"<meta name=viewport content=\"width=device-width, "
             f"initial-scale=1\"><title>{_t(title)}</title><style>{CSS}</style></head>\n"
             f"<body><main>\n{chr(10).join(out)}\n</main></body></html>\n")
+
+
+def _made(plan: Plan, report) -> str:
+    """"8 pictures and an animation, 5 of them made in this run": what there is to look at, not the stacks on the way to it
+    (a mosaic's tiles), and whenever it was made."""
+    there = [p for r in plan.rows for p in r.pieces if p.state in ("done", "before") and p.files]
+    stills = sum(p.what != "animation" and "picture" in p.files for p in there)
+    films = sum(p.what == "animation" for p in there)
+    parts = [plural(stills, "picture")] if stills else []
+    parts += ["an animation" if films == 1 else f"{films} animations"] if films else []
+    new = sum(p.state == "done" and (p.what == "animation" or "picture" in p.files) for p in there)
+    if not parts or report is None or not new:
+        return " and ".join(parts)
+    how = f"made in {time_text(report.seconds)}" if new == stills + films else f"{new} of them made in this run"
+    return f"{' and '.join(parts)}, {how}"
 
 
 # --- one object ---------------------------------------------------------------------------------------------------------------

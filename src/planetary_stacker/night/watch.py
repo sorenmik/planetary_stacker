@@ -14,7 +14,8 @@ from pathlib import Path
 from ..jobs import Job, Stopped
 from .items import Item, Mosaic, Night, plural
 from .plan import Options, Piece, Plan, Row, make_plan
-from .scan import PART, SKIP, scan_folder
+from .quick import is_part
+from .scan import SKIP, scan_folder
 from .speed import Speeds
 
 EVERY_S = 4.0  # between two looks
@@ -67,7 +68,7 @@ def _being_written(folder: Path) -> Iterator[Path]:
         folders[:] = [f for f in folders if f not in SKIP]
         for f in files:
             low = f.lower()
-            if low.endswith(PART):
+            if is_part(low):
                 yield Path(at) / f
             elif low.endswith((".ser", ".avi")):
                 p = Path(at) / f
@@ -139,9 +140,9 @@ class Watcher:
         """The recording is finished: the imager has written its .txt, or nobody has touched the file for a while."""
         if not i.stamp:
             return False
-        if i.path.with_suffix(".txt").exists() and not i.path.name.endswith(PART):
+        if i.path.with_suffix(".txt").exists() and not is_part(i.path):
             return True
-        if first or i.path.name.endswith(PART):  # (scan_folder has waited two minutes for a broken-off recording)
+        if first or is_part(i.path):  # (scan_folder has waited two minutes for a broken-off recording)
             return self.clock() - i.stamp[0][2] / 1e9 > SETTLED_S
         return self.clock() - self._stamps[i.path][1] >= SETTLED_S
 
@@ -218,6 +219,8 @@ def watch(folder: str | Path, options: Options | None = None, on_text: Callable[
                 w.failed(report.failed + report.left_out)
                 if report.stopped:
                     return 0
+                if report.halted:
+                    say(report.halted)
                 if report.halted and not report.away:  # (when the disk is gone the next look waits for it)
                     return 1
             _wait(job, max(every, 0.0 if any(p.state == "done" for p in plan.pieces) else 20 * (time.monotonic() - t0)))

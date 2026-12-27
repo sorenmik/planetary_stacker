@@ -251,9 +251,94 @@ def test_the_date_of_a_file_is_no_time_to_turn_by(folder):
     assert rows(make_plan(night, Options(page=False, said=said))) == {"Jupiter": "3 stacks → 1 derotated"}
 
 
+def test_clouds_and_very_poor_seeing_are_not_added_up(folder):
+    """As on the Derotate tab: what would only harm the sum is left out of it, and is still stacked by itself."""
+    seeing = [1.0, 1.1, 1.0, 2.5, 1.2, 1.1]
+    for k, s in enumerate(seeing):
+        record(folder, T0 + 150 * k, 60, frames=30, Seeing_arcsec=f"{s}", level=20.0 if k == 1 else 100.0)
+    plan = planned(folder)
+    [together] = [p for p in plan.rows[0].pieces if p.what == "derotated"]
+    assert plan.rows[0].becomes == "6 stacks → 1 derotated"
+    used = [i.path.name for i in together.sources]
+    items = plan.rows[0].items
+    assert items[1].has("clouds") and used == [items[k].path.name for k in (0, 2, 4, 5)] and "4 together" in together.title
+
+
+def test_one_place_for_the_results(folder, tmp_path):
+    """The whole night, and what the window makes of one recording, go to the same folder."""
+    from types import SimpleNamespace
+
+    from planetary_stacker.gui import backend
+    from planetary_stacker.night.plan import results_for
+    a = record(folder / "Jupiter/2026-12-26", T0 + 9000, frames=30)  # 00:09 on the 27th: still the night of the 26th
+    b = record(folder / "Jupiter/2026-12-26", T0, frames=30)
+    night, own = scan_folder(folder), tmp_path / "pictures"
+    plan = make_plan(night, Options(page=False, results=str(own)))
+    assert {p.folder for p in plan.pieces} == {own / "Jupiter" / "2026-12-26"}
+    for path in (a, b):
+        assert results_for(path, own, night) == own / "Jupiter" / "2026-12-26"
+        assert results_for(path, "", night) == results_for(path) == path.parent / "stacked"
+        assert backend.results_folder(path, SimpleNamespace(results="folder", results_folder=str(own)), night) == \
+            own / "Jupiter" / "2026-12-26"
+        assert backend.results_folder(path, SimpleNamespace(results="beside", results_folder=str(own)), night) == \
+            path.parent / "stacked"
+    assert results_for(tmp_path / "elsewhere.ser", own, night) == own  # (a file the night does not know)
+
+
+def test_what_the_window_made_of_several_is_not_made_again(folder, fakes):
+    """A derotated picture and a mosaic that were made by hand, from the same recordings stacked in the same way."""
+    from planetary_stacker.night.plan import recipe_of
+    paths = sequence(folder / "Jupiter", 3, frames=30)
+    mosaic(folder / "Moon", T0 - 9000, count=2)
+    plan = planned(folder)
+    for what, name in (("derotated", "2026-12-26-2145_0-Jupiter-derotated"), ("mosaic", "2026-12-26-1909_5-Moon-mosaic")):
+        [p] = [p for p in plan.pieces if p.what == what]
+        out = p.folder
+        out.mkdir(parents=True, exist_ok=True)
+        pipeline.save_project(out / f"{name}.stacker", fakes.stack(T0), recipe_of(p.sources[0]), [i.path for i in p.sources])
+        (out / f"{name}.png").write_bytes(b"picture")
+    plan = planned(folder)
+    by_hand = [p for p in plan.pieces if p.what in ("derotated", "mosaic")]
+    assert [p.state for p in by_hand] == ["before", "before"] and all(set(p.files) == {"project", "picture"} for p in by_hand)
+    report = run_plan(plan, recording_now=lambda: False)
+    assert not report.failed and fakes.joined == [] and fakes.films == [] and all(p in report.before for p in by_hand)
+    os.utime(paths[0], (time.time() + 60,) * 2)  # one of the recordings is newer than the picture: that one is not it
+    assert [p.state for p in planned(folder).pieces if p.what == "derotated"] == ["waiting"]
+
+
+def test_the_page_counts_what_there_is_to_see(folder, fakes, tmp_path):
+    sequence(folder / "Jupiter", 4, frames=30)
+    mosaic(folder / "Moon", T0 - 9000, count=3)
+    job = Job()
+    fakes.on_stack = lambda path: job.stop() if len(fakes.stacked) == 5 else None
+    assert run(folder, job=job)[0].stopped
+    fakes.on_stack = lambda path: None
+    plan = planned(folder, Options())
+    report = run_plan(plan, recording_now=lambda: False)
+    text = re.sub(r"<[^>]+>", " ", report.page.read_text(encoding="utf-8").split("</h1>")[1].split("</p>")[0])
+    # 4 of Jupiter, their derotated one and the mosaic; the three tiles are no pictures. Four were made before the stop
+    assert sum("picture" in p.files for p in plan.pieces if p.files) == 6 and len(report.made) < 9
+    assert "6 pictures, " in text and "of them made in this run" in text and "9 pictures" not in text
+
+
+def test_the_progress_is_never_at_its_end_while_something_runs(folder, fakes):
+    the_night(folder, 12)
+    seen = []
+    job = Job(lambda done, text: seen.append(done))
+    _, events = run(folder, Options(page=False), job=job)
+    starts = [e.at for e in events if e.kind == "start"]
+    assert seen == sorted(seen) and starts == sorted(starts) and max(starts) < 1 and seen[-1] == 1.0
+    # joining a mosaic's stacked tiles begins at 80 % of the mosaic's own count: that is the beginning of the work here
+    got = []
+    late = batch._late(Job(lambda done, text: got.append(round(done, 3))), 0.8, 0.1)
+    for done in (0.0, 0.4, 0.8, 0.9, 1.0):
+        late.step(done, "Joining")
+    assert got == [0.0, 0.05, 0.1, 0.55, 1.0]
+
+
 def test_other_scales_are_not_mixed(folder):
     for k in range(4):
-        record(folder, T0 + 200 * k, 90, ImageScale_arcsec_px=0.1 if k % 2 else 0.2, frames=30)
+        record(folder, T0 + 200 * k, 90, ImageScale_arcsec_px=4.0 if k % 2 else 8.0, frames=30)  # (small: not cut off)
     plan = planned(folder)
     assert plan.rows[0].becomes == "4 stacks → 2 derotated"
     assert len({p.look for p in plan.rows[0].pieces if p.what == "picture"}) == 2
@@ -494,6 +579,8 @@ def test_stopped_in_the_middle_and_started_again(folder, fakes):
     fakes.on_stack = lambda path: job.stop() if len(fakes.stacked) == 3 else None
     report, events = run(folder, job=job)
     assert report.stopped and len(report.made) == 2 and events[-1].kind == "end" and "Stopped" in report.as_text()
+    assert sum("Stopped" in line for e in events for line in str(e).splitlines()) == 1  # one line for one stop
+    assert str(events[-1]) == "Stopped: 2 pieces of work finished in a minute. The next run goes on from here"
     assert not (folder / "stacked" / LOCK).exists() and State(folder / "stacked").working is None
     fakes.on_stack = lambda path: None
     report, _ = run(folder)
@@ -611,6 +698,7 @@ def test_two_programs_in_one_folder(folder, fakes):
     other.open()
     report, _ = run(folder)
     assert "Another Planetary Stacker" in report.halted and not report.made
+    assert sum("Another Planetary Stacker" in line for e in _ for line in str(e).splitlines()) == 1  # said once
     other.close()
     assert len(run(folder)[0].made) == 3
 
@@ -637,7 +725,7 @@ def test_a_full_disk_told_by_the_saving(folder, fakes, monkeypatch):
 
     monkeypatch.setattr(pipeline, "write_results", write_results)
     report, _ = run(folder)
-    assert "is full" in report.halted and len(fakes.stacked) == 1 and report.failed[0].problem == "The disk is full"
+    assert "is full" in report.halted and len(fakes.stacked) == 1 and report.failed[0].problem.startswith("The disk is full. Make room")
 
 
 def test_the_disk_goes_away_in_the_middle(folder, fakes, monkeypatch):
@@ -982,5 +1070,5 @@ def test_only_the_picture_of_a_mosaic(folder, fakes):
     mosaic(where, T0, count=2)
     plan = planned(folder, Options(page=False, keep="pictures"))
     run_plan(plan)
-    assert sorted(p.name for p in (where / "stacked").iterdir()) == ["mosaic-1.png", FILE]
+    assert sorted(p.name for p in (where / "stacked").iterdir()) == ["2026-12-26-2139_0-Moon-mosaic.png", FILE]  # (as the tab)
     assert all(p.state == "before" for p in planned(folder, Options(page=False, keep="pictures")).pieces)

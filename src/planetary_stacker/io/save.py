@@ -5,6 +5,7 @@ is written under another name first), and what comes out can be read by other pr
 """
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -29,6 +30,25 @@ JPEG_QUALITY = 95
 
 class SaveError(ValueError):
     """Why nothing was saved, for the user."""
+
+
+def below(e: BaseException | None) -> OSError | None:
+    """The system's own error in or under an error of ours."""
+    while e is not None and not isinstance(e, OSError):
+        e = e.__cause__
+    return e
+
+
+def is_full(e: BaseException) -> bool:
+    """The disk is full, or what the user may use of it."""
+    o = below(e)
+    full = errno.ENOSPC, getattr(errno, "EDQUOT", -1)
+    return o is not None and (o.errno in full or getattr(o, "winerror", 0) in (39, 112, 1295))
+
+
+def full_text(folder: str | Path | None = None) -> str:
+    """The one sentence for a full disk, wherever it is noticed."""
+    return f"The disk{f' with {folder}' if folder else ''} is full. Make room, or choose another folder for the results"
 
 
 # --- names and safe writing ---------------------------------------------------------------------------------------------------
@@ -88,7 +108,8 @@ def write_new(path: str | Path, write: Callable[[BinaryIO], object], replace: bo
             return path
         return _give_name(part, path)
     except OSError as e:
-        raise SaveError(f"{path.name} could not be saved in {path.parent}: {e.strerror or e}") from e
+        why = f". {full_text(path.parent)}" if is_full(e) else f" in {path.parent}: {e.strerror or e}"
+        raise SaveError(f"{path.name} could not be saved{why}") from e
     finally:
         part.unlink(missing_ok=True)
 

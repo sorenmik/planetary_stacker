@@ -22,6 +22,8 @@ FOCUS = "out of focus"
 TIMES = "times"
 OTHER = "other"
 
+NO_TIME = "Without a time"  # the name of the "night" of recordings whose time nobody knows
+
 SERIOUS = (BROKEN, CLOUDS, OVER, CUT, FOCUS)  # shown in red; the others are worth knowing
 
 

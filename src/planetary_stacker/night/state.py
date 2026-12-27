@@ -115,8 +115,11 @@ class State:
         if self._lock is not None:
             self._lock.close()
             self._lock = None
-            with contextlib.suppress(OSError):
-                (self.folder / LOCK).unlink()
+            # Windows refuses to delete it while another program has it open. Elsewhere it would go from under a program that
+            # has just taken it, and a third one could come in with a new file: there it stays, empty.
+            if os.name == "nt":
+                with contextlib.suppress(OSError):
+                    (self.folder / LOCK).unlink()
 
     # -- one piece of work -----------------------------------------------------------------------
     def begin(self, key: str, p: Piece) -> None:
@@ -216,6 +219,35 @@ class State:
         self.save()
 
 
+def by_hand(p: Piece, results, store=None) -> bool:
+    """Whether this derotated picture or mosaic was made in the window: from the same recordings, stacked in the same way,
+    after they were last changed. Then `p` gets its files. results: the pictures the scan has found (`Night.results`)."""
+    from ..pipeline import read_project_head
+    if p.what not in ("derotated", "mosaic"):
+        return False
+
+    def stacking(d: dict) -> dict:  # (which processor did it, and what a tile is stacked as, changes nothing to see)
+        return {k: v for k, v in d.items() if k not in ("device", "surface")}
+
+    names = sorted(i.path.name for i in p.sources)
+    for r in sorted(results, key=lambda r: -(r.made or 0.0)):
+        if r.key or sorted(r.sources) != names or f"-{p.what}" not in r.path.name:
+            continue
+        try:
+            if (r.made or 0.0) < max(i.path.stat().st_mtime for i in p.sources):
+                continue
+            if stacking(read_project_head(r.path)["recipe"]["stack"]) != stacking(stacking_of(p, store).to_json()):
+                continue
+        except Exception:  # noqa: BLE001, S112  (gone since the scan, or damaged)
+            continue
+        base = r.path.name[:-len(PROJECT)]
+        beside = {"picture": r.path.with_name(base + ".png"), "stack": r.path.with_name(base + "-stack.tif")}
+        p.files = {k: f for k, f in beside.items() if f.exists()} | {"project": r.path}
+        p.project, p.state, p.notes = r.path, "before", ["Made in the window"]
+        return True
+    return False
+
+
 def mark_finished(plan: Plan, store=None) -> None:
     """Pieces that were made in an earlier run get the state "before". From the last to the first: whether a stack is still
     needed is known only when the works made from it have been looked at."""
@@ -228,5 +260,6 @@ def mark_finished(plan: Plan, store=None) -> None:
             done = states[p.folder].take(key_of(p, plan.options, store), p, id(p) in needed)
         except OSError:
             done = False
+        done = done or by_hand(p, plan.night.results, store)
         if not done and p.on and not p.waits:
             needed |= {id(q) for q in p.needs}

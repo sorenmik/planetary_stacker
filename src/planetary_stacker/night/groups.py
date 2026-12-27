@@ -6,7 +6,7 @@ import re
 from pathlib import Path, PureWindowsPath
 from statistics import median
 
-from .items import CLOUDS, Capture, FilterSet, Item, Mosaic, Night, Sequence, Span, Tile, by_time, utc_date
+from .items import CLOUDS, NO_TIME, Capture, FilterSet, Item, Mosaic, Night, Sequence, Span, Tile, by_time, utc_date
 
 NIGHT_GAP_S = 6 * 3600.0  # a longer break: the next night
 CUT_GAP_S = 5.0  # the parts of a cut capture follow each other at once; this much when a frame or a slow disk came in between
@@ -43,7 +43,7 @@ def spans(items: list[Item]) -> list[Span]:
         out[-1].end = max(out[-1].end, i.end or i.start)
     without = [i for i in items if i.start is None]
     if without:
-        out.append(Span("Without a time", without))
+        out.append(Span(NO_TIME, without))
     return out
 
 
@@ -172,8 +172,13 @@ def mosaics(items: list[Item], tile_lists: list[Path], notes: list[str]) -> list
     for path in tile_lists:
         try:
             out.append((path, read_tiles(path)))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            notes.append(f"{path.name}, the list of a mosaic's tiles, cannot be read: {e}")
+        except OSError as e:
+            note = f"{path.name}, the list of a mosaic's tiles, cannot be read ({e.strerror or e})"
+            notes += [note] if note not in notes else []
+        except (ValueError, KeyError, TypeError, AttributeError):
+            note = (f"{path.name}, the list of a mosaic's tiles, is damaged: it was not written to its end, or it was changed "
+                    f"by hand. Its tiles are put together by their names and times instead")
+            notes += [note] if note not in notes else []
     out.sort(key=lambda m: m[1].started or 0.0)
     taken: set[int] = set()
     by_name: dict[str, list[Item]] = {}

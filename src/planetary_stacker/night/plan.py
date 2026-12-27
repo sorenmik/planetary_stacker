@@ -16,7 +16,7 @@ from statistics import median
 
 from . import judge
 from .groups import runs
-from .items import FilterSet, Item, Mosaic, Night, Span, body_name, plural, utc_hm
+from .items import NO_TIME, FilterSet, Item, Mosaic, Night, Span, body_name, plural, utc_date, utc_hm
 from .quick import stem_of
 from .speed import Speeds
 
@@ -246,7 +246,7 @@ class Plan:
     def as_text(self) -> str:
         n = self.night
         out = [f"{n.folder}: {plural(len(n.recordings), 'recording')}, {size_text(n.size)}"]
-        table = [("", "Object", "Time (UT)", "Recorded", "Size", "Becomes", "Takes about")]
+        table = [("", "Object", "Time (UTC)", "Recorded", "Size", "Becomes", "Takes about")]
         for r in self.rows:
             when = f"{r.night} {r.when}" if r.start is not None else ""
             ended = [p for p in r.pieces if p.on and p.state == "before"]
@@ -388,11 +388,30 @@ def _title(row: Row, i: Item) -> str:
 
 
 def _folder(i: Item, row: Row, options: Options) -> Path:
+    return _place(i.path, options.results, row.name, row.night)
+
+
+def _place(recording: Path, results: str | Path | None, name: str, night: str) -> Path:
     from ..pipeline import results_folder
-    if not options.results:
-        return results_folder(i.path)
+    if not results:
+        return results_folder(recording)
     from planetary_imager.capture.naming import safe
-    return Path(options.results) / safe(row.name) / safe(row.night)
+    return Path(results) / safe(name) / safe(night)
+
+
+def results_for(recording: str | Path, results: str | Path | None = None, night: Night | None = None) -> Path:
+    """Where everything made from a recording goes, whoever makes it (this one, derotated, mosaic, animation, whole night):
+    beside it in `stacked`; or, with a folder of the user's own for the results, in `folder/Object/date of the night`, as the
+    imager lays out its recordings. night: the scan the recording is in; without it, or for a file that is not in it, the
+    user's folder itself."""
+    recording = Path(recording)
+    i = night.find(recording) if night is not None and results else None
+    if i is None:
+        from ..pipeline import results_folder
+        return Path(results) if results else results_folder(recording)
+    span = next((s for s in night.nights if any(j is i for j in s.items)), None)
+    label = span.label if span is not None else NO_TIME if i.start is None else utc_date(i.start)
+    return _place(recording, results, body_name(i.object) or i.target or "Not known", label)
 
 
 def _stem(pieces_items: list[Item], row: Row, tag: str) -> str:
@@ -435,7 +454,8 @@ def _together(row: Row, members: list[Piece], options: Options, look: str) -> tu
     for run in runs([m.sources[0] for m in members]):
         some = [of[id(i)] for i in run]
         if planet and options.make_derotated:
-            turned += _best_first([derotated(g) for g in _close(some, longest) if len(g) > 1])
+            groups = [_worth_adding(g) for g in _close(some, longest)]
+            turned += _best_first([derotated(g) for g in groups if len(g) > 1])
         if options.make_animation and len(some) >= ANIMATE:
             # (from the single stacks: the animation turns and adds up the neighbours of each moment itself, and leaves out the
             # bad ones)
@@ -471,6 +491,12 @@ def _close(some: list[Piece], longest: float) -> list[list[Piece]]:
         middle = (_begins(m) + _ends(m)) / 2 - _begins(some[0])
         out[min(parts - 1, int(middle // share)) if share > 0 else 0].append(m)
     return [g for g in out if g]
+
+
+def _worth_adding(group: list[Piece]) -> list[Piece]:
+    """Without those that would only harm the sum: clouds or another serious problem, or much worse seeing than the others."""
+    good = {id(i) for i in judge.worth_adding([i for m in group for i in m.sources])}
+    return [m for m in group if all(id(i) in good for i in m.sources)]
 
 
 def _best_first(pieces: list[Piece]) -> list[Piece]:
