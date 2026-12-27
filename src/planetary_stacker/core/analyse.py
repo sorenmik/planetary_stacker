@@ -271,8 +271,18 @@ class _Measure:
         to_frame = np.array([[c / q, 0, (at_x + 0.5) / q - 0.5], [0, c / q, (at_y + 0.5) / q - 0.5]], np.float32)
         local = cv2.warpAffine(eb, to_frame, (self.gx, self.gy), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
                                borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-        # and the brightness of each cell, for what flies through the picture (crossings)
-        gs = cv2.resize(g2[:sh * q, :sw * q], (sw, sh), interpolation=cv2.INTER_AREA) if q > 1 else g2
+        # and the brightness of each cell, for what flies through the picture (crossings): of the whole frame, not of the
+        # box around the planet. The box ends on another pixel when the planet moves a little, and what lies beyond it was
+        # filled in from its edge: the cells at the limb then jumped in brightness, and were taken for crossings
+        q = max(1, c // 4)
+        sh, sw = h // q, w // q
+        everything = g2 if (x1 - x0, y1 - y0) == (w, h) else lum
+        if q > 1 and sh >= 4 and sw >= 4:
+            gs = cv2.resize(everything[:sh * q, :sw * q], (sw, sh), interpolation=cv2.INTER_AREA)
+        else:
+            gs, q = everything, 1
+        at_x, at_y = (c - 1) / 2 + (cx - self.x0), (c - 1) / 2 + (cy - self.y0)
+        to_frame = np.array([[c / q, 0, (at_x + 0.5) / q - 0.5], [0, c / q, (at_y + 0.5) / q - 0.5]], np.float32)
         k = max(1, c // q) | 1
         light = cv2.warpAffine(cv2.blur(gs, (k, k), borderType=cv2.BORDER_REPLICATE), to_frame, (self.gx, self.gy),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)

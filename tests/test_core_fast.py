@@ -242,3 +242,62 @@ def test_colours_far_apart_are_found_when_they_lie_as_the_air_puts_them():
     same_side.frames[:, 1::2, 1::2] = np.roll(rec.frames[:, 1::2, 1::2], 8, axis=2)  # blue 16 px over: now where red is
     shift = stack_recording(same_side, StackSettings(percent=100, colour="debayer")).info["colour_shift_px"]
     assert shift["red"] == [0.0, 0.0] and shift["blue"] == [0.0, 0.0]
+
+
+# found by the review ----------------------------------------------------------------------------------------------------------
+
+
+def test_a_disk_that_hardly_moves_has_no_crossings():
+    """The box around the planet ends on another pixel now and then; the cells at the limb must not jump with it."""
+    rng = np.random.default_rng(3)
+    h, w, radius = 440, 460, 190.0
+    yy, xx = np.mgrid[:h, :w].astype(np.float32)
+    r = np.hypot(xx - (w - 1) / 2, yy - (h - 1) / 2)
+    glow = 0.1 * np.exp(-np.clip(r - radius, 0, None) / 10.0) * (r >= radius)
+    truth = 0.03 + 0.5 * (r < radius) * np.sqrt(np.clip(1 - (r / radius) ** 2, 0, 1)) ** 0.3 + glow
+    truth *= 1 + 0.3 * cv2.GaussianBlur(rng.standard_normal((h, w)).astype(np.float32), (0, 0), 3)
+    truth = cv2.GaussianBlur(truth.astype(np.float32), (0, 0), 3.0)
+    frames = []
+    for _ in range(240):
+        f = see(truth, *rng.normal(0, 0.4, 2)) + 0.008 * rng.standard_normal((h, w)).astype(np.float32)
+        frames.append(np.clip(np.round(f * 255), 0, 255).astype(np.uint8))
+    a = analyse(Memory(np.array(frames)))
+    assert not a.surface and a.good.all()
+    assert a.crossed is None, np.nonzero(a.crossed.reshape(a.n, -1).any(1))[0]
+    whole, _ = stacker.frame_weights(a, 100.0, same_frames=True)
+    assert (whole > 0).all()  # (28 of the 240 frames were left out)
+    for k, i in enumerate(range(80, 84)):  # and a real crossing is still seen
+        cv2.line(frames[i], (60 + 90 * k, 300), (150 + 90 * k, 270), 12, 9)
+    b = analyse(Memory(np.array(frames)))
+    assert b.crossed is not None and np.nonzero(b.crossed.reshape(b.n, -1).any(1))[0].tolist() == [80, 81, 82, 83]
+
+
+def test_the_halves_do_not_count_the_patches_at_the_same_time():
+    """Two threads adding to the same array at once lose some of what they add (NumPy lets go of the GIL for long arrays)."""
+    import time
+
+    from planetary_stacker.jobs import Job
+
+    class Watched(np.ndarray):
+        inside = most = 0
+
+        def __iadd__(self, other):
+            Watched.inside += 1
+            Watched.most = max(Watched.most, Watched.inside)
+            time.sleep(0.003)
+            out = super().__iadd__(other)
+            Watched.inside -= 1
+            return out
+
+    rec, _, _ = recording(n=60)
+    a = analyse(rec)
+    run = stacker._Run(rec, StackSettings(), a, None, None)
+    watch = run.watch_bending
+
+    def watched(local: bool) -> None:
+        watch(local)
+        run.patch_off = run.patch_off.view(Watched)
+
+    run.watch_bending = watched
+    run.references(stacker.frame_weights(a, 100.0)[0], Job())
+    assert Watched.most == 1

@@ -178,6 +178,7 @@ class _Run:
                 self.in_box[:] = 1
         self.shift = np.zeros((3, 2), np.float32)  # where red, green, blue are found against green
         self.locks = (threading.Lock(), threading.Lock())
+        self.patch_lock = threading.Lock()
         self.ms: dict[str, float] = {}
         self.ms_lock = threading.Lock()
         self.match, self.bend, self.far = [], [], []
@@ -236,6 +237,7 @@ class _Run:
                     self.bend_sum[hf][0] += vx
                     self.bend_sum[hf][1] += vy
                     self.bend_sum[hf][2] += 1
+                with self.patch_lock:  # both halves add to these: one lock for both
                     self.patch_off += off
                     self.patch_found += conf > 0
             if final and self.mean_bend is not None:
