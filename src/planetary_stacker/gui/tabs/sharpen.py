@@ -159,7 +159,7 @@ class SharpenTab(Tab):
         self.what.changed.connect(self._other_what)
         c.add(self.what, None)
         c.add(note("Only this changes from picture to picture. The rest stays as it is.", muted=False))
-        c = self._card(v, "What is real detail")
+        self.eye_detail_card = c = self._card(v, "What is real detail")
         self.eye_detail = DetailGraph()
         c.add(self.eye_detail)
         self.past = note()
@@ -360,6 +360,7 @@ class SharpenTab(Tab):
         self.recipe_b.setEnabled(p is not None)
         name = backend.body_name(p.object) if p is not None else ""
         self.eye_night.setVisible(n > 1)
+        name = f"the {name}" if p is not None and p.object in ("sun", "moon") else name
         self.eye_recipe.setText(f"Remember it for {name or 'such recordings'} with this telescope and camera")
 
     def _only_what_works(self, p, pic) -> None:
@@ -374,7 +375,7 @@ class SharpenTab(Tab):
         # (no edge in the picture: nothing to keep clean)
         self.edge_card.setVisible(not sun and not (self.finishing.clean_limb and pic is not None
                                                    and pic.info.get("clean_edges") == "none"))
-        self.eye_detail.setVisible(graph)
+        self.eye_detail_card.setVisible(graph)
 
     def _show_layers(self, p, scale: float | None) -> None:
         sizes = backend.layer_sizes(p.stack) if p is not None and p.stack is not None else [2.0 * 2 ** k for k in range(LAYERS)]

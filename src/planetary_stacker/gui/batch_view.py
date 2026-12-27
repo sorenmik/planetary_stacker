@@ -329,6 +329,7 @@ class BatchView(QWidget):
         if r is not None:
             r.on = on
             self.refresh()
+            self.session.plan_changed.emit()  # (the line under the timeline counts the rows that are on)
 
     def _picked(self) -> None:
         if self._filling:
@@ -350,5 +351,5 @@ class BatchView(QWidget):
         todo = [p for p in plan.pieces if not p.ended]
         if not todo:
             return "Done: everything in this night is made", ""
-        return (f"{len(todo)} pieces of work, about {time_text(plan.seconds)}. Press “Whole night” to begin",
+        return (f"{len(todo)} piece{'s' if len(todo) != 1 else ''} of work, about {time_text(plan.seconds)}. Press “Whole night” to begin",
                 f"results: about {size_text(plan.bytes)}")

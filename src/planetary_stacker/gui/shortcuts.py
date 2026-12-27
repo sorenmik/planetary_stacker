@@ -176,7 +176,9 @@ class Shortcuts(QObject):
     def _sharpness(self, d: float) -> None:
         p = self.win.session.current
         if p is None or p.stack is None:
-            self.win.say("Sharpness: stack the recording first (R)")
+            busy = p is not None and self.win.session.work.busy(f"stack {p.key}")
+            self.win.say("Sharpness: wait until the recording is stacked" if busy else
+                         "Sharpness: stack the recording first (R)")
             return
         self.win.sharpen.step(d)
         v = p.finish_settings.strength
@@ -220,10 +222,21 @@ class Shortcuts(QObject):
 
     def compare(self) -> None:
         view = self.win.view
+        if not self._picture():
+            return
         self.win.bar.set_compare("after" if view.compare == "split" else "split")
         self.win.say("Before and after" if view.compare == "split" else "Only the result")
 
+    def _picture(self) -> bool:
+        """Is there a picture that these keys can change the view of?"""
+        if self.win.stage.currentWidget() is self.win.view and self.win.view.has_picture():
+            return True
+        self.win.say("There is no picture yet")
+        return False
+
     def _colour(self, step: int) -> None:
+        if not self._picture():
+            return
         self.win.say("This picture has no colours" if self.win.view.grey() else self.win.bar.next_channel(step))
 
     def next_colour(self) -> None:

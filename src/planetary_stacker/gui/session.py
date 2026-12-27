@@ -139,6 +139,7 @@ class Session(QObject):
         self.plan = None  # night.plan.Plan of what is to be done
         self.running = False  # the whole night is being made
         self.tries: dict[str, int] = {}  # tiles recorded more than once: the first try's path -> which one the user wants
+        self._saved: dict[str, tuple] = {}  # what was written of a piece the last time: (what was asked for, the files)
         self.film: backend.Film | None = None
         self._soon.connect(self._call, Qt.ConnectionType.QueuedConnection)
 
@@ -165,7 +166,9 @@ class Session(QObject):
             self.film = self.plan = None
             self._undo.clear()
             self._redo.clear()
-            self.span, self.object = max(0, len(night.nights) - 1), ""
+            timed = [k for k, n in enumerate(night.nights) if getattr(n, "start", None) is not None]
+            self.span, self.object = timed[-1] if timed else max(0, len(night.nights) - 1), ""  # ("Without a time" is last)
+            self._saved = {}
         for i in night.recordings:
             key = str(i.path)
             if key in self.pieces:
@@ -445,7 +448,7 @@ class Session(QObject):
                         if name in from_file:
                             stack.meta[name] = from_file[name]
                         if name == "scale":
-                            stack.scale = stack.meta.get_value("scale")
+                            stack.scale = backend.own_scale(stack)
                 backend.know(stack, known)
                 stack.info.pop("moon", None)
                 backend.place(stack)
@@ -556,21 +559,32 @@ class Session(QObject):
             job.step(0.92, "Sharpening")
             look = backend.Look(stack)
             picture = look.finish(finish, job.part(0.92, 0.97))
-            files = []
+            files, not_saved, where, stem = [], "", backend.results_folder(p.path, self.settings), p.file_name
             if save:
                 job.step(0.97, "Saving")
-                recipe = backend.make_recipe(p.object, settings, finish, name)
-                files = backend.save_results(stack, picture, recipe, [p.path], backend.results_folder(p.path, self.settings),
-                                             p.file_name, self.keep())
+                try:
+                    recipe = backend.make_recipe(p.object, settings, finish, name)
+                    files = backend.save_results(stack, picture, recipe, [p.path], where, stem, self.keep())
+                except (OSError, ValueError) as e:  # (the picture is worth more than its file: it stays)
+                    not_saved = plain(e)
             self.working.discard(p.key)
-            return stack, notes, look, picture, look.before(picture.settings), backend._as_screen(picture.image), files
+            return (stack, notes, look, picture, look.before(picture.settings), backend._as_screen(picture.image), files,
+                    not_saved, _signature(where, stem, self.keep(), None))
 
         def took(got: tuple) -> None:
-            stack, notes, look, picture, before, after, files = got
+            stack, notes, look, picture, before, after, files, not_saved, signature = got
             self.took(p, stack, look, picture, before, after, settings, notes)
             p.unsaved = not files
             p.project = next((f for f in files if f.suffix == backend.PROJECT), p.project)
+            if files:
+                self._saved[p.key] = (signature, list(files))
             self._tell_stack(p, files)
+            if not_saved:
+                self.told.emit(f"⚠ {p.title} is stacked, but not saved: {not_saved} Choose another folder on the Save tab, "
+                               "then press Save")
+            if p.project is not None and p.info is not None and p.project not in p.info.finished:
+                p.info.finished = [*p.info.finished, p.project]  # (the whole night does not make it again)
+                self.plan_again()
 
         return make, took
 
@@ -711,7 +725,7 @@ class Session(QObject):
     # -- several recordings ---------------------------------------------------------------------------------
     def derotate(self, pieces: Sequence[Piece], time_: float | None, **how) -> None:
         """Turn these recordings to one moment and add them up; what is not stacked yet is stacked first."""
-        if len(pieces) < 2:
+        if len(pieces) < 2 or self.work.busy("derotate"):
             return
         body, finish, sources = pieces[0].object, replace(self._lead(pieces).finish_settings), [p.path for p in pieces]
         obj, recipe_name = backend.body_name(body), self._lead(pieces).recipe_name
@@ -757,7 +771,7 @@ class Session(QObject):
         """Join tiles. m: night.items.Mosaic, or None and the recordings themselves."""
         if m is not None:
             pieces = [self.pieces[str(t.items[k].path)] for t in m.tiles if (k := self.try_of(t)) >= 0]
-        if len(pieces) < 2:
+        if len(pieces) < 2 or self.work.busy("mosaic"):
             return
         body, finish, sources = pieces[0].object, replace(self._lead(pieces).finish_settings), [p.path for p in pieces]
         list_file, recipe_name = m.file if m is not None else None, self._lead(pieces).recipe_name
@@ -802,7 +816,7 @@ class Session(QObject):
 
     def animate(self, pieces: Sequence[Piece]) -> None:
         """Make the pictures of a film from these recordings."""
-        if len(pieces) < 2:
+        if len(pieces) < 2 or self.work.busy("animate"):
             return
         finish, body, sources = replace(self._lead(pieces).finish_settings), pieces[0].object, [p.path for p in pieces]
         settings, lost = replace(self.settings), []
@@ -841,7 +855,7 @@ class Session(QObject):
 
     def save_animation(self, kind: str) -> None:
         film = self.film
-        if film is None:
+        if film is None or self.work.busy("save film"):
             return
         folder, settings = backend.results_folder(film.sources[0], self.settings), replace(self.settings)
 
@@ -898,6 +912,8 @@ class Session(QObject):
             self.working.clear()
             self.states_changed.emit()
             self.plan_changed.emit()
+            if self.plan is None:  # (another night was opened meanwhile)
+                self.plan_again()
             if ended is not None:
                 ended(well[0])
 
@@ -924,6 +940,8 @@ class Session(QObject):
                 self.working.discard(one.key)
             if e.kind == "done" and p.project is not None and p.keep:
                 one.info.finished = [*one.info.finished, p.project]
+                if one is self.current and one.stack is None:
+                    self.load_project(one, p.project)
             if e.kind == "failed":
                 one.error = p.problem
             self.states_changed.emit()
@@ -947,6 +965,13 @@ class Session(QObject):
         named = (s.moon_names, s.moon_grid, s.moon_km) if s.save_named and p.object == "moon" else None
         if named and not any(named):
             named = None
+        signature = _signature(where, stem, keep or self.keep(), named)
+        before = self._saved.get(p.key)
+        if not p.unsaved and before is not None and before[0] == signature and all(f.exists() for f in before[1]):
+            self.told.emit(f"{p.title} is saved already, and nothing has changed since: {before[1][0].parent}")
+            if done is not None:
+                done(before[1])
+            return None
 
         def run(job: Job):
             if named and (why := backend.find_on_moon(stack, job.part(0.0, 0.5))):
@@ -959,6 +984,7 @@ class Session(QObject):
 
         def saved(files) -> None:
             p.unsaved = False
+            self._saved[p.key] = (signature, list(files))
             self.told.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
             self.states_changed.emit()
             if done is not None:
@@ -988,6 +1014,11 @@ def _known(p: Piece) -> dict:
     if p.object and "object" not in out:
         out["object"] = (p.object, "file")
     return out
+
+
+def _signature(where: Path, stem: str, keep: Sequence[str], named) -> tuple:
+    """What a save writes, to see that the same is asked for again."""
+    return str(where), stem, tuple(sorted({"picture" if k == "png16" else k for k in keep})), named
 
 
 def _named(job: Job, title: str) -> Job:

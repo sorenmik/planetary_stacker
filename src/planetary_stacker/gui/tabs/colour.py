@@ -20,8 +20,8 @@ class ColourTab(Tab):
     def build(self) -> None:
         self._build_sun()
         self.balance_card = c = self.card("White balance")
-        self.how = Choice((("Auto", True, "The colour that this object is known to have. For an unknown one: the brightest "
-                                          "places become white."),
+        self.how = Choice((("Auto", True, "The colour that this object is known to have. For an unknown one: its average "
+                                          "becomes grey."),
                            ("By hand", False, "Set red, green and blue yourself.")))
         self.how.changed.connect(self._how)
         c.add(self.how, None)

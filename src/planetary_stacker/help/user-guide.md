@@ -175,7 +175,7 @@ nothing is smeared. Choose the recordings on the timeline first.
   speeds are used instead, as visual observers do. **Moons and their shadows move on their own** keeps them round. **Keep the
   best single one when that is better** compares the result with the best single recording, and keeps the better of the two.
 * **Do it**: press **⟳ Turn and add up**. Recordings that are not stacked yet are stacked first. A sentence tells whether it
-  helped, with numbers.
+  helped, with numbers. **Show the result** brings the picture back after you looked at a single recording.
 
 ### Mosaic
 
@@ -190,7 +190,11 @@ Several pictures of the Moon or the Sun become one large one.
 * **On the picture**: **Names of craters**, **Latitude and longitude**, **Scale in km**. They are drawn over the picture only.
   The **Save** tab can write a second file with them. **Pixel size** is asked for when no file tells it.
 * **Flats and darks**: which of them the folder has.
-* **Do it**: press **▦ Make the mosaic**.
+* **Do it**: press **▦ Make the mosaic**. **Show the mosaic** brings it back after you looked at a tile alone.
+
+The names, the grid, the scale in km and **Put craters where the Moon's map has them** need the maps of the Moon. Planetary
+Imager fetches them once, when the Moon is picked in it. Without them on this computer the program says so, and the mosaic is
+joined without the map.
 
 ![The mosaic of the simulated Moon](media/mosaic.webp)
 
@@ -247,8 +251,12 @@ when a version shows more than the frames contain.
 * **Save as**: **▶ Put it together** makes the film and plays it (Space: pause). **File** and **Size** say what is written.
   **Save animation** writes the film, **Save the pictures** every single picture as a 16-bit PNG.
 
-WebP is the best choice for the web. GIF works everywhere, but has only 256 colours. The MP4 video holds the VP9 kind of video:
-browsers and VLC play it, some phone apps do not.
+**Speed**, **At the end** and **File** count at once. Everything else is part of the pictures: after a change the tab says so,
+and **▶ Put it together again** uses it.
+
+WebP is the best choice for the web. GIF works everywhere, but has only 256 colours. APNG loses nothing and makes large files.
+"Single pictures" writes a folder with every picture, for other programs. The videos, MP4 and WebM, hold the VP9 kind of
+video: browsers and VLC play it, some phone apps do not. They are offered only when this computer can write them.
 
 ### Batch
 
@@ -273,7 +281,8 @@ browsers and VLC play it, some phone apps do not.
   what you like, without the recording. **The stack, not sharpened (TIFF, 16 bit)** is for other programs.
 * **Where**: **Name**, and **As WinJUPOS names it** for the way that program reads the time. **Folder**. **Save by itself after
   stacking** writes the files as soon as a picture is ready.
-* **Save** (Ctrl + S) writes the picture as you see it now. **Open the folder** shows the files.
+* **Save** (Ctrl + S) writes the picture as you see it now. **Open the folder** shows the files. Pressed again when nothing
+  has changed, it writes nothing a second time and says so.
 
 ## 5. When something looks wrong
 
@@ -416,13 +425,16 @@ is finished are written anew by the next run.
 | `NAME.png` | The finished picture, 16 bit |
 | `NAME-stack.tif` | The stack before sharpening, 16 bit, for other programs. It is linear: twice the light is twice the number. It looks dark and soft, and that is right |
 | `NAME.stacker` | Everything needed to go on later: the stack, its two halves and all settings. It is a ZIP file with number tables (NumPy) and the settings as text (JSON) |
-| `NAME-derotated` … | The same three, from several recordings turned to one moment |
-| `NAME-animation.webp` | The animation, or another ending for another kind of file |
-| `NAME-animation.webp.json` | What it was made from: the recordings, the times, what was left out or filled in |
+| `DATE-TIME-OBJECT-derotated` … | The same three, from several recordings turned to one moment |
+| `DATE-TIME-OBJECT-animation.webp` | The animation, or another ending for another kind of file |
+| `DATE-TIME-OBJECT-animation.webp.json` | What it was made from: the recordings, the times, what was left out or filled in |
 | `night-DATE.html` | The page about the night, for your browser. It is one file with everything in it, and it does not name your folders or your place |
 | `planetary-stacker-night.json` | What a run of the whole night has finished, so that it can go on |
 
-`NAME` is the name of the recording. Settings, recipes and the log are in the program's own folder, never beside your
+`NAME` is the name of the recording. What is made from several recordings is named by the date, the time it shows and the
+object, in the way WinJUPOS reads them: `2026-12-26-2215_4-Jupiter-derotated`.
+
+Settings, recipes and the log are in the program's own folder, never beside your
 recordings.
 
 **With other programs.** Open the `-stack.tif` in RegiStax or waveSharp to sharpen it yourself. Press **As WinJUPOS names it**

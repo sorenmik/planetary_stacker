@@ -20,6 +20,7 @@ class BatchTab(Tab):
     def build(self) -> None:
         s = self.settings
         c = self.card("What to make")
+        self.makes: list = []
         for name, text, t in (
                 ("make_pictures", "A sharpened picture of every recording", "Off: only what is made from several recordings."),
                 ("make_derotated", "Recordings close in time: derotate and add up",
@@ -29,7 +30,8 @@ class BatchTab(Tab):
                 ("make_colour", "R, G and B: one colour picture",
                  "Recordings through red, green and blue filters are put together."),
                 ("make_mosaic", "Mosaic tiles: one mosaic", "The tiles of the Moon or the Sun are joined.")):
-            c.add(check(text, t, getattr(s, name), lambda on, n=name: self._set(n, on)))
+            self.makes.append(check(text, t, getattr(s, name), lambda on, n=name: self._set(n, on)))
+            c.add(self.makes[-1])
 
         c = self.card("The same look")
         self.look = combo((("Found once for each object", "object"), ("Found for every recording", "each")),
@@ -110,7 +112,9 @@ class BatchTab(Tab):
             w.setVisible(s.results == FOLDER)
         for w, on in ((self.watch, s.watch), (self.slow, s.slow_down), (self.off, s.shut_down)):
             tick(w, on)
-        self.watch.setEnabled(backend.has("night.watch"))
+        self.watch.setEnabled(backend.has("night.watch") and not self.session.running)
+        for w in (*self.makes, self.look, self.where, self.keep, self.change):  # (the night that runs has taken them already)
+            w.setEnabled(not self.session.running)
 
     def progress(self) -> tuple[str, str] | None:
         return self.win.batch_view.summary()

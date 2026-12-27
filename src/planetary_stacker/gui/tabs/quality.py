@@ -110,16 +110,21 @@ class QualityTab(Tab):
     def refresh(self) -> None:
         p = self.piece
         s, found = self.stacking, self._found()
-        self.how.set("auto" if s.percent is None else "hand")
-        self.use.set(s.percent, found)
-        self.why.setText(AUTO_TEXT if s.percent is None or found is None else
+        made = p is not None and p.kind != "recording"  # (nothing to choose: its frames were chosen when it was stacked)
+        several = made and len(p.sources) > 1
+        self.how.set("auto" if s.percent is None or made else "hand")
+        self.use.set(None if made else s.percent, found)
+        self.why.setText("This picture was made from several recordings: the frames were chosen in each of them." if several
+                         else "This picture is stacked already: its frames were chosen then." if made
+                         else AUTO_TEXT if s.percent is None or found is None else
                          f"Chosen by hand. The program would take <b>{found:.0f} %</b>.")
         m = p.measured if p is not None else None
         for w in (self.how, self.use):
             w.setEnabled(p is not None and p.kind == "recording")
         self.sorted.empty_text = ("Choose a recording on the timeline" if p is None else
                                   "Being measured …" if self.session.work.busy(f"measure {p.key}") else
-                                  "This picture was made from several recordings" if p.kind != "recording" else
+                                  "This picture was made from several recordings" if several else
+                                  "Open its recording to see its frames" if made else
                                   "The frames are not measured yet")
         self.sorted.set_quality(m.quality if m is not None else None)
         self._mark(s.percent or found)

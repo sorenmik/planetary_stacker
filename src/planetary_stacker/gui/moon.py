@@ -88,6 +88,8 @@ class MoonCard(Card):
     def _set(self, name: str, on: bool) -> None:
         setattr(self.win.settings, name, on)
         self.refresh()
+        if on:  # (key O may have hidden everything that is drawn over the picture)
+            self.win.bar.set_marks(True)
         self.win.refresh_marks()
 
     def _scale(self, v: float | None) -> None:

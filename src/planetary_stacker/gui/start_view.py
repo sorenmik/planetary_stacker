@@ -2,6 +2,7 @@
 (tryit.py)."""
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from .widgets import button, clear_layout, elided_path, note, style, tip
 
 TRY, STOP = "Try it with a simulated night", "■ Stop"
 KEY = "try it"  # of its work
+TWICE_S = 0.8
 
 
 class StartView(QWidget):
@@ -21,6 +23,7 @@ class StartView(QWidget):
         super().__init__()
         self.paths = paths
         self._making = None  # the work that makes the simulated night
+        self._began = 0.0
         style(self, "start", "background: #000000;")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         out = QVBoxLayout(self)
@@ -86,8 +89,10 @@ class StartView(QWidget):
     def _try(self) -> None:
         win = self.window()
         if self._making is not None:
-            win.work.stop(KEY)
+            if time.monotonic() - self._began > TWICE_S:  # (the second click of a double-click is not "Stop")
+                win.work.stop(KEY)
             return
+        self._began = time.monotonic()
 
         def done(folder: Path) -> None:
             win.log_line(f"The simulated night is in {folder} (about {tryit.SIZE_MB} MB). Delete the folder when you no longer "

@@ -368,6 +368,7 @@ class MainWindow(QMainWindow):
                     self.log_line(f"{night.now[0].name} is being recorded now. Press Live to watch it")
                     return
                 self.log_line(f"⚠ There are no recordings (SER, AVI, or a folder of single pictures) in {paths[0]}")
+                not_opened()
                 return
             if not again:
                 self.leave_frames()
@@ -394,8 +395,18 @@ class MainWindow(QMainWindow):
             for path in night.now if not self.live.on else ():
                 self.log_line(f"{path.name} is being recorded now: press Live to watch it, or ⟳ (F5) when it is finished")
 
-        self.work.preview("scan", lambda job: backend.scan(paths, job, settings, previous), done,
-                          lambda text: self.log_line("⚠ " + text), title="Reading the night")
+        def not_opened() -> None:
+            """Say it where the user looks: the line, not only the list of messages."""
+            if not again:
+                self._failed = f"Opening {Path(paths[0]).name}"
+                self._show_line()
+
+        def failed(text: str) -> None:
+            self.log_line("⚠ " + text)
+            not_opened()
+
+        self.work.preview("scan", lambda job: backend.scan(paths, job, settings, previous), done, failed,
+                          title="Reading the night")
 
     # -- the recording that is being made ---------------------------------------------------------------
     def switch_live(self, on: bool = True) -> None:
@@ -454,7 +465,7 @@ class MainWindow(QMainWindow):
             p = self.session.add_extra(str(path), path.stem, stack, "stack", sources, recipe.object if recipe is not None
                                        else None,
                                        recipe.finish if recipe is not None else None)
-            p.project, p.sources = path, p.sources or [path]
+            p.project, p.sources, p.stem = path, p.sources or [path], path.stem  # (its own name, spaces and all)
             if self.stage.currentWidget() is self.start_page:
                 self._tab_changed()
             self.session.show(p.key)
@@ -972,6 +983,7 @@ class MainWindow(QMainWindow):
         p = self.session.current
         n = getattr(p.info, "frames", 0) if p is not None else 0
         if not n or p.path is None:
+            self.say("This recording has no frames that can be read")
             return
         i = min(n - 1, max(0, int(i)))
         self.live.stop()
@@ -1038,7 +1050,9 @@ class MainWindow(QMainWindow):
         if not some and self.session.current is not None and self.session.current.path is not None:
             some = [self.session.current]
         if not some:
-            self.say("Choose a recording first")
+            made = self.session.current is not None and self.session.current.stack is not None
+            self.say("This picture is made already: its recording is not open, so only Sharpen and Colour can change it"
+                     if made else "Choose a recording first")
             return
         self.live.stop()
         self.leave_frames()
@@ -1086,7 +1100,8 @@ class MainWindow(QMainWindow):
         self.say(f"Done again: {what}" if what else "Nothing to redo")
 
     def _buttons(self) -> None:
-        now = self.work.now() is not None
+        t = self.work.now()
+        now = t is not None and not t.key.startswith("measure ")  # (measuring is not in the way: Esc stops it)
         for a in self._run_actions:
             a.setVisible(not now)
         self._stop_action.setVisible(now)
@@ -1112,8 +1127,10 @@ class MainWindow(QMainWindow):
             return  # (only because another recording was chosen)
         elif t.state == "stopped":
             self.log_line(f"Stopped: {t.title}")
-        elif self.settings.end_sound and t.began and time.monotonic() - t.began > SOUND_AFTER_S and self.work.now() is None:
-            QApplication.beep()
+        else:
+            self._failed = ""  # (what did not work before is no longer what the line is about)
+            if self.settings.end_sound and t.began and time.monotonic() - t.began > SOUND_AFTER_S and self.work.now() is None:
+                QApplication.beep()
         self._refresh_tab()
         self._show_line()
 
@@ -1268,6 +1285,15 @@ class MainWindow(QMainWindow):
         total = sum(self.split.sizes())
         need = self.settings.side_width if self.settings.side_width else min(need, total - 400)
         self.split.setSizes([total - need, need])
+
+    def focusNextPrevChild(self, forward: bool) -> bool:  # noqa: N802
+        """A button that is greyed or hidden while it has the keyboard hands it to the picture, not to the next control
+        (which would be a tab, and look chosen)."""
+        f = self.focusWidget()
+        if f is not None and (not f.isEnabled() or not f.isVisibleTo(self)):
+            self.view.setFocus(Qt.FocusReason.OtherFocusReason)
+            return True
+        return super().focusNextPrevChild(forward)
 
     def closeEvent(self, e) -> None:  # noqa: N802
         now = self.work.now()

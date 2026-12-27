@@ -235,10 +235,13 @@ def time_is_settled(item) -> None:
     item.problems = [p for p in item.problems if getattr(p, "kind", "") != TIMES]
 
 
+TURNING = ("jupiter", "saturn", "mars", "uranus", "neptune")
+
+
 def turns(object_key: str | None) -> bool:
-    """A planet, whose rotation is known: it can be derotated."""
-    from planetary_imager.bodies.catalog import BODIES
-    return object_key in BODIES and BODIES[object_key].kind == "planet"
+    """A planet with detail that is known to move with it: it can be derotated. (Venus and Mercury show none in ordinary
+    light: how-it-works.md, "Known limits".)"""
+    return object_key in TURNING
 
 
 def facing(object_key: str | None, time: float | None) -> str:
@@ -444,6 +447,24 @@ def _calibration(rec: Recording, settings: StackSettings):
     return part("io.calibrate", "Flats and darks").find_calibration(rec.path, flat=settings.use_flat, dark=settings.use_dark)[0]
 
 
+def own_scale(st: Stack) -> float | None:
+    """Arcseconds per pixel of the stack itself: its meta has the recording's, and the stack may be enlarged."""
+    scale = st.meta.get_value("scale")
+    return float(scale) / (st.settings.enlarge or 1.0) if scale else None
+
+
+def own_meta(st: Stack) -> Meta:
+    """The stack's meta for a file of the stack's own picture: scale and pixel size are those of its pixels."""
+    k = st.settings.enlarge or 1.0
+    meta = Meta(st.meta)
+    for name, value in (("scale", st.scale), ("pixel_um", (meta.get_value("pixel_um") or 0) / k or None)):
+        if value and name in meta:
+            meta[name] = type(meta[name])(value, meta[name].source)
+        elif value:
+            meta.put(name, value, "measured")
+    return meta
+
+
 def know(st: Stack, known: dict) -> bool:
     """Write these values into the stack's meta. True: something changed that matters for the planet's outline."""
     changed = False
@@ -454,7 +475,7 @@ def know(st: Stack, known: dict) -> bool:
         else:
             st.meta.put(name, value, source)
             if name == "scale":
-                st.scale = float(value)
+                st.scale = own_scale(st)
         changed |= st.meta.get_value(name) != before
     return changed
 
@@ -734,7 +755,7 @@ def save_results(stack: Stack, picture: Picture | None, recipe, sources: Sequenc
     for k in others:
         path = folder / f"{stem}{FORMATS[k]}"
         if k == "fits32":
-            files.append(Path(save.save_linear(path, light_of(stack, None), stack.meta)))
+            files.append(Path(save.save_linear(path, light_of(stack, None), own_meta(stack))))
         elif picture is not None:
             files.append(Path(save.save_picture(path, picture.image, 8 if k == "jpg" else 16, stack.meta)))
     if named and picture is not None and (image := with_names(picture, stack, *named)) is not None:

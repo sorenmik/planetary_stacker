@@ -29,6 +29,7 @@ def time_near(text: str, near: float) -> float | None:
 
 
 MIDDLE = "The middle of the recordings. Type a time to choose it yourself."
+FAR_APART_S = 12 * 3600.0  # (geometry.derotate refuses stacks further apart: they are of different nights)
 
 
 class DerotateTab(Tab):
@@ -97,7 +98,10 @@ class DerotateTab(Tab):
                                               "stacked yet are stacked first.",
                          self.run, main=True)
         self.go_note = small()
-        c.add(self.go, self.go_note, stretch=(0, 1))
+        self.back = button("Show the result", "The picture that was turned and added up last, after you looked at a single "
+                                              "recording.",
+                           lambda: self.session.show(self._made()) if self._made() else None)
+        c.add(self.go, self.back, self.go_note, stretch=(0, 0, 1))
         self.result = note()
         c.add(self.result)
 
@@ -152,6 +156,12 @@ class DerotateTab(Tab):
         times = [p.time for p in self._used()[0]]
         return (min(times), max(times)) if times else None
 
+    def _made(self) -> str | None:
+        """The derotated picture made last, when something else is in the picture."""
+        s = self.session
+        return next((k for k in reversed(s.extras) if k in s.pieces and s.pieces[k].kind == "derotated"
+                     and k != s.current_key), None)
+
     def run(self) -> None:
         some, _ = self._used()
         self.session.derotate(some, self.time, moons=self.moons.isChecked(), systems=self.systems.isChecked(),
@@ -204,13 +214,22 @@ class DerotateTab(Tab):
         self.systems.setVisible(obj == "jupiter")
         self.moons.setVisible(obj == "jupiter")
 
+        self.back.setVisible(self._made() is not None)
         turns = backend.turns(obj)
         self.go.setEnabled(n > 1 and turns and not self.session.work.busy("derotate"))
         todo = n - sum(q.stack is not None or bool(q.finished_files) for q in some)
         self.go_note.setText("" if n < 2 else f"{todo} of {n} are stacked first" if todo else f"all {n} are stacked" if turns
                              else "")
         if n > 1 and not turns:
-            self.go_note.setText("only for planets" if obj else "first say which planet it is (Object in the toolbar)")
+            self.go_note.setText("only for planets with detail that turns" if obj else
+                                 "first say which planet it is (⚙ in the toolbar, “This is …”)")
+        objects = sorted({backend.body_name(q.object) or q.object for q in some if q.object})
+        if n > 1 and len(objects) > 1:  # (geometry.derotate would refuse them, after stacking them all)
+            self.go.setEnabled(False)
+            self.go_note.setText(f"these are different objects ({', '.join(objects)}): choose recordings of one planet")
+        elif n > 1 and turns and span[1] - span[0] > FAR_APART_S:
+            self.go.setEnabled(False)
+            self.go_note.setText("these are more than 12 hours apart: choose recordings of one night")
         r = p.stack.info.get("derotation") if p is not None and p.stack is not None else None
         self.result.setText(self._result_text(r, p))
         self.result.setVisible(bool(self.result.text()))

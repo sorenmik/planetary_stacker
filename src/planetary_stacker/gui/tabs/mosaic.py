@@ -27,9 +27,8 @@ class MosaicTab(Tab):
         self.tiles = note("", muted=False)
         c.add(self.tiles)
         self.show_them = check("Show the tiles", "The edges of the tiles over the picture. Click a tile to see it "
-                                                 "alone.\nKey: O", True, self.win.bar.set_marks)
-        self.show_seams = check("Show the seams", "Where one tile ends and the next begins.", False,
-                                lambda _: self.win.refresh_marks())
+                                                 "alone.", True, self._drawn)
+        self.show_seams = check("Show the seams", "Where one tile ends and the next begins.", False, self._drawn)
         c.add(self.show_them, self.show_seams, None)
         self.twice = note()
         self.twice.linkActivated.connect(self._other_try)
@@ -66,7 +65,9 @@ class MosaicTab(Tab):
         self.go = button("▦ Make the mosaic", "Stack the tiles that are not stacked yet, and join them all.", self.run,
                          main=True)
         self.go_note = small()
-        c.add(self.go, self.go_note, stretch=(0, 1))
+        self.back = button("Show the mosaic", "The joined picture again, after you looked at a tile alone.",
+                           lambda: self.session.show(self._made()) if self._made() else None)
+        c.add(self.go, self.back, self.go_note, stretch=(0, 0, 1))
         self.result = note()
         c.add(self.result)
 
@@ -77,6 +78,17 @@ class MosaicTab(Tab):
         k = self.which.currentData()
         all_ = self._mosaics()
         return all_[k] if isinstance(k, int) and k < len(all_) else None
+
+    def _drawn(self, on: bool) -> None:
+        if on:  # (key O may have hidden everything that is drawn over the picture)
+            self.win.bar.set_marks(True)
+        self.win.refresh_marks()
+
+    def _made(self) -> str | None:
+        """The mosaic made last, when something else is in the picture."""
+        s = self.session
+        return next((k for k in reversed(s.extras) if k in s.pieces and s.pieces[k].kind == "mosaic"
+                     and k != s.current_key), None)
 
     def run(self) -> None:
         m = self._mosaic()
@@ -127,6 +139,8 @@ class MosaicTab(Tab):
         self.go_note.setText("" if backend.has("mosaic.make") else "not available yet in this version")
         self.go.setEnabled(self.go.isEnabled() and backend.has("mosaic.make"))
         self.moon.refresh()
+        self.back.setVisible(self._made() is not None)
+        self.on_map.setVisible(p is None or p.object in (None, "", "moon"))
         self.result.setText("<br>".join(html.escape(n) for n in p.notes) if p is not None and p.kind == "mosaic" else "")
         self.result.setVisible(bool(self.result.text()))
 
@@ -162,9 +176,9 @@ class MosaicTab(Tab):
         moon = self.win.on_moon.marks()
         if p.kind != "mosaic" or not p.tiles:
             return Marks(**moon)
-        tiles: list[Tile] = p.tiles
+        tiles: list[Tile] = p.tiles if self.show_them.isChecked() else []
         seams = backend.seams_of(p.stack) if self.show_seams.isChecked() else []
-        legend = [("box", FOUND, "Tile, in its place")]
+        legend = [("box", FOUND, "Tile, in its place")] if tiles else []
         if again := [t.label for t in tiles if t.kind == "again"]:
             legend.append(("box", AXIS, f"Tile {', '.join(again)}: taken again"))
         return Marks(tiles=tiles, legend=legend, seams=seams, **moon)

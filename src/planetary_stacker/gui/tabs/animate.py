@@ -1,6 +1,8 @@
 """Animate: a planet's rotation, or anything that changes through the night, as a film."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtWidgets import QGridLayout, QSpinBox
 
 from .. import backend
@@ -109,6 +111,7 @@ class AnimateTab(Tab):
         player.end = self.settings.anim_end
         player.set_speed(self.settings.anim_fps)
         self.refresh()
+        self.win._show_line()  # (its right end says how long the film plays)
 
     def _texts(self) -> None:
         self._set("anim_text", [k for k, w in self.texts.items() if w.isChecked()])
@@ -175,10 +178,25 @@ class AnimateTab(Tab):
         self.make_note.setText(f"{todo} of {n} are stacked first" if todo and n > 1 and not busy else "")
         for b in (self.save_b, self.pictures_b):
             b.setEnabled(film is not None and not busy and not self.session.work.busy("save film"))
-        self.result.setText("<br>".join(film.notes) if film is not None else "")
+        notes = list(film.notes) if film is not None else []
+        if film is not None and not busy and self._other_pictures(film):
+            notes.insert(0, "<b>Some settings have changed since it was put together.</b> Press “Put it together again” to use "
+                            "them: only Speed, At the end and File count at once.")
+        self.result.setText("<br>".join(notes))
         self.result.setVisible(bool(self.result.text()))
         if self.win.tab is self:
             self._play_state()
+
+    def _other_pictures(self, film) -> bool:
+        """The tab asks for other pictures than the film has: what is saved would not be what the tab says."""
+        old = getattr(film.of, "settings", None)
+        if old is None:
+            return False
+        try:
+            now = backend.film_settings(self.settings)
+            return replace(now, fps=old.fps, end=old.end, format=old.format) != old
+        except (backend.PlainError, TypeError, ValueError):
+            return False
 
     def picture(self) -> Shown:
         film = self.session.film
