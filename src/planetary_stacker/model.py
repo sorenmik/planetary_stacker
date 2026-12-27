@@ -48,7 +48,12 @@ class Meta(dict):
     sequence      an id shared by the recordings of one sequence; sequence_index, sequence_count, sequence_interval_s
     segment, segment_length_s
     mosaic_tile   "3/17"
-    lookback_s, dropped
+    lookback_s, dropped, fps, stack_snr
+    time_from     what start, mid and end come from: "frames" | "settings file" | "file's header" | "file's name" | "file's date" (the
+                  last is only a guess: the day itself may be wrong)
+    bits          how many the camera gave (the numbers in the file may be shifted up: Recording.full has that in it)
+    roi           [x, y, w, h] on the sensor in binned px; roi_moves: how often it moved
+    wb_r, wb_b    the camera's white balance, in its own units
     """
 
     def put(self, name: str, value: Any, source: str) -> None:
