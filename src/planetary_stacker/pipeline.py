@@ -60,14 +60,18 @@ def results_folder(recording: Path) -> Path:
 
 def stack_file(path: str | Path, settings: StackSettings, job: Job | None = None, analysis=None) -> tuple[Stack, list[str]]:
     """Read, clean, judge, align and add up one recording, and find the planet's outline on the result."""
-    from .core.analyse import analyse
-    from .core.stacker import stack_recording
     from .io.recording import open_recording
 
     job = job or Job()
-    path = Path(path)
     job.step(0.0, "Reading")
-    rec = open_recording(path)
+    with open_recording(path) as rec:
+        return _stack(Path(path), rec, settings, job, analysis)
+
+
+def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tuple[Stack, list[str]]:
+    from .core.analyse import analyse
+    from .core.stacker import stack_recording
+
     notes = list(getattr(rec, "notes", []))
     calibration = None
     if settings.use_flat or settings.use_dark:
@@ -96,6 +100,8 @@ def place(stack: Stack) -> list[str]:
     body = stack.meta.get_value("object")
     if stack.surface or body in (None, "moon", "sun") or stack.time is None:
         return []
+    if stack.meta.get_value("time_from") == "file's date":  # copied files carry the day of the copy: years off, perhaps
+        return ["When this was recorded is not known (only the file's date is), so the planet's position was not worked out"]
     from .geometry.fit import find_outline
     try:
         found = find_outline(stack, body, stack.time)
@@ -158,7 +164,8 @@ def recipe_for(path: str | Path, store=None):
     """The user's recipe for this object, telescope and camera; else the one that comes with the program."""
     from .finish.recipe import built_in
     from .io.recording import open_recording
-    meta = open_recording(path).meta
+    with open_recording(path) as rec:
+        meta = rec.meta
     obj, tel, cam = (meta.get_value(k) for k in ("object", "telescope", "camera"))
     return store.best(obj, tel, cam) if store is not None else built_in(obj)
 

@@ -26,8 +26,8 @@ def info(a: argparse.Namespace) -> int:
     from .io.recording import open_recording
     out = []
     for path in _files(a.files):
-        rec = open_recording(path)
-        notes = list(getattr(rec, "notes", []))
+        with open_recording(path) as rec:
+            notes = list(rec.notes)
         out.append({"file": str(path), "frames": rec.n, "width": rec.width, "height": rec.height, "colour": rec.colour or rec.bayer or "mono",
                     "meta": rec.meta.to_json(), "notes": notes})
         if not a.json:
