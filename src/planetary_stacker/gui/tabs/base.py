@@ -1,0 +1,141 @@
+"""What every tab has: the window it belongs to, cards from top to bottom, and `refresh`, which shows the state of the
+session."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+from ...model import FinishSettings, StackSettings
+from ..picture import Marks
+from ..widgets import Card
+
+if TYPE_CHECKING:
+    from ..main_window import MainWindow
+    from ..session import Piece
+
+
+@dataclass
+class Shown:
+    """What a tab puts in the picture. With `before`, both stand beside the line to drag."""
+
+    after: np.ndarray | None = None
+    before: np.ndarray | None = None
+    names: tuple[str, str] = ("Stack", "Sharpened")
+    empty: str = ""  # said instead of a picture
+    title: str | None = None  # top left; None: the object and its time
+
+
+class Tab(QWidget):
+    title = ""
+    tab_tip = ""
+    stage = "picture"  # what stands where the picture is: "picture" | "choose" | "batch"
+    strip = True  # the timeline is shown
+
+    def __init__(self, win: MainWindow) -> None:
+        super().__init__()
+        self.win, self.session, self.settings = win, win.session, win.settings
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(10, 0, 10, 10)
+        self.lay.setSpacing(0)
+        self.build()
+        self.lay.addStretch(1)
+
+    def card(self, title: str) -> Card:
+        c = Card(title)
+        self.lay.addWidget(c)
+        return c
+
+    # -- for the tabs to fill in -----------------------------------------------------
+    def build(self) -> None:
+        raise NotImplementedError
+
+    def refresh(self) -> None:
+        """Show what the session knows. Called when the tab comes up, and when something changed while it is up."""
+
+    def shown(self) -> None:
+        """The tab came up."""
+
+    def hidden(self) -> None:
+        """Another tab came up."""
+
+    def picture(self) -> Shown:
+        """What is in the picture while this tab is up: the finished picture beside its stack, or whatever is there."""
+        p = self.piece
+        if p is None:
+            return Shown(empty="Choose a recording on the timeline")
+        if p.after is not None:
+            return Shown(p.after, p.before)
+        return self.raw(p)
+
+    def raw(self, p: Piece) -> Shown:
+        """Before there is a stack: the reference, or one frame."""
+        if p.measured is not None and p.measured.reference is not None:
+            return Shown(p.measured.reference, empty="")
+        if p.peek is not None:
+            return Shown(p.peek)
+        return Shown(empty=p.error or "Opening the recording …")
+
+    def marks(self) -> Marks:
+        """What is drawn over it."""
+        return Marks()
+
+    # (the reference with the patches on it: for the Quality and the Align tab)
+    def reference(self) -> Shown:
+        p = self.piece
+        m = p.measured if p is not None else None
+        if m is None or m.reference is None:
+            return Tab.picture(self)
+        n = m.n_reference
+        return Shown(m.reference, title=f"Reference: the best {n:,} frames" if n else None)
+
+    def patches(self) -> Marks:
+        p = self.piece
+        m = p.measured if p is not None else None
+        if m is None or m.patches is None or m.reference is None:
+            return Marks()
+        return Marks(patches=m.patches, chosen_patch=self.win.patch, legend=[
+            ("box", QColor("#6fe08a"), "Alignment patch: many sharp frames here"),
+            ("box", QColor("#e0776f"), "Few sharp frames here"),
+            ("", QColor(), "Click a patch: its own best frames")])
+
+    def frames_measured(self) -> tuple[str, str] | None:
+        p = self.piece
+        m = p.measured if p is not None else None
+        if m is None or p.stack is not None:
+            return None
+        took = f" in {m.seconds:.0f} s" if m.seconds >= 1 else ""
+        return f"Frames measured: {len(m.quality):,}{took}", f"the best {m.percent:.0f} % are used" if m.percent else ""
+
+    def progress(self) -> tuple[str, str] | None:
+        """The line under the timeline while nothing runs: (left, right); None: what the window says by itself."""
+        return None
+
+    # -- short names -------------------------------------------------------------------
+    @property
+    def piece(self) -> Piece | None:
+        return self.session.current
+
+    @property
+    def stacking(self) -> StackSettings:
+        p = self.piece
+        return p.stack_settings if p is not None else StackSettings()
+
+    @property
+    def finishing(self) -> FinishSettings:
+        p = self.piece
+        return p.finish_settings if p is not None else FinishSettings()
+
+    def from_recipe(self, name: str) -> bool:
+        """This setting of the finish is as the recipe for the object has it."""
+        p = self.piece
+        return p is not None and p.given is not None and getattr(p.given, name) == getattr(p.finish_settings, name)
+
+    @property
+    def used(self) -> FinishSettings:
+        """The settings of the finished picture, with what the program found by itself filled in."""
+        p = self.piece
+        return p.picture.settings if p is not None and p.picture is not None else self.finishing

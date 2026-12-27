@@ -1,0 +1,354 @@
+"""The whole night as a table: what each object becomes, how far it is, and the pictures finished so far. It stands where the
+picture is while the Batch tab is up."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import cv2
+import numpy as np
+from planetary_imager.gui import theme
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .widgets import BAD_RED, OK_GREEN, note, style, tip
+
+HEADS = ("", "", "Object", "Time (UT)", "Recorded", "Size", "Becomes", "Takes about", "Progress")
+ON, THUMB, OBJECT, TIME, RECORDED, SIZE, BECOMES, TAKES, PROGRESS = range(9)
+SMALL = 112  # px: a finished picture
+
+
+def pixmap(img: np.ndarray, side: int, dpr: float = 1.0) -> QPixmap:
+    """A uint8 picture (grey or red, green, blue), made to fit a black square."""
+    px = max(8, round(side * dpr))
+    h, w = img.shape[:2]
+    k = px / max(h, w)
+    small = np.ascontiguousarray(cv2.resize(img, (max(1, round(w * k)), max(1, round(h * k))),
+                                            interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR))
+    kind = QImage.Format.Format_Grayscale8 if small.ndim == 2 else QImage.Format.Format_RGB888
+    p = QPixmap.fromImage(QImage(small.data, small.shape[1], small.shape[0], small.strides[0], kind).copy())
+    p.setDevicePixelRatio(dpr)
+    return p
+
+
+class Progress(QWidget):
+    """One row's progress: a text above a thin bar."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.at, self.text, self.colour, self.bar = 0.0, "", theme.MUTED, theme.ORANGE
+        self.setMinimumWidth(130)
+
+    def set(self, at: float, text: str, colour: str, bar: str) -> None:
+        self.at, self.text, self.colour, self.bar = at, text, colour, bar
+        self.setAccessibleName(text)
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        fm = p.fontMetrics()
+        y = (self.height() - fm.height() - 10) / 2
+        p.setPen(QColor(self.colour))
+        p.drawText(QRectF(8, y, self.width() - 16, fm.height()), Qt.AlignmentFlag.AlignLeft,
+                   fm.elidedText(self.text, Qt.TextElideMode.ElideRight, self.width() - 16))
+        p.setPen(Qt.PenStyle.NoPen)
+        r = QRectF(8, y + fm.height() + 4, self.width() - 16, 5)
+        p.setBrush(QColor("#24221f"))
+        p.drawRoundedRect(r, 2.5, 2.5)
+        if self.at > 0:
+            p.setBrush(QColor(self.bar))
+            p.drawRoundedRect(QRectF(r.x(), r.y(), max(5.0, r.width() * min(1.0, self.at)), r.height()), 2.5, 2.5)
+
+
+class Finished(QWidget):
+    """The finished pictures of one object, side by side. A click opens one."""
+
+    clicked = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list[tuple[str, str, QPixmap | None]] = []  # (file, time, picture)
+        self.setMouseTracking(True)
+        self.setAccessibleName("Finished pictures")
+
+    def set_items(self, items: list[tuple[str, str, QPixmap | None]]) -> None:
+        self.items = items
+        self.setMinimumSize(self.sizeHint())
+        self.resize(self.sizeHint())
+        self.update()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(max(1, len(self.items)) * (SMALL + 7), SMALL + self.fontMetrics().height() + 8)
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        k = int(e.position().x() // (SMALL + 7))
+        if k < len(self.items):
+            self.clicked.emit(self.items[k][0])
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        k = int(e.position().x() // (SMALL + 7))
+        self.setCursor(Qt.CursorShape.PointingHandCursor if k < len(self.items) else Qt.CursorShape.ArrowCursor)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for k, (_f, text, pm) in enumerate(self.items):
+            r = QRectF(k * (SMALL + 7), 0, SMALL, SMALL)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0))
+            p.drawRoundedRect(r, 4, 4)
+            if pm is not None:
+                w, h = pm.width() / pm.devicePixelRatio(), pm.height() / pm.devicePixelRatio()
+                p.drawPixmap(QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h).topLeft(), pm)
+            if k == len(self.items) - 1:
+                p.setPen(QPen(QColor(theme.ORANGE), 1))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(QRectF(r.x(), SMALL + 3, SMALL, p.fontMetrics().height() + 2), Qt.AlignmentFlag.AlignHCenter, text)
+
+
+class BatchView(QWidget):
+    row_picked = Signal(str)  # a row's object: the timeline follows
+    file_wanted = Signal(str)  # a finished picture was clicked: its file
+
+    def __init__(self, session, thumb_of: Callable[[str], np.ndarray | None]) -> None:
+        """thumb_of: a recording's path -> a small picture of it, or None."""
+        super().__init__()
+        self.session, self.thumb_of = session, thumb_of
+        self.pictures: dict[str, QPixmap | None] = {}  # finished ones, by file
+        self._row_id = ""
+        self._filling = False
+        self._follow = True
+        style(self, "batchView", f"background: {theme.PANEL};")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 8, 14, 8)
+        lay.setSpacing(4)
+        lay.addWidget(self._head("TO DO"))
+        self.table = t = QTableWidget(0, len(HEADS))
+        t.setHorizontalHeaderLabels(HEADS)
+        t.verticalHeader().hide()
+        t.setShowGrid(False)
+        t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        t.setAccessibleName("What will be made")
+        t.setWordWrap(True)
+        t.setStyleSheet(f"QTableWidget {{ background: transparent; border: none; }}"
+                        f"QHeaderView::section {{ background: transparent; border: none; color: {theme.MUTED}; padding: 2px "
+                        f"8px; }}"
+                        "QTableWidget::item { padding: 0 8px; border-bottom: 1px solid #221e1a; }"
+                        f"QTableWidget::item:selected {{ background: {theme.ORANGE_TINT}; color: {theme.TEXT}; }}")
+        h = t.horizontalHeader()
+        h.setHighlightSections(False)
+        h.setMinimumSectionSize(20)
+        h.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        for c in range(len(HEADS)):
+            h.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        h.setSectionResizeMode(BECOMES, QHeaderView.ResizeMode.Stretch)
+        for c, width in ((ON, 40), (THUMB, 66), (PROGRESS, 190)):
+            h.setSectionResizeMode(c, QHeaderView.ResizeMode.Fixed)
+            t.setColumnWidth(c, width)
+        tip(t, "One line for each object of the night. Switch off what you do not want, then press “Whole night”.")
+        t.itemSelectionChanged.connect(self._picked)
+        lay.addWidget(t, 3)
+        self.about = note()
+        lay.addWidget(self.about)
+        self.done_head = self._head("FINISHED SO FAR")
+        lay.addWidget(self.done_head)
+        self.finished = Finished()
+        self.finished.clicked.connect(self.file_wanted)
+        self.scroll = QScrollArea()
+        self.scroll.setWidget(self.finished)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.scroll.setFixedHeight(self.finished.sizeHint().height() + 14)
+        lay.addWidget(self.scroll)
+        lay.addStretch(0)
+        self._show_finished()
+
+    @staticmethod
+    def _head(text: str) -> QLabel:
+        lab = QLabel(text)
+        style(lab, "batchHead", f"color: {theme.ORANGE}; font-weight: bold;")
+        return lab
+
+    # -- what it shows -------------------------------------------------------------------------
+    def refresh(self) -> None:
+        plan = self.session.plan
+        rows = plan.rows if plan is not None else []
+        t = self.table
+        self._filling = True
+        if [t.item(k, OBJECT).data(Qt.ItemDataRole.UserRole) for k in range(t.rowCount())] != [r.id for r in rows]:
+            t.setRowCount(0)
+            t.setRowCount(len(rows))
+            for k, r in enumerate(rows):
+                self._new_row(k, r)
+            if rows and self._row_id not in {r.id for r in rows}:
+                self._row_id = rows[0].id
+            t.setMaximumHeight(t.horizontalHeader().sizeHint().height() + 55 * len(rows) + 4)
+            self._select()
+        self._follow_work(rows)
+        for k, r in enumerate(rows):
+            self._fill(k, r)
+        self._filling = False
+        self.about.setText(self._about(plan))
+        self._show_finished()
+
+    def _select(self) -> None:
+        for k in range(self.table.rowCount()):
+            if self.table.item(k, OBJECT).data(Qt.ItemDataRole.UserRole) == self._row_id:
+                self.table.selectRow(k)
+
+    def _follow_work(self, rows) -> None:
+        """The object that is being worked on is in front, until the user picks another."""
+        if not self.session.running:
+            self._follow = True
+            return
+        now = next((r for r in rows if any(p.state == "running" for p in r.pieces)), None)
+        if self._follow and now is not None and now.id != self._row_id:
+            self._row_id = now.id
+            self._select()
+            self.row_picked.emit(now.object or "")
+
+    def _new_row(self, k: int, r) -> None:
+        t = self.table
+        for c in range(len(HEADS)):
+            it = QTableWidgetItem("")
+            it.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            t.setItem(k, c, it)
+        t.item(k, OBJECT).setData(Qt.ItemDataRole.UserRole, r.id)
+        f = QFont(self.font())
+        f.setBold(True)
+        t.item(k, OBJECT).setFont(f)
+        t.item(k, SIZE).setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        for c in (BECOMES, TAKES):
+            t.item(k, c).setForeground(QColor(theme.MUTED))
+        box = tip(QCheckBox(), "Make this. Off: it is left out.")
+        box.setAccessibleName(f"Make {r.name}")
+        box.toggled.connect(lambda on, i=r.id: self._switch(i, on))
+        holder = style(QWidget(), "batchBox", "background: transparent;")
+        lay = QHBoxLayout(holder)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        t.setCellWidget(k, ON, holder)
+        pic = QLabel()
+        pic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        t.setCellWidget(k, THUMB, pic)
+        t.setCellWidget(k, PROGRESS, Progress())
+        t.setRowHeight(k, 55)
+
+    def _fill(self, k: int, r) -> None:
+        from ..night.items import utc_hm
+        from ..night.plan import size_text, time_text
+
+        t = self.table
+        box = t.cellWidget(k, ON).findChild(QCheckBox)
+        box.blockSignals(True)
+        box.setChecked(r.on)
+        box.setEnabled(not self.session.running)
+        box.blockSignals(False)
+        pic: QLabel = t.cellWidget(k, THUMB)
+        if pic.pixmap().isNull():
+            img = next((a for a in (self.thumb_of(str(i.path)) for i in r.items) if a is not None), None)
+            if img is not None:
+                pic.setPixmap(pixmap(img, 46, self.devicePixelRatioF()))
+        when = f"{utc_hm(r.start)} – {utc_hm(r.end)}" if r.start is not None else ""
+        todo = [p for p in r.pieces if p.on and not p.ended]
+        for c, text in ((OBJECT, r.name), (TIME, when), (RECORDED, r.recorded), (SIZE, size_text(r.size)), (BECOMES, r.becomes),
+                        (TAKES, time_text(r.seconds) if todo and r.on else "")):
+            if t.item(k, c).text() != text:
+                t.item(k, c).setText(text)
+        at, text = r.progress()
+        if not self.session.running and text == "Waiting":
+            text = "To do" if at == 0 else "Partly done"
+        warning = r.warning
+        colour = (BAD_RED if warning or "failed" in text else OK_GREEN if text == "Done" else
+                  theme.ORANGE_HI if 0 < at < 1 else theme.MUTED)
+        t.cellWidget(k, PROGRESS).set(at if r.on else 0.0, f"{text}. {warning}" if warning and text not in ("To do", "Done")
+                                      else warning or text, colour,
+                                      "#2e7d32" if at >= 1 else theme.ORANGE)
+        t.cellWidget(k, PROGRESS).setToolTip("\n".join(f"{p.title}: {p.problem}" for p in r.pieces if p.problem) or warning)
+
+    def _about(self, plan) -> str:
+        if plan is None:
+            return "" if self.session.night is None else "Looking at the night …"
+        if not plan.rows:
+            return "There are no recordings here that can be used."
+        lines = [f'<span style="color:{BAD_RED}">{plan.space_problem()}</span>' if plan.space_problem() else ""]
+        lines += [f"{i.name}: {why}" for i, why in plan.left_out[:4]]
+        if any(not p.ended for p in plan.pieces):
+            lines += plan.notes[:3]
+        return "<br>".join(x for x in lines if x)
+
+    def _row(self):
+        plan = self.session.plan
+        return plan.row(self._row_id) if plan is not None else None
+
+    def _show_finished(self) -> None:
+        r = self._row()
+        done = [p for p in r.pieces if p.state in ("done", "before") and p.files.get("picture")] if r is not None else []
+        done.sort(key=lambda p: (p.what != "picture", p.sources[0].start or 0.0))
+        done = done[-40:]
+        self.done_head.setText(f"{r.name.upper()}: FINISHED SO FAR" if r is not None else "")
+        for w in (self.done_head, self.scroll):
+            w.setVisible(bool(done))
+        from ..night.items import utc_hm
+
+        items = []
+        for p in done:
+            f = str(p.files["picture"])
+            if f not in self.pictures:
+                self.pictures[f] = self._load(p.files["picture"])
+            items.append((f, utc_hm(p.sources[0].mid) if p.what == "picture" else p.what, self.pictures[f]))
+        if items != self.finished.items:
+            self.finished.set_items(items)
+            bar = self.scroll.horizontalScrollBar()
+            bar.setValue(bar.maximum())
+
+    def _load(self, path: Path) -> QPixmap | None:
+        try:
+            img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+        except (OSError, cv2.error):
+            return None
+        return None if img is None else pixmap(cv2.cvtColor(img, cv2.COLOR_BGR2RGB), SMALL, self.devicePixelRatioF())
+
+    # -- what the user does ----------------------------------------------------------------------
+    def _switch(self, id_: str, on: bool) -> None:
+        plan = self.session.plan
+        r = plan.row(id_) if plan is not None else None
+        if r is not None:
+            r.on = on
+            self.refresh()
+
+    def _picked(self) -> None:
+        if self._filling:
+            return
+        k = self.table.currentRow()
+        plan = self.session.plan
+        if plan is not None and 0 <= k < len(plan.rows):
+            self._row_id, self._follow = plan.rows[k].id, False
+            self._show_finished()
+            self.row_picked.emit(plan.rows[k].object or "")
+
+    def summary(self) -> tuple[str, str] | None:
+        """For the line under the timeline, before it starts and after it is done."""
+        from ..night.plan import size_text, time_text
+
+        plan = self.session.plan
+        if plan is None or not plan.rows:
+            return None
+        todo = [p for p in plan.pieces if not p.ended]
+        if not todo:
+            return "Done: everything in this night is made", ""
+        return (f"{len(todo)} pieces of work, about {time_text(plan.seconds)}. Press “Whole night” to begin",
+                f"results: about {size_text(plan.bytes)}")

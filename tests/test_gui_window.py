@@ -1,0 +1,428 @@
+"""The window with a small made-up night: open, stack, change, undo, save, open again, choose by eye, several recordings, the
+whole night."""
+import os
+import shutil
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+REAL = Path(__file__).parents[1] / "training_data" / "jupiter" / "2024-10-29_astrocreation"
+
+
+def pump(app, seconds, until=None, patience=60):
+    """Let the window work for `seconds`, or until it is so: then for as long as a busy computer may need."""
+    end = time.monotonic() + (seconds if until is None else max(seconds, patience))
+    while time.monotonic() < end and not (until is not None and until()):
+        app.processEvents()
+        time.sleep(0.005)
+    return until is None or until()
+
+
+@pytest.fixture(scope="module")
+def master(tmp_path_factory):
+    """Four small recordings; the last one behind clouds."""
+    from planetary_stacker.gui.trial import small_night
+    folder = tmp_path_factory.mktemp("night")
+    small_night(folder, recordings=4, frames=40, size=(100, 112), cloudy=(3,))
+    return folder
+
+
+@pytest.fixture
+def app(monkeypatch, tmp_path):
+    monkeypatch.setenv("PLANETARY_STACKER_DIR", str(tmp_path / "user"))
+    monkeypatch.setenv("PLANETARY_STACKER_THREADS", "4")
+    from planetary_stacker.gui.app import make_app
+    return make_app()
+
+
+@pytest.fixture
+def night(master, tmp_path):
+    shutil.copytree(master, tmp_path / "2026-12-26")
+    return tmp_path / "2026-12-26"
+
+
+def make(app, **settings):
+    from planetary_stacker.gui.main_window import MainWindow
+    from planetary_stacker.gui.settings import Settings
+    w = MainWindow(Settings(check_updates=False, open_last=False, **settings))
+    w.resize(1400, 850)
+    w.ask_close = lambda _what: True
+    w.show()
+    return w
+
+
+@pytest.fixture
+def window(app, night):
+    w = make(app, measure_at_once=False)
+    w.open_paths([str(night)])
+    assert pump(app, 1, lambda: w.session.current is not None and w.work.idle())
+    yield w
+    gone(app, w)
+    assert not [t.name for t in threading.enumerate() if t.name in ("work", "preview")]
+
+
+def gone(app, w):
+    """Closed and deleted: windows left over would make each new one slower."""
+    w.close()
+    app.processEvents()
+    w.deleteLater()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def ready(app, w):
+    return pump(app, 0.2, lambda: w.work.idle())
+
+
+def stacked(app, w):
+    w.run_this()
+    assert pump(app, 1, lambda: w.session.current.after is not None), w.log.toPlainText()
+    assert ready(app, w)
+    return w.session.current
+
+
+def test_a_night_is_opened(app, window, night):
+    s = window.session
+    assert len(s.order) == 4 and window.object_box.currentText() == "Jupiter"
+    assert "2026-12-26 · 4 recordings" in window.night_box.currentText()
+    states = [b.shown_state for b in window.timeline.blocks]
+    assert states == ["waiting"] * 3 + ["problem"], [b.problem for b in window.timeline.blocks]
+    assert pump(app, 1, lambda: all(b.thumb is not None for b in window.timeline.blocks))
+    assert window.settings.recent[0] == str(night)
+    assert pump(app, 1, lambda: window.view.has_picture())  # (one frame, until it is stacked)
+
+
+def test_files_and_folders_can_be_dropped(app, night):
+    from PySide6.QtGui import QDropEvent
+    w = make(app, measure_at_once=False)
+    try:
+        assert w.stage.currentWidget() is w.start
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(p)) for p in sorted(night.glob("*.ser"))[:2]])
+        w.dropEvent(QDropEvent(QPointF(200, 200), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                               Qt.KeyboardModifier.NoModifier))
+        assert pump(app, 1, lambda: len(w.session.order) == 2 and w.stage.currentWidget() is w.view)
+    finally:
+        gone(app, w)
+
+
+def test_every_control_explains_itself(app, window):
+    from PySide6.QtWidgets import (
+        QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QLineEdit, QScrollBar, QTabBar, QWidget,
+    )
+    missing = []
+    for cls in (QAbstractButton, QComboBox, QAbstractSpinBox, QAbstractSlider, QLineEdit):
+        for c in window.findChildren(cls):
+            if isinstance(c, QScrollBar) or isinstance(c.parent(), (QTabBar, QAbstractSpinBox,
+                                                                    QComboBox)) or c.objectName().startswith("qt_"):
+                continue
+            if not c.toolTip() or not c.accessibleDescription():
+                missing.append(f"{type(c).__name__} {getattr(c, 'text', lambda: '')()!r} in {type(c.parent()).__name__}")
+    assert not missing, "\n".join(missing)
+    assert all(t.tab_tip for t in window.pages) and [t.title for t in window.pages] == [
+        "Quality", "Align", "Stack", "Derotate", "Mosaic", "Sharpen", "Colour", "Animate", "Batch", "Save"]
+    loose = [f"{type(c).__name__} {c.styleSheet()!r}" for c in window.findChildren(QWidget) if c.styleSheet()
+             and "{" not in c.styleSheet()]
+    assert not loose, "\n".join(loose)
+
+
+def test_every_tab_can_be_shown_without_a_night_and_with_one(app, window):
+    from planetary_stacker.gui.report_dialog import ReportDialog
+    from planetary_stacker.gui.settings_dialog import SettingsDialog
+    empty = make(app)
+    try:
+        for w in (empty, window):
+            for t in w.pages:
+                w.show_tab(t)
+                pump(app, 0.02)
+                assert w.tab is t and not w.grab().isNull()
+            for d in (ReportDialog(w, w.report_facts(), [f"Saved in {Path.home() / 'x'}"]), SettingsDialog(w, w.settings)):
+                assert not d.grab().isNull()
+                if isinstance(d, ReportDialog):
+                    assert str(Path.home()) not in d.text.toPlainText() and "Planetary Stacker" in d.text.toPlainText()
+                d.deleteLater()
+            w.show_help("Shortcuts")
+            w._help.close()
+    finally:
+        gone(app, empty)
+
+
+def test_measure_stack_change_undo_and_save(app, window, night):
+    w, s = window, window.session
+    w.show_tab(w.quality)
+    s.measure()
+    assert pump(app, 1, lambda: s.current.measured is not None)
+    found = s.current.measured.percent
+    assert 1 <= found <= 100 and pump(app, 1, lambda: abs(w.quality.use.box.value() - found) <= 1)
+    p = stacked(app, w)
+    assert p.stack.frames_total == 40 and p.picture.detail_arcsec and w.timeline.blocks[0].shown_state == "done"
+    out = night / "stacked"
+    assert sorted(f.suffix for f in out.iterdir()) == [".png", ".stacker", ".tif"]
+    assert "Done" in w.line.line.text and w.line.line.kind == "done"
+    # a slider: the picture follows, and it can be undone
+    before, after, usual = p.after.copy(), p.after, p.finish_settings.saturation
+    w.show_tab(w.colour)
+    s.change("Strength of the colours", finish={"saturation": 1.8})
+    assert pump(app, 1, lambda: p.after is not after)
+    assert not np.array_equal(p.after, before) and w.undo_b.isEnabled() and "Strength of the colours" in w.undo_b.toolTip()
+    s.change("Percentage", stack={"percent": 40.0})
+    assert p.old() and w.timeline.blocks[0].shown_state == "old"
+    w.undo()
+    assert p.stack_settings.percent != 40.0 and not p.old()
+    w.undo()
+    assert p.finish_settings.saturation == usual and not w.undo_b.isEnabled()
+    assert pump(app, 1, lambda: np.array_equal(p.after, before))
+    w.redo()
+    assert p.finish_settings.saturation == 1.8
+    assert ready(app, w)
+    # red where the detail is not certain: on the screen only
+    w.show_tab(w.sharpen)
+    w.sharpen.sure.setChecked(True)
+    shown = w.sharpen.picture().after
+    assert shown.shape == p.after.shape and shown[0, 0].sum() < 60 and not np.array_equal(shown, p.after)
+    w.sharpen.sure.setChecked(False)
+    assert w.sharpen.picture().after is p.after
+    # saved again: under a new name, the old one stays
+    w.show_tab(w.save_tab)
+    s.save(p)
+    assert ready(app, w)
+    assert len(list(out.glob("*.stacker"))) == 2 and len(list(out.glob("*.png"))) == 2
+
+
+def test_a_result_is_opened_again_to_change_it(app, night):
+    w = make(app, measure_at_once=False)
+    try:
+        w.open_paths([str(night)])
+        assert pump(app, 1, lambda: w.session.current is not None and w.work.idle())
+        w.session.change("Strength of the colours", finish={"saturation": 1.5})
+        stacked(app, w)
+    finally:
+        gone(app, w)
+    # the night, another time: it is green, and there at once with its settings
+    w = make(app, measure_at_once=False)
+    try:
+        w.open_paths([str(night)])
+        assert pump(app, 1, lambda: w.session.current is not None and w.session.current.after is not None)
+        assert w.session.current.finish_settings.saturation == 1.5 and w.timeline.blocks[0].shown_state == "done"
+        assert not w.session.work.now()
+        file = next((night / "stacked").glob("*.stacker"))
+    finally:
+        gone(app, w)
+    # and the file alone
+    w = make(app)
+    try:
+        w.open_paths([str(file)])
+        assert pump(app, 1, lambda: w.session.current is not None and w.session.current.after is not None)
+        assert w.session.current.finish_settings.saturation == 1.5
+    finally:
+        gone(app, w)
+
+
+def test_the_window_never_waits(app, window):
+    """While a recording is stacked, clicks are answered at once."""
+    window.run_this()
+    longest, last = 0.0, time.monotonic()
+    tabs = iter(window.pages * 20)
+    while window.session.current.after is None and time.monotonic() - last < 60:
+        app.processEvents()
+        now = time.monotonic()
+        longest, last = max(longest, now - last), now
+        if window.work.now() is not None and int(now * 20) % 4 == 0:
+            window.show_tab(next(tabs))
+        time.sleep(0.005)
+    assert window.session.current.after is not None and longest < 0.8, longest
+
+
+def test_stop_and_a_file_that_is_broken(app, window, night):
+    w = window
+    w.session.choose(w.session.order[:3])
+    w.run_this()
+    assert pump(app, 1, lambda: w.work.now() is not None)
+    w.stop()
+    assert pump(app, 1, lambda: w.log.toPlainText().count("Stopped") == 3) and w.work.idle()
+    assert w.session.state_of(w.session.order[2]) == "waiting" and not w.session.working
+    # a file that ends in the middle of nothing: while it is new it may be a recording that is being made
+    bad = night / "2026-12-26-2300_0-Jupiter.ser"
+    bad.write_bytes(b"LUCAM-RECORDER" + bytes(60))
+    w.refresh_night()
+    assert pump(app, 1, lambda: "2026-12-26-2300_0-Jupiter.ser is being recorded now" in w.log.toPlainText())
+    assert len(w.session.order) == 4
+    # an hour later it is a broken file: red, with the reason in words, and nothing else stops working
+    old = time.time() - 3600
+    os.utime(bad, (old, old))
+    w.refresh_night()
+    assert pump(app, 1, lambda: len(w.session.pieces) == 5) and ready(app, w)
+    key = str(bad)
+    if key in w.session.order:
+        assert w.session.state_of(key) == "problem"
+        w.session.show(key)
+        w.session.choose([key])
+        w.run_this()
+        assert ready(app, w) and "⚠" in w.log.toPlainText() and "Traceback" not in w.log.toPlainText()
+
+
+def test_choose_by_eye_with_the_keys(app, window):
+    w = window
+    p = stacked(app, w)
+    w.show_tab(w.sharpen)
+    w.sharpen.start_choosing()
+    assert pump(app, 1, lambda: len(w.choose_view.versions) == 6), w.log.toPlainText()
+    assert w.stage.currentWidget() is w.choose_view
+    pump(app, 0.05)
+    QTest.keyClick(w, Qt.Key.Key_5)
+    assert w.choose_view.chosen == 4 and w.sharpen.use_b.text() == "Use number 5"
+    w.sharpen.more_b.click()
+    assert pump(app, 1, lambda: len(w.choose_view.versions) == 6 and w.sharpen._spread < 1)
+    QTest.keyClick(w, Qt.Key.Key_4)
+    want = w.choose_view.versions[3].settings
+    QTest.keyClick(w, Qt.Key.Key_Return)
+    assert not w.sharpen.choosing and w.stage.currentWidget() is w.view
+    assert p.finish_settings.strength == want.strength
+    others = [w.session.pieces[k] for k in w.session.order[1:]]
+    assert all(q.finish_settings.strength == want.strength for q in others)  # (for the whole night)
+    w.undo()
+    assert p.finish_settings.strength == 0 and others[0].finish_settings.strength == 0
+    assert ready(app, w)
+
+
+@pytest.mark.slow
+def test_several_recordings_derotated_and_animated(app, window, night):
+    w, s = window, window.session
+    s.choose(s.order[:3])
+    w.show_tab(w.derotate)
+    w.derotate.run()
+    assert pump(app, 1, lambda: s.current.kind == "derotated" and s.current.after is not None), w.log.toPlainText()
+    assert ready(app, w)
+    assert s.current.stack.frames_used > max(s.pieces[k].stack.frames_used for k in s.order[:3])
+    assert list((night / "stacked").glob("*-derotated.stacker"))
+    w.show_tab(w.animate)
+    w.settings.anim_between = 1
+    w.settings.anim_end = "again"
+    w.animate.make()
+    assert pump(app, 1, lambda: s.film is not None), w.log.toPlainText()
+    assert len(s.film.pictures) == 5 and w.player.isVisible()
+    w.animate.save("webp")
+    assert ready(app, w)
+    assert len(list((night / "stacked").glob("*-animation.webp"))) == 1
+
+
+def test_a_recipe_of_ones_own(app, window):
+    w, s = window, window.session
+    s.change("Strength of the colours", finish={"saturation": 1.7})
+    w.remember_recipe("Strong colours")
+    names = [w.recipe_box.itemText(i) for i in range(w.recipe_box.count())]
+    assert "Strong colours" in names and w.recipe_box.currentText() == "Strong colours"
+    w._recipe_picked(("best", ""))
+    s.show(s.order[1])
+    i = [w.recipe_box.itemText(i) for i in range(w.recipe_box.count())].index("Strong colours")
+    w._recipe_picked(w.recipe_box.itemData(i))
+    assert s.current.finish_settings.saturation == 1.7
+    w._set_object("sun")  # (the Sun in H-alpha is picked by hand)
+    i = [w.recipe_box.itemText(i) for i in range(w.recipe_box.count())].index("Sun, H-alpha")
+    w._recipe_picked(w.recipe_box.itemData(i))
+    assert w.recipe_box.currentText() == "Sun, H-alpha" and s.current.finish_settings.even_limb == 0.8
+    assert ready(app, w)
+
+
+def test_the_time_can_be_typed_in(app, window):
+    w, s = window, window.session
+    p, q = s.pieces[s.order[0]], s.pieces[s.order[1]]
+    stacked(app, w)
+    before, other, file_says = p.time, q.time, p.info.mid
+    w.set_time([p, q], "2026-12-26 21:00:30")
+    assert ready(app, w)
+    moved = p.time - before
+    assert abs(q.time - other - moved) < 0.01 and abs(p.info.mid - file_says - moved) < 0.01 and "21:00" in w.view.title
+    assert p.stack.meta.source("mid") == "typed in" and abs(p.stack.meta.get_value("mid") - p.info.mid) < 0.01
+    w.set_time([p], "half past nine")
+    assert "is not a time" in w.log.toPlainText() and p.time == before + moved
+
+
+def test_a_typed_time_is_understood():
+    from planetary_stacker.gui.backend import PlainError, read_time
+    t = 1798322400.0  # 2026-12-26 22:00:00 UTC
+    assert read_time("2026-12-26 22:00", None) == read_time("22:00:00 UT", t) == t
+    assert read_time("22:00.5", t) == t + 30 and read_time("0:10", t) == t + 7800
+    assert read_time("2026-12-27 0:10:05.5", None) == t + 7805.5
+    for bad in ("", "22", "25:00", "2026-13-01 10:00", "22:00:99"):
+        with pytest.raises(PlainError):
+            read_time(bad, t)
+
+
+def test_frames_can_be_looked_at_one_by_one(app, window):
+    w = window
+    w.show_tab(w.quality)
+    w.show_frame(None)
+    assert pump(app, 1, lambda: w.frame is not None and w._frame_picture is not None)
+    i = w.frame
+    w.step_frame(1)
+    assert pump(app, 1, lambda: w.frame == i + 1)
+    w.escape()
+    assert w.frame is None and ready(app, w)
+
+
+@pytest.mark.slow
+def test_the_whole_night(app, window, night):
+    w = window
+    w.settings.make_animation = w.settings.make_derotated = False
+    stacked(app, w)
+    first = {f.name for f in (night / "stacked").iterdir()}
+    w.refresh_night()
+    assert ready(app, w)
+    w.show_tab(w.batch)
+    assert pump(app, 1, lambda: w.session.plan is not None and w.batch_view.table.rowCount() == 1)
+    # what was made by hand with the same settings is not made again
+    assert pump(app, 1, lambda: [p.state for p in w.session.plan.rows[0].pieces] == ["before"] + ["waiting"] * 3)
+    w.run_night()
+    assert pump(app, 1, lambda: not w.session.running and w.work.idle(), patience=100), w.log.toPlainText()
+    made = {f.name for f in (night / "stacked").glob("*.stacker")}
+    assert len(made) == 4 and w.session.plan.rows[0].progress()[0] >= 1
+    assert first <= {f.name for f in (night / "stacked").iterdir()} and w.batch.page.isVisible()
+    assert [b.shown_state for b in w.timeline.blocks[:3]] == ["done"] * 3
+    assert not w.grab().isNull()
+
+
+def test_settings_are_remembered(app, tmp_path):
+    from planetary_stacker.gui.settings import Settings
+    w = make(app)
+    w.settings.anim_fps = 31
+    w.show_tab(w.colour)
+    gone(app, w)
+    s = Settings.load()
+    assert s.anim_fps == 31 and s.tab == "Colour" and (tmp_path / "user").is_dir()
+
+
+def test_small_screens(app, window):
+    """Nothing is cut off sideways on a laptop."""
+    window.resize(1366, 768)
+    for t in window.pages:
+        window.show_tab(t)
+        pump(app, 0.05)
+        area = window._scroll[t]
+        assert area.horizontalScrollBar().maximum() == 0, t.title
+    assert window.width() <= 1366 and window.height() <= 768
+    assert window.view.width() > 500
+
+
+@pytest.mark.real
+@pytest.mark.skipif(not REAL.is_dir(), reason="no training_data")
+def test_a_real_night(app, tmp_path):
+    w = make(app, results="folder", results_folder=str(tmp_path), measure_at_once=False)
+    try:
+        w.open_paths([str(REAL)])
+        assert pump(app, 1, lambda: w.session.current is not None and w.work.idle())
+        assert len(w.session.order) == 8 and {p.object for p in w.session.pieces.values()} == {"jupiter"}
+        QTest.mouseClick(w.timeline, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                         w.timeline.rect_of(w.timeline.blocks[4]).center().toPoint())
+        assert w.session.current_key == w.session.order[4]
+        assert pump(app, 1, lambda: w.session.current.peek is not None) and QPoint(0, 0) is not None
+    finally:
+        gone(app, w)

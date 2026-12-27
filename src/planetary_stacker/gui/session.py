@@ -1,0 +1,881 @@
+"""What the window works on: the night, the recording in the picture, what is known about each, the settings, and undo. No
+widgets here: the window and the tabs change it through its methods and listen to its signals."""
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QObject, Qt, Signal
+
+from ..jobs import Job, Stopped
+from ..model import FinishSettings, Meta, Picture, Stack, StackSettings
+from . import backend
+from .picture import Tile
+from .settings import Settings
+from .work import PlainError, Task, Work, plain
+
+log = logging.getLogger(__name__)
+
+MERGE_S = 1.2  # changes of the same control within so long are one step for Undo
+KEPT_BYTES = 1_500_000_000  # stacks kept in memory; the oldest go first (they are on the disk)
+
+
+@dataclass
+class Piece:
+    """One thing that can be in the picture: a recording and all that is made from it, or a picture made from several."""
+
+    key: str
+    path: Path | None = None
+    info: object | None = None  # night.items.Item
+    title: str = ""
+    kind: str = "recording"  # "recording" | "derotated" | "mosaic" | "stack"
+    object: str | None = None  # bodies.catalog key
+    sources: list[Path] = field(default_factory=list)
+    stack_settings: StackSettings = field(default_factory=StackSettings)
+    finish_settings: FinishSettings = field(default_factory=FinishSettings)
+    recipe_name: str = ""
+    given: FinishSettings | None = None  # what the recipe for this object says: not typed by the user, not found by the program
+    analysis: object | None = None
+    measured: backend.Measured | None = None
+    measured_for: StackSettings | None = None
+    times: np.ndarray | None = None  # UTC seconds of each frame
+    stack: Stack | None = None
+    made_with: StackSettings | None = None  # what the stack was made with
+    look: backend.Look | None = None
+    picture: Picture | None = None
+    peek: np.ndarray | None = None  # one frame, for the screen
+    typed: dict = field(default_factory=dict)  # what the user said about it: "north_deg", "mirrored", "object"
+    before: np.ndarray | None = None  # for the screen
+    after: np.ndarray | None = None
+    notes: list[str] = field(default_factory=list)
+    project: Path | None = None  # its file, when it was made earlier
+    unsaved: bool = False
+    error: str = ""
+    last_used: float = 0.0
+    stem: str = ""  # the name of its files; "": that of the recording
+    tiles: list = field(default_factory=list)  # of a mosaic: picture.Tile
+
+    @property
+    def meta(self) -> Meta:
+        if self.stack is not None and self.stack.meta:
+            return self.stack.meta
+        return getattr(self.info, "meta", None) or Meta()
+
+    @property
+    def time(self) -> float | None:
+        if self.stack is not None and self.stack.time:
+            return self.stack.time
+        return getattr(self.info, "mid", None)
+
+    @property
+    def finished_files(self) -> list[Path]:
+        return [Path(p) for p in getattr(self.info, "finished", []) if Path(p).suffix == backend.PROJECT]
+
+    def old(self) -> bool:
+        """The stack was made with other settings than those of now."""
+        return self.stack is not None and self.made_with is not None and self.made_with != self.stack_settings
+
+    def bytes(self) -> int:
+        s = self.stack
+        return 0 if s is None else sum(getattr(s, a).nbytes for a in s.ARRAYS)
+
+
+@dataclass
+class _Step:
+    """One step of Undo: the settings of one piece before and after."""
+
+    key: str
+    before: tuple[StackSettings, FinishSettings, str]
+    after: tuple[StackSettings, FinishSettings, str]
+    what: str  # for the message: "Sharpness"
+    at: float
+    others: dict = field(default_factory=dict)  # key -> (before, after): what else was changed in the same step
+
+
+class Session(QObject):
+    night_changed = Signal()  # another night, other objects or another list of recordings
+    current_changed = Signal()  # something else is in the picture
+    chosen_changed = Signal()
+    measured_changed = Signal()  # of the current one
+    stack_changed = Signal()
+    picture_changed = Signal()
+    settings_changed = Signal()  # of the current one, by a control or by Undo
+    states_changed = Signal()  # the colours on the timeline
+    undo_changed = Signal()
+    said = Signal(str)  # one line for the message list
+    plan_changed = Signal()
+    film_changed = Signal()
+    _soon = Signal(object)  # a function to call on the window's thread
+
+    def __init__(self, settings: Settings, work: Work, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.settings, self.work = settings, work
+        self.night = None  # night.items.Night
+        self.opened: list[str] = []  # the paths it was read from
+        self.span = 0  # which of its nights
+        self.object = ""  # "": all of them
+        self.pieces: dict[str, Piece] = {}
+        self.order: list[str] = []  # the recordings on the timeline
+        self.extras: list[str] = []  # derotated pictures and mosaics made here
+        self.current_key = ""
+        self.chosen: list[str] = []
+        self.working: set[str] = set()  # keys that are being stacked now
+        self._undo: list[_Step] = []
+        self._redo: list[_Step] = []
+        self._recipes = None
+        self.plan = None  # night.plan.Plan of what is to be done
+        self.running = False  # the whole night is being made
+        self.film: backend.Film | None = None
+        self._soon.connect(self._call, Qt.ConnectionType.QueuedConnection)
+
+    def _call(self, fn: Callable[[], None]) -> None:
+        fn()
+
+    # -- the night ------------------------------------------------------------------------
+    @property
+    def current(self) -> Piece | None:
+        return self.pieces.get(self.current_key)
+
+    def recipes(self):
+        """The user's recipes (finish.recipe's store), None while there are none."""
+        if self._recipes is None:
+            self._recipes = backend.recipes()
+        return self._recipes
+
+    def set_night(self, night, opened: Sequence[str]) -> None:
+        """A night was read. The same one again (⟳): what was made here stays."""
+        same = list(opened) == self.opened
+        self.night, self.opened = night, list(opened)
+        if not same:
+            self.pieces, self.extras, self.chosen, self.current_key = {}, [], [], ""
+            self.film = self.plan = None
+            self._undo.clear()
+            self._redo.clear()
+            self.span, self.object = max(0, len(night.nights) - 1), ""
+        for i in night.recordings:
+            key = str(i.path)
+            if key in self.pieces:
+                self.pieces[key].info = i
+            else:
+                self.pieces[key] = self._piece_of(i)
+        self.span = min(self.span, max(0, len(night.nights) - 1))
+        if self.object and self.object not in self.objects():
+            self.object = ""
+        self._fill_order()
+        self.night_changed.emit()
+        self.undo_changed.emit()
+
+    def _piece_of(self, i) -> Piece:
+        p = Piece(str(i.path), i.path, i, i.name.rsplit("/", 1)[-1].rsplit(".", 1)[0], object=i.object, sources=[i.path])
+        r = self.recipe_of(p)
+        if r is not None:
+            p.stack_settings, p.finish_settings, p.recipe_name = replace(r.stack), replace(r.finish), ""
+            p.given = r.finish
+        p.stack_settings = replace(p.stack_settings, device=self.settings.device)
+        return p
+
+    def recipe_of(self, p: Piece):
+        """The recipe that fits this recording best: the user's own, else the one that comes with the program."""
+        try:
+            store, key = self.recipes(), backend.recipe_key(p.object, p.meta, p.title)
+            if store is not None:
+                return store.best(key, p.meta.get_value("telescope"), p.meta.get_value("camera"))
+            if backend.has("finish.recipe"):
+                return backend.part("finish.recipe", "Recipes").built_in(key)
+        except Exception:  # noqa: BLE001  (a broken file with recipes must not keep a night from opening)
+            log.exception("recipes")
+        return None
+
+    def items_now(self) -> list:
+        """The recordings of the night that is chosen (flats and darks are not among them)."""
+        if self.night is None:
+            return []
+        items = self.night.nights[self.span].items if self.night.nights else self.night.recordings
+        return [i for i in items if i.light]
+
+    def objects(self) -> list[str]:
+        """The objects of this night, "jupiter" ..., in the order they were recorded."""
+        out: list[str] = []
+        for i in self.items_now():
+            k = i.object or i.target
+            if k and k not in out:
+                out.append(k)
+        return out
+
+    def _fill_order(self) -> None:
+        items = [i for i in self.items_now() if not self.object or (i.object or i.target) == self.object]
+        self.order = [str(i.path) for i in sorted(items, key=lambda i: (i.mid is None, i.mid or 0.0))]
+        self.chosen = [k for k in self.chosen if k in self.order]
+
+    def pick_span(self, k: int) -> None:
+        if k != self.span:
+            self.span = k
+            self.object = ""
+            self._fill_order()
+            self.night_changed.emit()
+
+    def pick_object(self, key: str) -> None:
+        if key != self.object:
+            self.object = key
+            self._fill_order()
+            self.night_changed.emit()
+
+    def show(self, key: str) -> None:
+        """Put this one in the picture."""
+        if key == self.current_key or key not in self.pieces:
+            return
+        self.current_key = key
+        p = self.pieces[key]
+        p.last_used = time.monotonic()
+        self.current_changed.emit()
+        if p.stack is None and p.finished_files and not p.error:
+            self.load_project(p, p.finished_files[-1])
+        elif p.stack is not None and p.picture is None:
+            self.refinish()
+
+    def choose(self, keys: Sequence[str]) -> None:
+        self.chosen = [k for k in self.order if k in set(keys)]
+        self.chosen_changed.emit()
+
+    def chosen_pieces(self) -> list[Piece]:
+        """Those chosen on the timeline; without a choice the current one."""
+        keys = self.chosen or ([self.current_key] if self.current_key in self.order else [])
+        return [self.pieces[k] for k in keys]
+
+    def state_of(self, key: str) -> str:
+        p = self.pieces[key]
+        if key in self.working:
+            return "working"
+        if p.old():
+            return "old"
+        if p.stack is not None or p.finished_files:
+            return "done"
+        return "problem" if p.error else "waiting"
+
+    # -- settings and undo -------------------------------------------------------------------
+    def change(self, what: str, stack: dict | None = None, finish: dict | None = None, recipe_name: str | None = None) -> None:
+        """A control was moved: change these settings of the current one. what: the control, for Undo ("Sharpness")."""
+        p = self.current
+        if p is None:
+            return
+        before = (p.stack_settings, p.finish_settings, p.recipe_name)
+        p.stack_settings = replace(p.stack_settings, **(stack or {}))
+        p.finish_settings = replace(p.finish_settings, **(finish or {}))
+        p.recipe_name = recipe_name if recipe_name is not None else ""
+        after = (p.stack_settings, p.finish_settings, p.recipe_name)
+        if after == before:
+            return
+        now = time.monotonic()
+        last = self._undo[-1] if self._undo else None
+        if last is not None and last.key == p.key and last.what == what and now - last.at < MERGE_S:
+            last.after, last.at = after, now
+        else:
+            self._undo.append(_Step(p.key, before, after, what, now))
+        self._redo.clear()
+        self._settings_moved(p, before)
+
+    def _settings_moved(self, p: Piece, before) -> None:
+        self.settings_changed.emit()
+        self.undo_changed.emit()
+        if p.stack_settings != before[0]:
+            self.states_changed.emit()
+        if p.finish_settings != before[1] and p.stack is not None:
+            p.unsaved = True
+            self.refinish()
+
+    def can_undo(self) -> str:
+        """What Undo would take back, "" when there is nothing."""
+        return self._undo[-1].what if self._undo else ""
+
+    def can_redo(self) -> str:
+        return self._redo[-1].what if self._redo else ""
+
+    def undo(self) -> str:
+        return self._step(self._undo, self._redo, back=True)
+
+    def redo(self) -> str:
+        return self._step(self._redo, self._undo, back=False)
+
+    def _step(self, frm: list[_Step], to: list[_Step], back: bool) -> str:
+        while frm:
+            s = frm.pop()
+            p = self.pieces.get(s.key)
+            if p is None:
+                continue
+            to.append(s)
+            s.at = 0.0  # (the next change is a step of its own)
+            was = (p.stack_settings, p.finish_settings, p.recipe_name)
+            p.stack_settings, p.finish_settings, p.recipe_name = s.before if back else s.after
+            for key, (before, after) in s.others.items():
+                q = self.pieces.get(key)
+                if q is not None:
+                    q.stack_settings, q.finish_settings, q.recipe_name = before if back else after
+                    q.picture = None
+            if s.key != self.current_key:
+                p.picture = None
+                self.show(s.key)
+                self.settings_changed.emit()
+                self.undo_changed.emit()
+            else:
+                self._settings_moved(p, was)
+            return s.what
+        self.undo_changed.emit()
+        return ""
+
+    def same_object(self) -> list[Piece]:
+        """The recordings of this night with the same object as the one in the picture."""
+        p = self.current
+        if p is None:
+            return [self.pieces[k] for k in self.order]
+        return [self.pieces[k] for k in self.order if self.pieces[k].object == p.object]
+
+    def use_for_night(self, tell: bool = True, same_step: bool = False) -> None:
+        """Give all recordings of this object the same sharpening and colours. Found by itself: the values found here.
+        same_step: it belongs to what was changed last, and Undo takes back both."""
+        p = self.current
+        if p is None:
+            return
+        finish = replace(p.finish_settings)
+        if p.picture is not None and finish.auto:
+            u = p.picture.settings
+            finish = replace(finish, **{k: getattr(finish, k) if getattr(finish, k) is not None else getattr(u, k)
+                                        for k in ("psf_fwhm", "layers", "balance", "gamma")})
+        others = {}
+        for q in self.same_object():
+            if q is not p and q.finish_settings != finish:
+                was = (q.stack_settings, q.finish_settings, q.recipe_name)
+                q.finish_settings, q.recipe_name, q.picture = replace(finish), p.recipe_name, None
+                q.unsaved = q.stack is not None
+                others[q.key] = (was, (q.stack_settings, q.finish_settings, q.recipe_name))
+        now = (p.stack_settings, p.finish_settings, p.recipe_name)
+        if others:
+            if same_step and self._undo and self._undo[-1].key == p.key and self._undo[-1].after == now:
+                self._undo[-1].others, self._undo[-1].at = others, 0.0
+            else:
+                self._undo.append(_Step(p.key, now, now, "The same look for the night", 0.0, others))
+            self._redo.clear()
+            self.undo_changed.emit()
+            self.said.emit(f"{len(others)} other recording{'s' if len(others) > 1 else ''} of this night now "
+                           f"{'have' if len(others) > 1 else 'has'} the same sharpening and colours")
+        elif tell:
+            self.said.emit("All recordings of this object have this look already")
+
+    def set_object(self, pieces: Sequence[Piece], key: str) -> None:
+        """The user says what was recorded."""
+        for p in pieces:
+            p.object, p.typed["object"] = key, key
+            r = self.recipe_of(p)
+            if r is not None and p.stack is None:
+                p.stack_settings, p.finish_settings = replace(r.stack, device=self.settings.device), replace(r.finish)
+        self._place_again(pieces)
+        self.settings_changed.emit()
+
+    def set_time(self, pieces: Sequence[Piece], mid: float) -> None:
+        """The user says when the first of these was recorded (UTC seconds, its middle). The others move with it."""
+        d = mid - pieces[0].time if pieces[0].time is not None else 0.0
+        for p in (p for p in pieces if p.info is not None):
+            if p.info.mid is None and p is not pieces[0]:
+                continue
+            p.typed["mid"] = mid if p.info.mid is None else p.info.mid + d
+            for name in ("start", "end"):
+                if (t := getattr(p.info, name)) is not None:
+                    setattr(p.info, name, t + d)
+            p.info.mid = p.typed["mid"]
+            backend.time_is_settled(p.info)
+        self._fill_order()
+        self._place_again(pieces)
+        self.night_changed.emit()
+
+    def set_orientation(self, pieces: Sequence[Piece], name: str, value) -> None:
+        """Where north is ("north_deg"), or whether the picture is mirrored ("mirrored"). None: as the files say, or found
+        out."""
+        for p in pieces:
+            if value is None:
+                p.typed.pop(name, None)
+            else:
+                p.typed[name] = value
+        self._place_again(pieces)
+
+    def _place_again(self, pieces: Sequence[Piece]) -> None:
+        some = [(p, p.stack, _known(p), getattr(p.info, "meta", None) or Meta()) for p in pieces if p.stack is not None]
+        if not some:
+            return
+
+        def run(job: Job) -> None:
+            for k, (_p, stack, known, from_file) in enumerate(some):
+                job.step(k / len(some))
+                for name in ("north_deg", "mirrored"):
+                    if name not in known and stack.meta.source(name) == "typed in":
+                        del stack.meta[name]
+                        if name in from_file:
+                            stack.meta[name] = from_file[name]
+                backend.know(stack, known)
+                backend.place(stack)
+
+        self.work.preview("place", run, lambda _: self.picture_changed.emit(), lambda text: self.said.emit("⚠ " + text),
+                          title="Finding the planet's outline")
+
+    # -- measuring the frames ------------------------------------------------------------------
+    def measure(self, p: Piece | None = None, quiet: bool = False) -> None:
+        """Find out how sharp every frame is, and where the patches go."""
+        p = p or self.current
+        if p is None or p.path is None or p.kind != "recording" or self.work.busy(f"measure {p.key}"):
+            return
+        settings = replace(p.stack_settings)
+
+        def run(job: Job):
+            began = time.monotonic()
+            with backend.open_file(p.path) as rec:
+                a = backend.analyse(rec, settings, job)
+                p.times = rec.times
+            m = backend.measured(a)
+            m.seconds = time.monotonic() - began
+            p.analysis, p.measured, p.measured_for = a, m, settings  # (here already: stacking may begin at once and use it)
+            return m
+
+        def done(m) -> None:
+            n = int(np.isfinite(m.quality).sum())
+            bad = len(m.quality) - n
+            self.said.emit(f"{p.title}: {len(m.quality):,} frames measured" + (f", {bad:,} left out" if bad else "")
+                           + (f", {len(m.patches)} patches" if m.patches is not None else ""))
+            for t in m.notes:
+                self.said.emit(f"{p.title}: {t}")
+            if p is self.current:
+                self.measured_changed.emit()
+
+        self.work.start(f"Measuring the frames of {p.title}", run, done, self._failed(p, quiet), key=f"measure {p.key}")
+
+    def _failed(self, p: Piece, quiet: bool = False) -> Callable[[str], None]:
+        def failed(text: str) -> None:
+            p.error = text
+            self.said.emit(("" if quiet else "⚠ ") + text)
+            self.states_changed.emit()
+        return failed
+
+    # -- stacking --------------------------------------------------------------------------------
+    def stack_these(self, pieces: Sequence[Piece], save: bool | None = None) -> None:
+        """Stack and sharpen these recordings, one after the other. save: write the files too (None: as the settings say)."""
+        for p in pieces:
+            if p.path is not None and p.kind == "recording" and not self.work.busy(f"stack {p.key}"):
+                self._stack_one(p, self.settings.save_at_once if save is None else save)
+
+    def _stack_one(self, p: Piece, save: bool) -> None:
+        make, took = self._maker(p, save)
+
+        def ended() -> None:
+            self.working.discard(p.key)
+            self.states_changed.emit()
+
+        p.error = ""
+        self.work.start(f"Stacking {p.title}", make, took, self._failed(p), ended, key=f"stack {p.key}")
+
+    def _maker(self, p: Piece, save: bool) -> tuple[Callable[[Job], tuple], Callable[[tuple], None]]:
+        """(what makes the stack and its picture, on a thread; what takes them over, on the window's thread)"""
+        settings, finish, name, known = replace(p.stack_settings), replace(p.finish_settings), p.recipe_name, _known(p)
+
+        def make(job: Job) -> tuple:
+            self.working.add(p.key)
+            analysis = p.analysis if p.measured_for is not None and _same_measuring(p.measured_for, settings) else None
+            stack, notes = backend.stack(p.path, settings, job.part(0.0, 0.92), analysis, known)
+            job.step(0.92, "Sharpening")
+            look = backend.Look(stack)
+            picture = look.finish(finish, job.part(0.92, 0.97))
+            files = []
+            if save:
+                job.step(0.97, "Saving")
+                recipe = backend.make_recipe(p.object, settings, finish, name)
+                files = backend.save_results(stack, picture, recipe, [p.path], backend.results_folder(p.path, self.settings),
+                                             p.path.stem,
+                                             self.keep())
+            self.working.discard(p.key)
+            return stack, notes, look, picture, look.before(picture.settings), backend._as_screen(picture.image), files
+
+        def took(got: tuple) -> None:
+            stack, notes, look, picture, before, after, files = got
+            self.took(p, stack, look, picture, before, after, settings, notes)
+            p.unsaved = not files
+            p.project = next((f for f in files if f.suffix == backend.PROJECT), p.project)
+            self._tell_stack(p, files)
+
+        return make, took
+
+    def _stacks_of(self, pieces: Sequence[Piece], job: Job) -> list[Stack]:
+        """On a thread: the stacks of these recordings, from the memory, from the disk, or made now."""
+        out, save = [], self.settings.save_at_once
+        for k, p in enumerate(pieces):
+            part = job.part(k / len(pieces), (k + 1) / len(pieces))
+            part.step(0.0, f"{p.title}: opening")
+            if p.stack is not None:
+                out.append(p.stack)
+            elif p.finished_files:
+                stack, _recipe, _head = backend.open_stack(p.finished_files[-1])
+                if backend.know(stack, _known(p)):
+                    backend.place(stack)
+                out.append(stack)
+            else:
+                make, took = self._maker(p, save)
+                try:
+                    got = make(_named(part, p.title))
+                except Stopped:
+                    raise
+                except Exception as e:  # noqa: BLE001  (one that cannot be stacked does not stop the others)
+                    self.working.discard(p.key)
+                    text = plain(e, f"Stacking {p.title}")
+                    self._soon.emit(lambda p=p, text=text: self._failed(p)(text))
+                    continue
+                self._soon.emit(lambda took=took, got=got: took(got))
+                out.append(got[0])
+        return out
+
+    def took(self, p: Piece, stack: Stack, look, picture, before, after, made_with: StackSettings | None,
+             notes: Sequence[str] = ()) -> None:
+        """A new stack for this piece, with its picture."""
+        p.stack, p.look, p.picture, p.before, p.after = stack, look, picture, before, after
+        p.made_with, p.notes, p.last_used, p.error = made_with, list(notes), time.monotonic(), ""
+        self._forget_old()
+        self.states_changed.emit()
+        if p is self.current:
+            self.stack_changed.emit()
+            self.picture_changed.emit()
+
+    def _tell_stack(self, p: Piece, files: Sequence[Path]) -> None:
+        s = p.stack
+        size = p.picture.detail_arcsec if p.picture is not None else None
+        text = f"{p.title}: stacked from {s.frames_used:,} of {s.frames_total:,} frames"
+        if size:
+            text += f", detail to {size:.2f}″" if s.scale else f", detail to {size:.1f} px"
+        self.said.emit(text)
+        for n in p.notes:
+            self.said.emit(f"{p.title}: {n}")
+        if files:
+            self.said.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
+
+    def keep(self) -> tuple[str, ...]:
+        return ("project", "stack", "picture") if self.settings.keep == "stacks" else ("project", "picture")
+
+    def _forget_old(self) -> None:
+        """Stacks that were not looked at for long leave the memory, when there are too many."""
+        held = sorted((p for p in self.pieces.values() if p.stack is not None), key=lambda p: -p.last_used)
+        total = 0
+        for p in held:
+            total += p.bytes()
+            if total > KEPT_BYTES and p is not self.current and not p.unsaved and p.finished_files:
+                p.stack = p.look = p.picture = p.before = p.after = None
+
+    # -- the finished picture -----------------------------------------------------------------------
+    def refinish(self) -> None:
+        """Sharpen the current stack with its settings of now. Called for every step of a slider: only the newest counts."""
+        p = self.current
+        if p is None or p.stack is None:
+            return
+        look, settings = p.look or backend.Look(p.stack), replace(p.finish_settings)
+        p.look = look
+
+        def run(job: Job):
+            picture = look.finish(settings, job)
+            return picture, look.before(picture.settings), backend._as_screen(picture.image)
+
+        def done(got) -> None:
+            p.picture, p.before, p.after = got
+            if p is self.current:
+                self.picture_changed.emit()
+
+        self.work.preview("finish", run, done, lambda text: self.said.emit("⚠ " + text), title="Sharpening",
+                          patience_s=2.0)
+
+    # -- opening a picture again --------------------------------------------------------------------
+    def load_project(self, p: Piece, path: Path) -> None:
+        def run(job: Job):
+            stack, recipe, _head = backend.open_stack(path)
+            if backend.know(stack, _known(p)):
+                backend.place(stack)
+            look = backend.Look(stack)
+            finish = recipe.finish if recipe is not None else p.finish_settings
+            picture = look.finish(finish)
+            return stack, recipe, look, picture, look.before(picture.settings), backend._as_screen(picture.image)
+
+        def done(got) -> None:
+            stack, recipe, look, picture, before, after = got
+            if recipe is not None:
+                p.stack_settings, p.finish_settings = replace(recipe.stack), replace(recipe.finish)
+                p.recipe_name = getattr(recipe, "name", "")
+            else:
+                p.stack_settings = replace(stack.settings)
+            p.project = path
+            p.object = p.object or stack.meta.get_value("object")
+            self.took(p, stack, look, picture, before, after, replace(p.stack_settings))
+            if p is self.current:
+                self.settings_changed.emit()
+
+        self.work.preview("load", run, done, self._failed(p), title=f"Opening {path.name}")
+
+    def add_extra(self, key: str, title: str, stack: Stack, kind: str, sources: Sequence[Path], object_key: str | None = None,
+                  finish: FinishSettings | None = None, tiles: list | None = None, recipe_name: str = "",
+                  stem: str = "") -> Piece:
+        """A picture made from several recordings (or a stack opened from a file): it is worked on like any other."""
+        p = Piece(key, None, None, title, kind, object_key or stack.meta.get_value("object"), list(sources),
+                  replace(stack.settings),
+                  replace(finish) if finish is not None else FinishSettings(), stack=stack, made_with=replace(stack.settings),
+                  recipe_name=recipe_name, tiles=list(tiles or []), last_used=time.monotonic(), stem=stem)
+        r = self.recipe_of(p)
+        p.given = r.finish if r is not None else None
+        self.pieces[key] = p
+        if key not in self.extras:
+            self.extras.append(key)
+        return p
+
+    # -- several recordings ---------------------------------------------------------------------------------
+    def derotate(self, pieces: Sequence[Piece], time_: float | None, **how) -> None:
+        """Turn these recordings to one moment and add them up; what is not stacked yet is stacked first."""
+        if len(pieces) < 2:
+            return
+        body, finish, sources = pieces[0].object, replace(self._lead(pieces).finish_settings), [p.path for p in pieces]
+        obj, recipe_name = backend.body_name(body), self._lead(pieces).recipe_name
+
+        def run(job: Job):
+            stacks = self._stacks_of(pieces, job.part(0.0, 0.8))
+            if len(stacks) < 2:
+                raise PlainError("Fewer than two of the recordings could be stacked, so there is nothing to add up")
+            stack, notes = backend.derotate(stacks, time_, job.part(0.8, 0.95), body, **how)
+            job.step(0.95, "Sharpening")
+            look = backend.Look(stack)
+            picture = look.finish(finish)
+            return stack, notes, look, picture, look.before(picture.settings), backend._as_screen(picture.image)
+
+        def done(got) -> None:
+            stack, notes, look, picture, before, after = got
+            title = f"{obj} {backend.hm(stack.time)} derotated"
+            p = self.add_extra(f"derotated {stack.time:.0f} {len(sources)}", title, stack, "derotated", sources, body, finish,
+                               None, recipe_name,
+                               backend.winjupos_name(body, stack.time, "derotated"))
+            p.unsaved = True
+            self.took(p, stack, look, picture, before, after, p.made_with, notes)
+            for n in notes:
+                self.said.emit(n)
+            self._show_extra(p)
+
+        self.work.start(f"Derotating {len(pieces)} recordings", run, done, lambda text: self.said.emit("⚠ " + text),
+                        self.states_changed.emit,
+                        key="derotate")
+
+    def _lead(self, pieces: Sequence[Piece]) -> Piece:
+        """Whose look is taken for what is made from several: the one in the picture when it is among them, else the first."""
+        return self.current if self.current in pieces else pieces[0]
+
+    def _show_extra(self, p: Piece) -> None:
+        if self.current_key == p.key:  # (made again: the same name)
+            self.current_key = ""
+        self.show(p.key)
+        if self.settings.save_at_once:
+            self.save(p)
+
+    def make_mosaic(self, m, pieces: Sequence[Piece] = (), **how) -> None:
+        """Join tiles. m: night.items.Mosaic, or None and the recordings themselves."""
+        if m is not None:
+            pieces = [self.pieces[str(t.best.path)] for t in m.tiles if t.best is not None]
+        if len(pieces) < 2:
+            return
+        body, finish, sources = pieces[0].object, replace(self._lead(pieces).finish_settings), [p.path for p in pieces]
+        list_file, recipe_name = m.file if m is not None else None, self._lead(pieces).recipe_name
+
+        def run(job: Job):
+            stacks = self._stacks_of(pieces, job.part(0.0, 0.75))
+            made = backend.mosaic(stacks, job.part(0.75, 0.95), list_file, **how)
+            job.step(0.95, "Sharpening")
+            look = backend.Look(made.stack)
+            picture = look.finish(finish)
+            return made, look, picture, look.before(picture.settings), backend._as_screen(picture.image)
+
+        def done(got) -> None:
+            made, look, picture, before, after = got
+            tiles = [Tile(corners, label, kind, pieces[k].key if k is not None else "", text) for corners, label, kind, text,
+                     k in made.tiles]
+            p = self.add_extra(f"mosaic {sources[0]}", f"{backend.body_name(body) or 'Mosaic'} mosaic", made.stack, "mosaic",
+                               sources, body, finish, tiles,
+                               recipe_name, backend.winjupos_name(body, made.stack.time, "mosaic"))
+            p.unsaved = True
+            self.took(p, made.stack, look, picture, before, after, p.made_with, made.notes)
+            for n in made.notes:
+                self.said.emit(n)
+            self._show_extra(p)
+
+        self.work.start(f"Mosaic of {len(pieces)} tiles", run, done, lambda text: self.said.emit("⚠ " + text),
+                        self.states_changed.emit, key="mosaic")
+
+    def animate(self, pieces: Sequence[Piece]) -> None:
+        """Make the pictures of a film from these recordings."""
+        if len(pieces) < 2:
+            return
+        finish, body, sources = replace(self._lead(pieces).finish_settings), pieces[0].object, [p.path for p in pieces]
+        settings, lost = replace(self.settings), []
+        if settings.anim_fill:  # (what is known to be behind clouds is not even stacked)
+            lost = [p for p in pieces if p.stack is None and backend.lost(p.info)]
+            if len(pieces) - len(lost) < 2:
+                lost = []
+            pieces = [p for p in pieces if p not in lost]
+
+        def run(job: Job):
+            stacks = self._stacks_of(pieces, job.part(0.0, 0.6))
+            film = backend.make_film(stacks, finish, settings, job.part(0.6, 1.0), body)
+            film.sources = sources
+            return film
+
+        def done(film) -> None:
+            if lost:
+                film.notes.insert(0, f"{len(lost)} recordings lost to clouds are filled in from their neighbours"
+                                  if len(lost) > 1 else "One recording lost to clouds is filled in from its neighbours")
+            old, self.film = self.film, film
+            for n in film.notes:
+                self.said.emit(n)
+            self.film_changed.emit()
+            if old is not None:
+                old.of.close()
+
+        self.work.start(f"Animation of {len(pieces)} recordings", run, done, lambda text: self.said.emit("⚠ " + text),
+                        self.states_changed.emit,
+                        key="animate")
+
+    def close_film(self) -> None:
+        """Let go of the film's pictures (they may be kept in a temporary file)."""
+        film, self.film = self.film, None
+        if film is not None:
+            film.of.close()
+
+    def save_animation(self, kind: str) -> None:
+        film = self.film
+        if film is None:
+            return
+        folder, settings = backend.results_folder(film.sources[0], self.settings), replace(self.settings)
+
+        def done(path: Path) -> None:
+            self.said.emit(f"Saved: {path} ({path.stat().st_size / 1e6:.1f} MB)" if path.is_file() else f"Saved in {path}")
+            self.film_changed.emit()
+
+        self.work.start("Saving the animation", lambda job: backend.save_film(film, kind, settings, folder, job), done,
+                        lambda text: self.said.emit("⚠ " + text), self.film_changed.emit, key="save film")
+
+    # -- the whole night --------------------------------------------------------------------------------------
+    def plan_again(self) -> None:
+        """What will be made of the night, with the settings of now."""
+        if self.night is None or self.running:
+            return
+        night, settings = self.night, replace(self.settings)
+        span = night.nights[self.span] if night.nights else None
+
+        def done(plan) -> None:
+            if not self.running:
+                self.plan = plan
+                self.plan_changed.emit()
+
+        self.work.preview("plan", lambda _job: backend.make_plan(night, settings, span), done,
+                          lambda text: self.said.emit("⚠ " + text))
+
+    def run_night(self, ended: Callable[[bool], None] | None = None) -> None:
+        """Make everything in the plan. ended: told at the end whether it went through (not when it was stopped)."""
+        if self.night is None or self.running:
+            return
+        night, settings, old = self.night, replace(self.settings), self.plan
+        span = night.nights[self.span] if night.nights else None
+        off = {r.id for r in old.rows if not r.on} if old is not None else set()
+        well = [False]
+
+        def on_event(e) -> None:
+            self._soon.emit(lambda: self._night_event(e))
+
+        def run(job: Job):
+            plan = backend.make_plan(night, settings, span)
+            for r in plan.rows:
+                r.on = r.id not in off
+            self._soon.emit(lambda: self._take_plan(plan))
+            report = backend.run_plan(plan, job, on_event)
+            if settings.watch and not report.stopped and not report.halted:
+                backend.watch(night.folder, settings, lambda text: self._soon.emit(lambda: self.said.emit(text)), job)
+            return report
+
+        def done(report) -> None:
+            well[0] = not report.stopped and not report.halted
+
+        def at_end() -> None:
+            self.running = False
+            self.working.clear()
+            self.states_changed.emit()
+            self.plan_changed.emit()
+            if ended is not None:
+                ended(well[0])
+
+        self.running = True
+        self.work.start("Whole night", run, done, lambda text: self.said.emit("⚠ " + text), at_end, key="night")
+        self.plan_changed.emit()
+
+    def _take_plan(self, plan) -> None:
+        self.plan = plan
+        self.plan_changed.emit()
+
+    def _night_event(self, e) -> None:
+        """Something happened while the whole night is made."""
+        p = e.piece
+        one = self.pieces.get(str(p.sources[0].path)) if p is not None and p.what == "picture" and p.sources else None
+        if one is not None:
+            if e.kind == "start":
+                self.working.add(one.key)
+            else:
+                self.working.discard(one.key)
+            if e.kind == "done" and p.project is not None and p.keep:
+                one.info.finished = [*one.info.finished, p.project]
+            if e.kind == "failed":
+                one.error = p.problem
+            self.states_changed.emit()
+        if e.kind != "start":
+            for line in str(e).splitlines():
+                self.said.emit(line if e.kind not in ("failed", "left out") else "⚠ " + line)
+        self.plan_changed.emit()
+
+    # -- saving ------------------------------------------------------------------------------------------
+    def save(self, p: Piece | None = None, folder: Path | None = None, stem: str = "", keep: Sequence[str] | None = None,
+             done: Callable[[list], None] | None = None) -> Task | None:
+        """Write the picture with its settings beside it (never over an older one)."""
+        p = p or self.current
+        if p is None or p.stack is None:
+            return None
+        stack, look = p.stack, p.look or backend.Look(p.stack)
+        settings, finish = replace(p.stack_settings), replace(p.finish_settings)
+        where = folder or backend.results_folder(p.sources[0] if p.sources else Path.cwd() / "x", self.settings)
+        stem = stem or p.stem or (p.path.stem if p.path is not None else p.title.replace(":", ""))
+
+        def run(job: Job):
+            job.step(0.1, "Sharpening")
+            picture = look.finish(finish)
+            job.step(0.6, "Saving")
+            recipe = backend.make_recipe(p.object, settings, finish, p.recipe_name)
+            return backend.save_results(stack, picture, recipe, p.sources, where, stem, keep or self.keep())
+
+        def saved(files) -> None:
+            p.unsaved = False
+            self.said.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
+            self.states_changed.emit()
+            if done is not None:
+                done(files)
+
+        return self.work.start(f"Saving {p.title}", run, saved, lambda text: self.said.emit("⚠ " + text), key="save")
+
+
+def _known(p: Piece) -> dict:
+    """What the user said about a recording, and what only its folder's name tells: name -> (value, source)."""
+    out = {k: (v, "typed in") for k, v in p.typed.items()}
+    if p.object and "object" not in out:
+        out["object"] = (p.object, "file")
+    return out
+
+
+def _named(job: Job, title: str) -> Job:
+    """The same job, but its texts begin with whose turn it is."""
+    return Job(lambda at, text: job.step(at, f"{title}: {text}" if text else title))
+
+
+def _same_measuring(a: StackSettings, b: StackSettings) -> bool:
+    """The frames need not be measured again: only settings changed that do not matter for it."""
+    return all(getattr(a, k) == getattr(b, k) for k in ("surface", "patch", "use_flat", "use_dark", "method"))

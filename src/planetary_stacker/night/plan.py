@@ -531,8 +531,9 @@ def recipe_of(i: Item, store=None):
     """The recipe a recording is stacked and finished with; as `pipeline.recipe_for`, but with what the night knows about it
     (the object from a folder's name)."""
     from ..finish.recipe import built_in
-    m = i.meta.get_value
-    return store.best(i.object, m("telescope"), m("camera")) if store is not None else built_in(i.object)
+    from ..pipeline import object_key
+    m, key = i.meta.get_value, object_key(i.meta, i.path.stem) if i.object == "sun" else i.object
+    return store.best(key, m("telescope"), m("camera")) if store is not None else built_in(key)
 
 
 def _out_px(i: Item, store) -> float:

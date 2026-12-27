@@ -1,0 +1,264 @@
+"""Derotate: several recordings of a planet turned to one moment and added up."""
+from __future__ import annotations
+
+import html
+import re
+from datetime import datetime, timezone
+
+from planetary_imager.bodies.info import fmt_duration
+from PySide6.QtWidgets import QLineEdit, QPushButton
+
+from .. import backend
+from ..picture import AXIS, FOUND, LINES, Marks
+from ..widgets import AutoSpin, badge, button, check, combo, note, pick, row, small, tip
+from .base import Shown, Tab
+
+
+def hms(t: float) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%H:%M:%S")
+
+
+def time_near(text: str, near: float) -> float | None:
+    """ "22:15" or "22:15:30" as a moment of this night: the one nearest to `near`. None: it is no time."""
+    m = re.fullmatch(r"\s*(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\s*", text)
+    if not m or int(m[1]) > 23 or int(m[2]) > 59 or int(m[3] or 0) > 59:
+        return None
+    s = int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3] or 0)
+    day = near - near % 86400
+    return min((day + d * 86400 + s for d in (-1, 0, 1)), key=lambda t: abs(t - near))
+
+
+MIDDLE = "The middle of the recordings. Type a time to choose it yourself."
+
+
+class DerotateTab(Tab):
+    title = "Derotate"
+    tab_tip = "Turn several recordings of a planet to one moment and add them up: less noise, and nothing smeared."
+
+    def build(self) -> None:
+        self.time: float | None = None  # None: the middle
+        c = self.card("What to add up")
+        self.what = note("", muted=False)
+        c.add(self.what)
+        self.weigh = check("Better recordings count more",
+                           "Each recording counts as much as its sharpness and its noise deserve.", True)
+        self.leave = check("Leave out clouds and very poor seeing",
+                           "Recordings with clouds or another problem, and those with much worse seeing than the others, are "
+                           "not used.", True, lambda _on: self.refresh())
+        c.add(self.weigh)
+        c.add(self.leave)
+        self.limit = note()
+        c.add(self.limit)
+
+        c = self.card("Turn to")
+        self.when = tip(QLineEdit(), "The moment the picture shall show (Universal Time), as 22:15 or 22:15:30. Auto: the "
+                                     "middle of the recordings.")
+        self.when.setFixedWidth(88)
+        self.when.editingFinished.connect(self._typed)
+        self.when_auto = QPushButton()
+        badge(self.when_auto, True, MIDDLE)
+        self.when_auto.setAutoDefault(False)
+        self.when_auto.clicked.connect(self._time_auto)
+        self.when_note = small("the middle")
+        c.field("Time (UT)", row(self.when, self.when_auto, self.when_note, stretch=(0, 0, 1)))
+        self.facing = note("", muted=False)
+        self.facing.setToolTip("The longitude in the middle of the disk at that moment, in the planet's systems.")
+        c.field("Facing us", self.facing)
+
+        c = self.card("The planet in the picture")
+        self.found = note("", muted=False)
+        c.field("Outline", self.found)
+        self.north = AutoSpin(-360, 360,
+                              "Where the sky's north is on the picture, in degrees clockwise from up. Auto: from the imager, "
+                              "else from the belts and from the way the planet turns.", step=0.5, decimals=1, suffix="°")
+        self.north.changed.connect(self._north)
+        c.field("North", self.north)
+        self.mirror = combo((("Find out by itself", None), ("No", False), ("Yes", True)),
+                            "Whether the picture is mirrored, as with a star diagonal. Found out by itself: from the way the "
+                            "planet turns.", self._mirrored)
+        c.field("Mirrored", self.mirror)
+
+        c = self.card("How it turns")
+        self.systems = check("Jupiter's equator a little faster (System I)",
+                             "The clouds near Jupiter's equator go round five minutes faster than the rest. Over more than an "
+                             "hour that is visible.", False)
+        c.add(self.systems)
+        self.moons = check("Moons and their shadows move on their own",
+                           "Jupiter's moons and their shadows are put where they were at that moment. Off: they become a "
+                           "short trail.", True)
+        c.add(self.moons)
+        self.helps = check("Keep the best single one when that is better",
+                           "Afterwards the result is compared with the best single recording. When turning and adding up did "
+                           "not make it better, the single one is kept.", True)
+        c.add(self.helps)
+
+        c = self.card("Do it")
+        self.go = button("⟳ Turn and add up", "Turn the chosen recordings to this moment and add them up. Those that are not "
+                                              "stacked yet are stacked first.",
+                         self.run, main=True)
+        self.go_note = small()
+        c.add(self.go, self.go_note, stretch=(0, 1))
+        self.result = note()
+        c.add(self.result)
+
+    # -- the controls ------------------------------------------------------------------------
+    def _typed(self) -> None:
+        span = self._span()
+        if span is None or not self.when.isModified():
+            return
+        self.when.setModified(False)
+        t = time_near(self.when.text(), sum(span) / 2)
+        if t is None:
+            self.win.say("A time is written as 22:15 or 22:15:30")
+        else:
+            self.time = t
+        self.refresh()
+
+    def _time_auto(self) -> None:
+        span = self._span()
+        if self.time is None and span is not None:
+            self.time = float(round(sum(span) / 2))
+        else:
+            self.time = None
+        self.refresh()
+
+    def _north(self, v: float | None) -> None:
+        self.session.set_orientation(self._pieces(), "north_deg", v)
+        self.refresh()
+
+    def _mirrored(self, v: bool | None) -> None:
+        self.session.set_orientation(self._pieces(), "mirrored", v)
+        self.refresh()
+
+    def _pieces(self) -> list:
+        p = self.piece
+        if p is not None and p.kind == "derotated" and not self.session.chosen:
+            return [self.session.pieces[str(s)] for s in p.sources if str(s) in self.session.pieces]
+        return [q for q in self.session.chosen_pieces() if q.kind == "recording"]
+
+    def _used(self) -> tuple[list, list]:
+        """(those that are added up, those that are left out)"""
+        some = [p for p in self._pieces() if p.time is not None]
+        if not self.leave.isChecked() or len(some) < 2:
+            return some, []
+        bad = {p.key for p in some if backend.serious(p.info) or p.error}
+        seeing = sorted(p.info.seeing for p in some if p.info is not None and p.info.seeing and p.key not in bad)
+        if len(seeing) > 2:
+            most = 1.6 * seeing[len(seeing) // 2]
+            bad |= {p.key for p in some if p.info is not None and (p.info.seeing or 0) > most}
+        return [p for p in some if p.key not in bad], [p for p in some if p.key in bad]
+
+    def _span(self) -> tuple[float, float] | None:
+        times = [p.time for p in self._used()[0]]
+        return (min(times), max(times)) if times else None
+
+    def run(self) -> None:
+        some, _ = self._used()
+        self.session.derotate(some, self.time, moons=self.moons.isChecked(), systems=self.systems.isChecked(),
+                              weigh=self.weigh.isChecked(),
+                              only_if_better=self.helps.isChecked())
+
+    # -- what is shown --------------------------------------------------------------------------
+    def refresh(self) -> None:
+        some, left = self._used()
+        span, p = self._span(), self.piece
+        n = len(some)
+        if span is None:
+            self.what.setText("Choose recordings: drag over the timeline, or Ctrl + click single ones.")
+        elif n == 1:
+            self.what.setText(f"<b>1 recording, {hms(span[0])[:5]}</b>. Drag over the timeline to choose more of them.")
+        else:
+            text = f"<b>{n} recordings, {hms(span[0])[:5]} – {hms(span[1])[:5]}</b> (drag over the timeline to choose)"
+            if left:
+                text += f"<br>Left out: {', '.join(hms(q.time)[:5] for q in left)}"
+            self.what.setText(text)
+        obj = some[0].object if some else p.object if p is not None else None
+        self.limit.setText(self._limit_text(some, span, obj))
+        self.limit.setVisible(bool(self.limit.text()))
+
+        when = self.time if self.time is not None else sum(span) / 2 if span is not None else None
+        if not self.when.hasFocus():
+            self.when.setText(hms(when) if when is not None else "")
+            self.when.setModified(False)
+        badge(self.when_auto, self.time is None, MIDDLE if self.time is None else
+              "Typed by you. Press for the middle of the recordings.")
+        self.when_note.setText("the middle" if self.time is None else "")
+        self.facing.setText(backend.facing(obj, when) or "not known")
+
+        o = p.stack.outline if p is not None and p.stack is not None else None
+        if o is not None:
+            self.found.setText(f'<span style="color:#7ccf80">✓</span> {2 * o.radius:.1f} '
+                               'px across' + (f", {o.ratio * 2 * o.radius:.1f} px high"
+                                                                                                      if o.ratio < 0.985
+                                            else ""))
+        elif p is not None and p.stack is not None:
+            self.found.setText('<span style="color:#ff9d9d">Not found on this picture</span>')
+        else:
+            self.found.setText("Found when the recordings are stacked")
+        meta = p.meta if p is not None else None
+        typed = p.typed if p is not None else {}
+        north = typed.get("north_deg")
+        self.north.set(north, meta.get_value("north_deg") if meta is not None else None,
+                       "" if north is not None else self._north_from(meta))
+        pick(self.mirror, typed.get("mirrored"))
+        self.systems.setVisible(obj == "jupiter")
+        self.moons.setVisible(obj == "jupiter")
+
+        turns = backend.turns(obj)
+        self.go.setEnabled(n > 1 and turns and not self.session.work.busy("derotate"))
+        todo = n - sum(q.stack is not None or bool(q.finished_files) for q in some)
+        self.go_note.setText("" if n < 2 else f"{todo} of {n} are stacked first" if todo else f"all {n} are stacked" if turns
+                             else "")
+        if n > 1 and not turns:
+            self.go_note.setText("only for planets" if obj else "first say which planet it is (Object in the toolbar)")
+        r = p.stack.info.get("derotation") if p is not None and p.stack is not None else None
+        self.result.setText(self._result_text(r, p))
+        self.result.setVisible(bool(self.result.text()))
+
+    def _limit_text(self, some: list, span, obj: str | None) -> str:
+        if not some or span is None:
+            return ""
+        limit = backend.rotation_limit_s(some[0].meta, obj, some[0].time)
+        if not limit:
+            return ""
+        text = f"One recording may last {fmt_duration(limit)} before the rotation smears detail."
+        if len(some) > 1:
+            text += (f" These {len(some)} are {fmt_duration(span[1] - span[0])}: with derotation the detail stays, and there "
+                     f"is up to {len(some) ** 0.5:.1f}× less noise.")
+        return text
+
+    @staticmethod
+    def _north_from(meta) -> str:
+        if meta is None or meta.get_value("north_deg") is None:
+            return "from its turning"
+        how = meta.get_value("north_from")
+        return {"plate solve": "from the stars", "calibration": "from the imager",
+                "by hand": "set in the imager"}.get(how, "from the imager")
+
+    @staticmethod
+    def _result_text(r: dict | None, p) -> str:
+        if not r:
+            return ""
+        text = [html.escape((r.get("helped") or {}).get("sentence", ""))]
+        text += [html.escape(n) for n in p.notes]
+        return "<br>".join(t for t in dict.fromkeys(text) if t)
+
+    def picture(self) -> Shown:
+        s = super().picture()
+        p = self.piece
+        if p is not None and p.kind == "derotated" and p.time is not None:
+            s.title = f"Turned to {hms(p.time)} UT · {backend.meridians(p.object, p.time)}".rstrip(" ·")
+        s.before = None  # (the lines are what matters here)
+        return s
+
+    def marks(self) -> Marks:
+        p = self.piece
+        o = p.stack.outline if p is not None and p.stack is not None else None
+        if o is None:
+            return Marks()
+        lines, east = backend.lines_on(o, p.object, p.time)
+        legend = [("ring", FOUND, "The planet's outline")]
+        if lines:
+            legend += [("ring", LINES, "Latitude and longitude, every 20°"), ("dash", AXIS, "Axis of rotation")]
+        return Marks(outline=o, lines=lines, axis=bool(lines), east=east, legend=legend)
+

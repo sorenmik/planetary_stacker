@@ -1,0 +1,1290 @@
+"""The main window: the toolbar, the picture, the night on its timeline, the messages, and the tabs. It puts the parts
+together; what is known and done is in session.py, and every tab says itself what it shows."""
+from __future__ import annotations
+
+import logging
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import cv2
+import numpy as np
+from planetary_imager.gui import collector, theme
+from planetary_imager.gui.night import Dimmer, Night
+from planetary_imager.gui.tab_rows import TabRows
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QImage
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMenu, QMessageBox,
+    QPlainTextEdit, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
+)
+
+from .. import report, update
+from . import backend
+from .batch_view import BatchView
+from .choose import ChooseView
+from .help_dialog import HelpDialog
+from .picture import Marks, PictureBar, PictureView
+from .player import FrameBar, Player
+from .progress import Line, ProgressLine
+from .report_dialog import ReportDialog
+from .session import Piece, Session
+from .settings import Settings
+from .settings_dialog import SettingsDialog
+from .shortcuts import Shortcuts
+from .start_view import StartView
+from .tabs.align import AlignTab
+from .tabs.animate import AnimateTab
+from .tabs.base import Shown, Tab
+from .tabs.batch import BatchTab
+from .tabs.colour import ColourTab
+from .tabs.derotate import DerotateTab
+from .tabs.mosaic import MosaicTab
+from .tabs.quality import QualityTab
+from .tabs.save import SaveTab
+from .tabs.sharpen import SharpenTab
+from .tabs.stack import StackTab
+from .timeline import Block, Timeline
+from .widgets import button, combo, copy_tips_to_labels, elided_path, style, tip, wheel_scrolls_only, wide_list
+from .work import Task, Work
+
+log = logging.getLogger(__name__)
+messages = logging.getLogger("planetary_stacker.messages")  # (the message list, in the log file too)
+
+MEASURE_AFTER_MS = 700  # a recording is measured by itself when it stayed in the picture for so long
+THUMB_PX = 96
+THUMBS_AT_ONCE = 6
+SOUND_AFTER_S = 30.0
+OPEN = "__open__"  # the last entry of the Night list
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, settings: Settings) -> None:
+        super().__init__()
+        collector.only_on_this_thread()
+        self.settings = settings
+        self.setWindowTitle(f"Planetary Stacker {update.version_text()}")
+        self.resize(1600, 900)
+        self.setAcceptDrops(True)
+        self.work = Work(self)
+        self.session = Session(settings, self.work, self)
+        self.thumbs: dict[str, np.ndarray | None] = {}
+        self.frame: int | None = None  # the frame in the picture, None: not looking at frames
+        self._frame_picture: np.ndarray | None = None
+        self._frame_stretch = None
+        self._rec: tuple[str, object] | None = None  # (key, the open recording), only touched by the preview thread
+        self._failed = ""  # why the last work failed: in the line until something else is done
+        self.patch = -1  # the alignment patch that was clicked
+        self._help: HelpDialog | None = None
+        self._shown_working: set[str] = set()
+        self._closing = False
+
+        self._build_left()
+        self._build_toolbar()
+        self._build_tabs()
+        self._build_status()
+        self._connect()
+        self.shortcuts = Shortcuts(self)
+        self.night_b.setChecked(settings.night_mode)
+        self._show_night()
+        self._tab_changed()
+
+    # -- building ----------------------------------------------------------------------------
+    def _build_left(self) -> None:
+        s = self.settings
+        self.view = PictureView()
+        self.view.set_zoom(s.view_zoom)
+        self.view.split = min(0.95, max(0.05, s.split_at))
+        tip(self.view,
+            "The picture.\nMouse wheel: zoom around the pointer, from Fit to 1600 % (100 %: one pixel of the picture is one "
+            "of the screen). Drag: move it when it is larger than the window. Double-click: Fit ↔ 100 %.\nDrag the orange "
+            "line to compare before and after.")
+        self.bar = PictureBar(self.view)
+        self.dimmer = Dimmer(self.view, s)
+        tip(self.dimmer.slider, "How bright the picture is in night mode. Only on the screen: the files are not changed.")
+        tip(self.dimmer.red, "The picture in red too, like the rest: best for your eyes. Only on the screen.")
+        self.dimmer.findChild(QLabel).setText("Picture's brightness")
+        self.player, self.frames = Player(self.view), FrameBar(self.view)
+        self.choose_view = ChooseView()
+        self.stage = QStackedWidget()
+        self.batch_view = BatchView(self.session, lambda key: self.thumbs.get(key))
+        self.start = StartView(self.open_folder_dialog, self.open_files_dialog, self.open_paths)
+        for w in (self.view, self.choose_view, self.batch_view, self.start):
+            self.stage.addWidget(w)
+        self.timeline = Timeline()
+        self.line = ProgressLine()
+        self.log = tip(QPlainTextEdit(), "Messages: what was found, what was made and where it is, and what went wrong.")
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(500)
+        top = QWidget()
+        v = QVBoxLayout(top)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        v.addWidget(self.stage, 1)
+        v.addWidget(self.timeline)
+        v.addWidget(self.line)
+        self.left = QSplitter(Qt.Orientation.Vertical)
+        self.left.addWidget(top)
+        self.left.addWidget(self.log)
+        self.left.setStretchFactor(0, 1)
+        self.left.setStretchFactor(1, 0)
+        self.left.setSizes([820, 62])
+        self.left.setCollapsible(0, False)
+
+    def _build_toolbar(self) -> None:
+        tb = QToolBar("Night")
+        tb.setMovable(False)
+        tb.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
+        self.addToolBar(tb)
+        self.object_box = tip(QComboBox(), "Which object of the night. The timeline shows its recordings only.")
+        self.object_box.setMinimumWidth(92)
+        self.night_box = tip(QComboBox(), "The night, and the folders you opened before.")
+        self.night_box.setMinimumWidth(170)
+        self.night_box.setMaximumWidth(260)
+        self.night_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.again_b = button("⟳", "Look into the folder again: recordings that came since then appear.\nKey: F5",
+                              self.refresh_night)
+        self.again_b.setAccessibleName("Look again")
+        self.open_b = QToolButton()
+        self.open_b.setText("Open…")
+        self.open_b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.open_b.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        tip(self.open_b, "Open a night (a folder), single recordings, or a picture made earlier. You can also drop them on the "
+                         "window.\nKey: Ctrl + O")
+        m = QMenu(self.open_b)
+        m.addAction("A folder with recordings…", self.open_folder_dialog)
+        m.addAction("Recordings, or pictures made earlier…", self.open_files_dialog)
+        self.open_b.setMenu(m)
+        self.recipe_box = combo((),
+                                "Which settings the stacking and sharpening begin with. “Auto”: those that suit the object. "
+                                "Your own are saved with the telescope and camera they are for.", self._recipe_picked)
+        self.recipe_box.setMinimumWidth(130)
+        self.recipe_box.setMaximumWidth(200)
+        self.gear_b = QToolButton()
+        self.gear_b.setText("⚙")
+        self.gear_b.setAccessibleName("Settings and recipes")
+        self.gear_b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.gear_b.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        tip(self.gear_b, "Save the settings as a recipe, say what was recorded, and the program's own settings.")
+        self.gear_menu = QMenu(self.gear_b)
+        self.gear_menu.aboutToShow.connect(self._fill_gear)
+        self.gear_b.setMenu(self.gear_menu)
+        self.this_b = button("▶ This one", "Stack and sharpen the recording in the picture (or all that are chosen on the "
+                                           "timeline).\nKey: R", self.run_this)
+        self.this_b.setStyleSheet(theme.record_button_stylesheet())
+        self.night_run_b = button("▶ Whole night",
+                                  "Make everything of this night: pictures, derotated ones, animations, mosaics. The Batch "
+                                  "tab shows what that is.\nKey: W", self.run_night)
+        self.night_run_b.setStyleSheet(theme.record_button_stylesheet())
+        self.stop_b = button("■ Stop", "Stop the work. What is finished stays.\nKey: Esc", self.stop)
+        self.stop_b.setCheckable(True)
+        self.stop_b.setChecked(True)
+        self.stop_b.setStyleSheet(theme.record_button_stylesheet())
+        self.undo_b = button("Undo", "Nothing to undo.", self.undo)
+        self.redo_b = button("Redo", "Nothing to redo.", self.redo)
+        self.help_b = button("Help", "First steps, keyboard shortcuts, about the program and its licences.\nKey: F1 (the "
+                                     "shortcuts)", lambda: self.show_help("First steps"))
+        gap, spread = QWidget(), QWidget()
+        gap.setFixedWidth(10)
+        spread.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        for w in (QLabel(" Object "), self.object_box, QLabel(" Night "), self.night_box, self.again_b, self.open_b,
+                  QLabel(" Recipe "), self.recipe_box, self.gear_b,
+                  gap, self.this_b, self.night_run_b):
+            tb.addWidget(w)
+        self._stop_action = tb.addWidget(self.stop_b)
+        self._run_actions = [a for a in tb.actions() if tb.widgetForAction(a) in (self.this_b, self.night_run_b)]
+        for w in (spread, self.undo_b, self.redo_b, self.help_b):
+            tb.addWidget(w)
+        self._redo_action = next(a for a in tb.actions() if tb.widgetForAction(a) is self.redo_b)
+        self._stop_action.setVisible(False)
+        for c in (self.object_box, self.night_box):
+            wide_list(c)
+        self.object_box.activated.connect(self._object_picked)
+        self.night_box.activated.connect(self._night_picked)
+
+    def _build_tabs(self) -> None:
+        self.quality, self.align, self.stacking = QualityTab(self), AlignTab(self), StackTab(self)
+        self.derotate, self.mosaic = DerotateTab(self), MosaicTab(self)
+        self.sharpen, self.colour, self.animate = SharpenTab(self), ColourTab(self), AnimateTab(self)
+        self.batch, self.save_tab = BatchTab(self), SaveTab(self)
+        rows = ((self.quality, self.align, self.stacking, self.derotate, self.mosaic),
+                (self.sharpen, self.colour, self.animate, self.batch, self.save_tab))
+        self.pages: list[Tab] = [t for r in rows for t in r]
+        self.tabs = TabRows(2, QWidget())
+        self._scroll: dict[Tab, QScrollArea] = {}
+        for k, r in enumerate(rows):
+            for t in r:
+                sc = QScrollArea()
+                sc.setWidgetResizable(True)
+                sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+                sc.setWidget(t)
+                self._scroll[t] = sc
+                self.tabs.setTabToolTip(self.tabs.addTab(sc, t.title, k), t.tab_tip)
+                copy_tips_to_labels(t)
+                theme.caps_group_titles(t)
+                wheel_scrolls_only(t)
+        self.tab: Tab = next((t for t in self.pages if t.title == self.settings.tab), self.quality)
+        self.tabs.setCurrentWidget(self._scroll[self.tab])
+        self.split = QSplitter()
+        self.split.addWidget(self.left)
+        self.split.addWidget(self.tabs)
+        self.split.setStretchFactor(0, 1)
+        self.split.setStretchFactor(1, 0)
+        self.split.setCollapsible(0, False)
+        self._side_dragged = False
+        self.split.splitterMoved.connect(lambda *_: setattr(self, "_side_dragged", True))
+        self.news = NewsBar(self)
+        central = QWidget()
+        v = QVBoxLayout(central)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        v.addWidget(self.news)
+        v.addWidget(self.split, 1)
+        self.setCentralWidget(central)
+
+    def _build_status(self) -> None:
+        self.facts = tip(QLabel(""), "The picture in short: the planet's width, the scale, the moment it shows, and what does "
+                                     "the work.")
+        self.night_b = button("Night mode", "Everything in red, so that your eyes stay used to the dark. The picture keeps its "
+                                            "colours, dimmed.\nKey: N")
+        self.night_b.setCheckable(True)
+        self.report_b = button("Report a problem",
+                               "Write to the makers of the program: something wrong, missing or confusing. You see the text "
+                               "before anything is sent.", self.report_problem)
+        bar = self.statusBar()
+        bar.setSizeGripEnabled(False)
+        for w in (self.facts, self.night_b, self.report_b):
+            bar.addPermanentWidget(w)
+        self.night = Night(self.view)
+
+    def _connect(self) -> None:
+        s, t = self.session, self.timeline
+        s.night_changed.connect(self._show_night)
+        s.current_changed.connect(self._current_changed)
+        s.chosen_changed.connect(self._chosen_changed)
+        s.measured_changed.connect(self._shown_changed)
+        s.stack_changed.connect(self._stack_changed)
+        s.picture_changed.connect(self._shown_changed)
+        s.settings_changed.connect(self._settings_changed)
+        s.states_changed.connect(self._states_changed)
+        s.undo_changed.connect(self._show_undo)
+        self._show_undo()
+        s.said.connect(self.log_line)
+        s.plan_changed.connect(self._plan_changed)
+        s.film_changed.connect(self._shown_changed)
+        t.current_changed.connect(s.show)
+        t.chosen_changed.connect(s.choose)
+        t.activated.connect(lambda key: (s.show(key), self.run_this()))
+        self.view.key_pressed.connect(lambda k, shift, ctrl: t.step(k, shift, ctrl))
+        self.view.zoom_changed.connect(lambda z: setattr(self.settings, "view_zoom", z))
+        self.view.split_changed.connect(lambda x: setattr(self.settings, "split_at", x))
+        self.view.patch_clicked.connect(self._patch_clicked)
+        self.view.tile_clicked.connect(self._tile_clicked)
+        self.tabs._stack.currentChanged.connect(lambda _: self._tab_changed())
+        self.player.shown.connect(self._film_picture)
+        self.frames.frame_wanted.connect(self._want_frame)
+        self.frames.closed.connect(self.leave_frames)
+        self.batch_view.row_picked.connect(self._batch_object)
+        self.batch_view.file_wanted.connect(lambda f: QDesktopServices.openUrl(QUrl.fromLocalFile(f)))
+        self.work.changed.connect(self._work_changed)
+        self.work.finished.connect(self._work_finished)
+        self.night_b.toggled.connect(self._set_night_mode)
+        self._measure_soon = QTimer(self)
+        self._measure_soon.setSingleShot(True)
+        self._measure_soon.setInterval(MEASURE_AFTER_MS)
+        self._measure_soon.timeout.connect(self._measure_now)
+
+    # -- messages ---------------------------------------------------------------------------------
+    def log_line(self, text: str) -> None:
+        messages.info(text)
+        self.log.appendPlainText(time.strftime("%H:%M:%S  ") + text)
+
+    def say(self, text: str) -> None:
+        """A short line on the picture for a moment: what a key has done, or why not."""
+        if self.stage.currentWidget() is self.view:
+            self.view.say(text)
+        else:
+            self.statusBar().showMessage(text, 4000)
+
+    # -- opening ------------------------------------------------------------------------------------
+    def ask_folder(self, title: str, at: str = "") -> str:
+        return QFileDialog.getExistingDirectory(self, title, at or (self.settings.recent[0] if self.settings.recent else ""))
+
+    def open_folder_dialog(self) -> None:
+        folder = self.ask_folder("Open a folder with recordings")
+        if folder:
+            self.open_paths([folder])
+
+    def open_files_dialog(self) -> None:
+        at = str(Path(self.settings.recent[0])) if self.settings.recent else ""
+        files, _ = QFileDialog.getOpenFileNames(self, "Open recordings, or pictures made earlier", at,
+                                                "Recordings and pictures of this program (*.ser *.avi *.stacker *.npz);;All "
+                                                "files (*)")
+        if files:
+            self.open_paths(files)
+
+    def open_paths(self, paths: list[str]) -> None:
+        """A folder (a night), recordings, or pictures made earlier (.stacker)."""
+        paths = [str(Path(p)) for p in paths]
+        made = [p for p in paths if Path(p).suffix.lower() in backend.STACKS]
+        rest = [p for p in paths if p not in made]
+        folders = [p for p in rest if Path(p).is_dir()]
+        if folders:
+            rest = folders[:1]  # (one night at a time)
+        if rest:
+            self._read_night(rest)
+        for p in made:
+            self._open_stack(Path(p))
+
+    def _read_night(self, paths: list[str], again: bool = False) -> None:
+        settings, previous = self.settings, self.session.night if again else None
+
+        def done(night) -> None:
+            if not night.recordings:
+                self.log_line(f"⚠ There are no recordings (SER or AVI) in {paths[0]}")
+                return
+            if not again:
+                self.leave_frames()
+                if Path(paths[0]).is_dir() or len(paths) == 1:
+                    settings.opened(paths[0])
+            old = len(self.session.pieces)
+            self.session.set_night(night, paths)
+            n = len(night.recordings)
+            if not again:
+                self.log_line(f"{Path(paths[0]).name if len(paths) == 1 else 'Files'}: {n} recording{'s' if n > 1 else ''}, "
+                              f"{night.size / 1e9:.1f} GB")
+            elif n > old:
+                self.log_line(f"{n - old} new")
+            for t in night.notes:
+                self.log_line(t)
+            for path in night.now:
+                self.log_line(f"{path.name} is being recorded now: press ⟳ (F5) when it is finished")
+            if not self.session.current and self.session.order:
+                self.session.show(self.session.order[0])
+
+        self.work.preview("scan", lambda job: backend.scan(paths, job, settings, previous), done,
+                          lambda text: self.log_line("⚠ " + text), title="Reading the night")
+
+    def refresh_night(self) -> None:
+        if self.session.opened:
+            self._read_night(self.session.opened, again=True)
+        else:
+            self.open_folder_dialog()
+
+    def _open_stack(self, path: Path) -> None:
+        def run(_job):
+            stack, recipe, head = backend.open_stack(path)
+            return stack, recipe, head
+
+        def done(got) -> None:
+            stack, recipe, head = got
+            folder = path.parent.parent if path.parent.name == "stacked" else path.parent
+            sources = [p for p in (folder / n for n in head.get("sources", [])) if p.exists()]
+            p = self.session.add_extra(str(path), path.stem, stack, "stack", sources, recipe.object if recipe is not None
+                                       else None,
+                                       recipe.finish if recipe is not None else None)
+            p.project, p.sources = path, p.sources or [path]
+            if self.stage.currentWidget() is self.start:
+                self._tab_changed()
+            self.session.show(p.key)
+            self.log_line(f"{path.name} opened: it can be changed and saved under a new name")
+
+        self.work.preview("open stack", run, done, lambda text: self.log_line("⚠ " + text), title=f"Opening {path.name}")
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        self.open_paths([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+
+    def open_folder(self, folder: Path) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    # -- the toolbar's lists ----------------------------------------------------------------------------
+    def _show_night(self) -> None:
+        s = self.session
+        night = s.night
+        self.object_box.clear()
+        for key in s.objects():
+            self.object_box.addItem(backend.body_name(key) or key, key)
+        if len(s.objects()) != 1:
+            self.object_box.insertItem(0, "All" if s.objects() else "–", "")
+        self.object_box.setCurrentIndex(max(0, self.object_box.findData(s.object)))
+        box = self.night_box
+        box.clear()
+        if night is not None:
+            for k, span in enumerate(night.nights):
+                n = sum(i.light for i in span.items)
+                box.addItem(f"{span.label} · {n} recording{'s' if n != 1 else ''}", k)
+            if not night.nights:
+                box.addItem(Path(night.folder).name or str(night.folder), 0)
+            box.setCurrentIndex(max(0, box.findData(s.span)))
+        else:
+            box.addItem("No night is open", None)
+        recent = [p for p in self.settings.recent if p not in s.opened]
+        if recent:
+            box.insertSeparator(box.count())
+            for p in recent[:8]:
+                box.addItem(elided_path(p), p)
+                box.setItemData(box.count() - 1, p, Qt.ItemDataRole.ToolTipRole)
+        box.insertSeparator(box.count())
+        box.addItem("Open another folder…", OPEN)
+        self.again_b.setEnabled(night is not None)
+        self._fill_timeline()
+        self._load_thumbs()
+        self._fill_recipes()
+        self._buttons()
+        if night is None and s.current is None:
+            self.start.fill(self.settings.recent)
+        if s.current_key not in s.order and s.order and s.current is not None and s.current.kind == "recording":
+            s.show(s.order[0])
+        if night is not None:
+            if self.stage.currentWidget() is self.start:
+                self._tab_changed()
+            s.plan_again()
+        self._refresh_tab()
+
+    def _object_picked(self, i: int) -> None:
+        self.session.pick_object(self.object_box.itemData(i) or "")
+
+    def _batch_object(self, key: str) -> None:
+        if key and key in self.session.objects() and len(self.session.objects()) > 1:
+            self.session.pick_object(key)
+
+    def _night_picked(self, i: int) -> None:
+        d = self.night_box.itemData(i)
+        if d == OPEN:
+            self._show_night()
+            self.open_folder_dialog()
+        elif isinstance(d, str):
+            self.open_paths([d])
+        elif d is not None:
+            self.session.pick_span(d)
+
+    def _fill_recipes(self) -> None:
+        p, box = self.session.current, self.recipe_box
+        box.blockSignals(True)
+        box.clear()
+        if self.tab is self.batch and len(self.session.objects()) > 1:
+            box.addItem("Each object's own", None)
+        elif p is None:
+            box.addItem("Auto", None)
+        else:
+            best = self.session.recipe_of(p)
+            name = best.name if best is not None else "Auto"
+            box.addItem(f"{name} (auto)" if best is None or best.built_in else name, ("best", ""))
+            own = self.session.recipes()
+            for r in own.all() if own is not None else []:
+                if best is None or r.name != best.name:
+                    box.addItem(r.name, ("own", r.name))
+            for r in backend.special_recipes(p.object):
+                box.addItem(r.name, ("built in", r.name))
+            if best is not None and not self._like(p, best):
+                now = next((k for k in range(1, box.count()) if box.itemData(k)[1] == p.recipe_name), -1)
+                if now < 0:
+                    box.addItem("By hand", ("hand", ""))
+                    now = box.count() - 1
+                box.setCurrentIndex(now)
+        box.setEnabled(p is not None)
+        box.blockSignals(False)
+
+    @staticmethod
+    def _like(p: Piece, r) -> bool:
+        if p.kind != "recording":  # (made from others: only its look can be set)
+            return p.finish_settings == r.finish
+        a, b = dict(p.stack_settings.__dict__), dict(r.stack.__dict__)
+        a.pop("device")
+        b.pop("device")
+        return a == b and p.finish_settings == r.finish
+
+    def _recipe_picked(self, d) -> None:
+        p = self.session.current
+        if p is None or d is None or d[0] == "hand":
+            return
+        r = (self.session.recipe_of(p) if d[0] == "best" else self.session.recipes().get(d[1]) if d[0] == "own" else
+             next((s for s in backend.special_recipes(p.object) if s.name == d[1]), None))
+        if r is not None:
+            # (of what is made already only the look can be set)
+            stack = {**r.stack.__dict__, "device": self.settings.device} if p.kind == "recording" else None
+            p.given = r.finish
+            self.session.change("Recipe", stack=stack, finish=dict(r.finish.__dict__), recipe_name=d[1])
+
+    def _fill_gear(self) -> None:
+        m, p = self.gear_menu, self.session.current
+        m.clear()
+        m.addAction("Save these settings as a recipe…", self.save_recipe).setEnabled(p is not None)
+        m.addAction("Back to the automatic settings", lambda: self._recipe_picked(("best", ""))).setEnabled(p is not None)
+        store = self.session.recipes()
+        mine = store.all() if store is not None else []
+        if mine:
+            sub = m.addMenu("Delete a recipe")
+            for r in mine:
+                sub.addAction(r.name, lambda n=r.name: self._delete_recipe(n))
+        m.addSeparator()
+        sub = m.addMenu("This is …")
+        sub.setEnabled(p is not None)
+        from planetary_imager.bodies.catalog import BODIES, ORDER
+
+        for key in ORDER:
+            a = sub.addAction(BODIES[key].name, lambda k=key: self._set_object(k))
+            a.setCheckable(True)
+            a.setChecked(p is not None and p.object == key)
+        m.addAction("The time it was recorded…", self.ask_time).setEnabled(p is not None and p.kind == "recording")
+        m.addSeparator()
+        m.addAction("Settings…", self.show_settings)
+
+    def _set_object(self, key: str) -> None:
+        some = self.session.chosen_pieces() or ([self.session.current] if self.session.current else [])
+        self.session.set_object(some, key)
+        self._fill_recipes()
+        self.redraw()
+
+    def ask_time(self) -> None:
+        """Another time than the file says, for the recording in the picture; the others that are chosen move with it."""
+        p = self.session.current
+        if p is None or p.kind != "recording":
+            return
+        now = f"{datetime.fromtimestamp(p.time, timezone.utc):%Y-%m-%d %H:%M:%S}" if p.time is not None else ""
+        others = [q for q in self.session.chosen_pieces() if q is not p and q.kind == "recording"]
+        text, ok = QInputDialog.getText(self, "The time it was recorded",
+                                        f"The middle of {p.title}, in UT. It matters for turning a planet to one moment."
+                                        + (f"\nThe {len(others)} other chosen ones move with it." if others else ""), text=now)
+        if ok and text.strip() and text.strip() != now:
+            self.set_time([p, *others], text)
+
+    def set_time(self, pieces: list[Piece], text: str) -> None:
+        try:
+            t = backend.read_time(text, pieces[0].time)
+        except backend.PlainError as e:
+            self.log_line(f"⚠ {e}")
+            return
+        self.session.set_time(pieces, t)
+        said = f"{datetime.fromtimestamp(t, timezone.utc):%Y-%m-%d %H:%M:%S} UT"
+        self.log_line(f"{pieces[0].title}: recorded at {said}, as you say")
+        self.redraw()
+
+    def _delete_recipe(self, name: str) -> None:
+        self.session.recipes().delete(name)
+        self.log_line(f"The recipe “{name}” is deleted")
+        self._fill_recipes()
+
+    def _recipe_name(self) -> str:
+        p = self.session.current
+        parts = [backend.body_name(p.object) or "My settings", p.meta.get_value("telescope"), p.meta.get_value("camera")]
+        return ", ".join(str(x) for x in parts if x)
+
+    def save_recipe(self) -> None:
+        if self.session.current is None:
+            return
+        name, ok = QInputDialog.getText(self, "Save as a recipe",
+                                        "These settings are used from now on for this object with this telescope and "
+                                        "camera.\nName:",
+                                        text=self._recipe_name())
+        if ok and name.strip():
+            self.remember_recipe(name.strip())
+
+    def remember_recipe(self, name: str = "") -> None:
+        p, store = self.session.current, self.session.recipes()
+        if p is None or store is None:
+            return
+        name = name or self._recipe_name()
+        r = backend.make_recipe(p.object, p.stack_settings, p.finish_settings, name)
+        r.telescope, r.camera = p.meta.get_value("telescope"), p.meta.get_value("camera")
+        try:
+            store.save(r)
+        except OSError as e:
+            self.log_line(f"⚠ The recipe could not be saved: {e.strerror or e}")
+            return
+        p.recipe_name = name
+        self.log_line(f"Saved as the recipe “{name}”")
+        self._fill_recipes()
+
+    def show_settings(self) -> None:
+        d = SettingsDialog(self, self.settings)
+        if d.exec():
+            for p in self.session.pieces.values():
+                p.stack_settings.device = self.settings.device
+            self.settings.save()
+            if self.session.opened:
+                self.refresh_night()
+
+    # -- the timeline ------------------------------------------------------------------------------------
+    def _fill_timeline(self) -> None:
+        s = self.session
+        blocks, last = [], None
+        for key in s.order:
+            p = s.pieces[key]
+            i = p.info
+            start = i.start if i.start is not None else i.mid
+            timed = start is not None
+            if not timed:  # (no clock: one after the other)
+                start = (last + 60.0) if last is not None else 0.0
+            end = i.end if i.end is not None else start + 30.0
+            last = end
+            m = i.meta.get_value
+            lines = [f"{i.frames:,} frames" + (f", {i.seconds:.0f} s" if i.seconds else ""),
+                     ", ".join(str(x) for x in (backend.body_name(i.object) or i.target, i.filter, f"{m('exposure_ms'):.3g} ms"
+                                                if m("exposure_ms") else "") if x)]
+            when = datetime.fromtimestamp(start, timezone.utc).strftime("%H:%M:%S UT · ") if timed else ""
+            blocks.append(Block(key, start, max(end, start + 1.0), i.seeing, i.height, s.state_of(key), backend.serious(i),
+                                when + p.title,
+                                tuple(x for x in lines if x), self._thumb(key)))
+        self.timeline.timed = any(s.pieces[k].info.start is not None or s.pieces[k].info.mid is not None for k in s.order)
+        self.timeline.set_blocks(blocks)
+        self.timeline.show_chosen(s.chosen)
+        self.timeline.show_current(s.current_key)
+        self._show_note()
+
+    def _show_note(self) -> None:
+        s = self.session
+        n = len(s.order)
+        done = sum(s.state_of(k) in ("done", "old") for k in s.order)
+        self.timeline.note = f"{len(s.chosen)} chosen" if len(s.chosen) > 1 else f"{done} of {n} done" if n else ""
+
+    def _states_changed(self) -> None:
+        s = self.session
+        for b in self.timeline.blocks:
+            if b.key in s.pieces:
+                b.state = s.state_of(b.key)
+                b.problem = backend.serious(s.pieces[b.key].info) or s.pieces[b.key].error
+                b.thumb = self._thumb(b.key)
+        self._show_note()
+        self.timeline.refresh()
+        self._shown_working = set(s.working)
+        self._show_line()
+
+    def _thumb(self, key: str) -> QImage | None:
+        a = self.thumbs.get(key)
+        if a is None:
+            return None
+        a = np.ascontiguousarray(a)
+        kind = QImage.Format.Format_Grayscale8 if a.ndim == 2 else QImage.Format.Format_RGB888
+        return QImage(a.data, a.shape[1], a.shape[0], a.strides[0], kind).copy()
+
+    def _load_thumbs(self) -> None:
+        """A small picture of each recording: one of its frames. A few at a time, so that other things get their turn."""
+        todo = [k for k in self.session.order if k not in self.thumbs][:THUMBS_AT_ONCE]
+        if not todo:
+            return
+
+        def run(job) -> dict:
+            out = {}
+            for k, key in enumerate(todo):
+                job.step(k / len(todo))
+                out[key] = None
+                try:
+                    with backend.open_file(key) as rec:
+                        img, _ = backend.frame_picture(rec, rec.n // 2)
+                    out[key] = small_square(img, THUMB_PX)
+                except Exception as e:  # noqa: BLE001  (a file that cannot be read has no picture; the scan has said why)
+                    log.info("%s: %s", key, e)
+            return out
+
+        def done(out: dict) -> None:
+            self.thumbs.update(out)
+            for b in self.timeline.blocks:
+                if b.key in out:
+                    b.thumb = self._thumb(b.key)
+            self.timeline.refresh()
+            if self.tab is self.batch:
+                self.batch_view.refresh()
+            self._load_thumbs()
+
+        self.work.preview("thumbs", run, done)
+
+    def _chosen_changed(self) -> None:
+        self.timeline.show_chosen(self.session.chosen)
+        self._buttons()
+        self._refresh_tab()
+
+    # -- the current one ------------------------------------------------------------------------------------
+    def _current_changed(self) -> None:
+        self.leave_frames(redraw=False)
+        p = self.session.current
+        self._failed, self.patch = "", -1
+        if p is not None and p.kind == "recording":
+            self.timeline.show_current(p.key)
+        else:
+            self.timeline.show_current("")
+        self._fill_recipes()
+        self._buttons()
+        self._refresh_tab()
+        self.redraw()
+        self._show_facts()
+        self._show_line()
+        if p is not None and p.path is not None and p.stack is None and p.peek is None:
+            self._peek(p)
+        self._measure_soon.start()
+
+    def _peek(self, p: Piece) -> None:
+        def run(_job):
+            with backend.open_file(p.path) as rec:
+                return backend.frame_picture(rec, rec.n // 2)[0]
+
+        def done(img) -> None:
+            p.peek = img
+            if p is self.session.current:
+                self.redraw()
+
+        def failed(text: str) -> None:
+            p.error = text
+            self.log_line("⚠ " + text)
+            self.session.states_changed.emit()
+            if p is self.session.current:
+                self.redraw()
+
+        self.work.preview("peek", run, done, failed)
+
+    def _measure_now(self) -> None:
+        """Measure what is in the picture, and stop measuring what was in it before."""
+        p = self.session.current
+        for t in self.work.long_tasks():
+            if t.key.startswith("measure ") and (p is None or t.key != f"measure {p.key}"):
+                self.work.stop(t.key)
+        if (self.settings.measure_at_once and p is not None and p.kind == "recording" and p.measured is None
+            and p.stack is None and not p.finished_files
+                and not p.error and not self.session.running and self.tab is not self.batch):
+            self.session.measure(p, quiet=True)
+
+    def _stack_changed(self) -> None:
+        self._show_facts()
+        self._buttons()
+
+    def _shown_changed(self) -> None:
+        self._refresh_tab()
+        self.redraw()
+        self._show_facts()
+        self._show_line()
+
+    def _settings_changed(self) -> None:
+        self._refresh_tab()
+        self._fill_recipes()
+        self._show_line()
+
+    def _plan_changed(self) -> None:
+        if self.tab is self.batch:
+            self.batch_view.refresh()
+            self.batch.refresh()
+        self._buttons()
+        self._show_line()
+
+    def _show_undo(self) -> None:
+        for b, what, word, key in ((self.undo_b, self.session.can_undo(), "Undo", "Ctrl + Z"),
+                                   (self.redo_b, self.session.can_redo(), "Redo", "Ctrl + Y")):
+            b.setEnabled(bool(what))
+            tip(b, f"{word}: {what}\nKey: {key}" if what else f"Nothing to {word.lower()}.\nKey: {key}")
+        self._redo_action.setVisible(bool(self.session.can_redo()))
+
+    # -- the tabs and the picture ----------------------------------------------------------------------------
+    def _tab_changed(self) -> None:
+        new = next((t for t, sc in self._scroll.items() if sc is self.tabs.widget(self.tabs.currentIndex())), self.quality)
+        if new is not self.tab:
+            self.tab.hidden()
+            self.leave_frames(redraw=False)
+        self.tab, self.settings.tab = new, new.title
+        new.refresh()
+        new.shown()
+        self._fill_recipes()
+        self.redraw()
+        self._show_line()
+
+    def show_tab(self, tab: Tab) -> None:
+        self.tabs.setCurrentWidget(self._scroll[tab])
+
+    def _refresh_tab(self) -> None:
+        self._show_note()
+        self.tab.refresh()
+
+    def redraw(self) -> None:
+        """Put what the tab wants to show where the picture is."""
+        nothing = self.session.night is None and self.session.current is None
+        kind = "start" if nothing else self.tab.stage
+        self.stage.setCurrentWidget({"picture": self.view, "choose": self.choose_view, "batch": self.batch_view,
+                                     "start": self.start}[kind])
+        self.timeline.setVisible(self.tab.strip and not nothing)
+        self.shortcuts.enable(True) if hasattr(self, "shortcuts") else None
+        if kind == "batch":
+            self.batch_view.refresh()
+        if kind != "picture":
+            return
+        p, view = self.session.current, self.view
+        if self.frame is not None and self._frame_picture is not None:
+            view.set_picture(self._frame_picture, scale=p.meta.get_value("scale") if p is not None else None)
+            view.set_marks(Marks())
+            view.title = self._title(p)
+            return
+        s: Shown = self.tab.picture()
+        view.empty_text = s.empty
+        view.set_picture(s.after, s.before, s.names, self._scale_of(p, s))
+        view.set_marks(self.tab.marks() if s.after is not None else Marks())
+        view.title = s.title if s.title is not None else self._title(p)
+        self.bar.setVisible(s.after is not None)
+        self.bar.show_state()
+
+    def refresh_marks(self) -> None:
+        """Only what is drawn over the picture has changed."""
+        if self.stage.currentWidget() is self.view and self.view.has_picture() and self.frame is None:
+            self.view.set_marks(self.tab.marks())
+
+    @staticmethod
+    def _scale_of(p: Piece | None, s: Shown) -> float | None:
+        if p is None:
+            return None
+        if p.stack is not None and s.after is not None and s.after.shape[:2] == p.stack.image.shape[:2]:
+            return p.stack.scale
+        return p.meta.get_value("scale")
+
+    @staticmethod
+    def _title(p: Piece | None) -> str:
+        """ "Jupiter: 22:15 UT · CM I 73° II 85° III 69°" """
+        if p is None:
+            return ""
+        name = backend.body_name(p.object) or p.meta.get_value("target") or p.title
+        if p.time is None:
+            return str(name)
+        return " · ".join(x for x in (f"{name}: {backend.hm(p.time)} UT", backend.meridians(p.object, p.time)) if x)
+
+    def _patch_clicked(self, i: int) -> None:
+        """Show which frames are the best at this patch; a second click on it shows the whole again."""
+        m = self.view.marks.patches
+        if m is None or not 0 <= i < len(m):
+            return
+        self.patch = i if i != self.patch else -1
+        self.view.marks.chosen_patch = self.patch
+        self.view.update()
+        self._refresh_tab()
+        if self.patch >= 0:
+            q = float(m[i, 3])
+            self.say(f"Patch {i + 1}: " + ("many sharp frames" if q > 0.66 else "some sharp frames" if q > 0.33
+                                           else "few sharp frames")
+                     + (". The graph shows its own best frames" if self.tab is self.quality else ""))
+
+    def _tile_clicked(self, key: str) -> None:
+        """Look at the recording of a tile alone."""
+        if key in self.session.pieces:
+            self.session.show(key)
+
+    # -- the frames of a recording ----------------------------------------------------------------------------
+    def frame_times(self) -> np.ndarray | None:
+        p = self.session.current
+        return p.times if p is not None else None
+
+    def show_frame(self, i: int | None) -> None:
+        """Look at one frame of the recording. None: begin with the one in the middle, or leave."""
+        p = self.session.current
+        if p is None or p.path is None:
+            self.say("Choose a recording first")
+            return
+        if i is None:
+            if self.frame is not None:
+                self.leave_frames()
+                return
+            i = max(0, (getattr(p.info, "frames", 0) or 1) // 2)
+        self._want_frame(i)
+
+    def step_frame(self, d: int) -> None:
+        if self.frame is None:
+            self.show_frame(None)
+        else:
+            self._want_frame(self.frame + d)
+
+    def _want_frame(self, i: int) -> None:
+        p = self.session.current
+        n = getattr(p.info, "frames", 0) if p is not None else 0
+        if not n or p.path is None:
+            return
+        i = min(n - 1, max(0, int(i)))
+        if self.frame is None:
+            self.player.show_up(False)
+            self.frames.set_count(n)
+            self.frames.show_up(True)
+            self._frame_stretch = None
+        self.frame = i
+        key, path, stretch = p.key, p.path, self._frame_stretch
+
+        def run(_job):
+            if self._rec is None or self._rec[0] != key:
+                self._close_recording()
+                self._rec = (key, backend.open_file(path))
+            rec = self._rec[1]
+            img, used = backend.frame_picture(rec, i, stretch)
+            t = float(rec.times[i]) if rec.times is not None and i < len(rec.times) else None
+            return img, used, t
+
+        def done(got) -> None:
+            img, used, t = got
+            if self.frame is None or key != self.session.current_key:
+                return
+            self._frame_picture, self._frame_stretch = img, used
+            when = f" · {datetime.fromtimestamp(t, timezone.utc):%H:%M:%S.%f}"[:-4] if t else ""
+            self.frames.set_frame(i, f"frame {i + 1:,} of {n:,}{when}")
+            self.redraw()
+            if self.tab is self.quality:
+                self.quality.through.set_frame(self.frame)
+
+        self.work.preview("frame", run, done, lambda text: self.log_line("⚠ " + text), patience_s=2.0)
+
+    def _close_recording(self) -> None:
+        """On the preview thread: let go of the file."""
+        if self._rec is not None:
+            self._rec[1].close()
+            self._rec = None
+
+    def leave_frames(self, redraw: bool = True) -> None:
+        if self.frame is None:
+            return
+        self.frame, self._frame_picture = None, None
+        self.frames.show_up(False)
+        self.quality.through.set_frame(None)
+        self.work.preview("frame", lambda _job: self._close_recording())
+        if self.tab is self.animate:
+            self.animate.shown()
+        if redraw:
+            self.redraw()
+
+    def _film_picture(self, i: int) -> None:
+        film = self.session.film
+        if film is not None and self.tab is self.animate and i < len(film.pictures):
+            self.view.title = film.title(i)
+            self.view.set_picture(film.pictures[i])
+
+    # -- the work ------------------------------------------------------------------------------------------------
+    def run_this(self) -> None:
+        if self.session.running:
+            self.say("The whole night is being made")
+            return
+        some = [p for p in self.session.chosen_pieces() if p.kind == "recording"]
+        if not some and self.session.current is not None and self.session.current.path is not None:
+            some = [self.session.current]
+        if not some:
+            self.say("Choose a recording first")
+            return
+        self.leave_frames()
+        self._failed = ""
+        if len(some) > 1:  # (what is there already, with these settings, is not made again; all of it when nothing is left)
+            some = [p for p in some if self.session.state_of(p.key) != "done"] or some
+        self.session.stack_these(some)
+        self._work_changed()
+
+    def run_night(self) -> None:
+        if self.session.night is None or self.session.running:
+            return
+        self.leave_frames()
+        self._failed = ""
+        self.show_tab(self.batch)
+        self.session.run_night(self._night_ended)
+        self._work_changed()
+
+    def _night_ended(self, well: bool) -> None:
+        if well and self.settings.shut_down:
+            self.shut_down()
+
+    def stop(self) -> None:
+        self.work.stop()
+        self.stop_b.setChecked(True)
+        self.log_line("Stopping. What is finished stays")
+
+    def escape(self) -> None:
+        """Esc: the nearest thing that can be left."""
+        if self.sharpen.choosing:
+            self.sharpen.stop_choosing()
+        elif self.frame is not None:
+            self.leave_frames()
+        elif self.work.now() is not None:
+            self.stop()
+
+    def undo(self) -> None:
+        what = self.session.undo()
+        self.say(f"Undone: {what}" if what else "Nothing to undo")
+
+    def redo(self) -> None:
+        what = self.session.redo()
+        self.say(f"Done again: {what}" if what else "Nothing to redo")
+
+    def _buttons(self) -> None:
+        now = self.work.now() is not None
+        for a in self._run_actions:
+            a.setVisible(not now)
+        self._stop_action.setVisible(now)
+        self.stop_b.setChecked(True)
+        s = self.session
+        self.this_b.setEnabled(bool(s.chosen) or s.current is not None and s.current.path is not None)
+        n = len(s.chosen)
+        self.this_b.setText(f"▶ These {n}" if n > 1 else "▶ This one")
+        self.night_run_b.setEnabled(s.night is not None)
+
+    def _work_changed(self) -> None:
+        self._buttons()
+        self._show_line()
+        if self.session.working != self._shown_working:
+            self._states_changed()
+
+    def _work_finished(self, t: Task) -> None:
+        if t.quiet or self._closing:
+            return
+        if t.state == "failed":
+            self._failed = t.title
+        elif t.state == "stopped" and t.key.startswith("measure "):
+            return  # (only because another recording was chosen)
+        elif t.state == "stopped":
+            self.log_line(f"Stopped: {t.title}")
+        elif self.settings.end_sound and t.began and time.monotonic() - t.began > SOUND_AFTER_S and self.work.now() is None:
+            QApplication.beep()
+        self._refresh_tab()
+        self._show_line()
+
+    def _show_line(self) -> None:
+        """The line under the timeline."""
+        t = self.work.now()
+        if t is not None:
+            gone, left = time.monotonic() - t.began if t.began else 0.0, t.time_left()
+            words = [f"{t.title}  {100 * t.at:.0f} %"]
+            if t.text and t.text not in t.title:
+                words.append(t.text)
+            words.append(f"{clock(left)} left" if left is not None else clock(gone))
+            n = self.work.waiting()
+            night = t.key == "night"
+            self.line.show_line(Line("night" if night else "working", ("● " if night else "") + "   ".join(words),
+                                     f"{n} more waiting" if n else t.right, max(t.at, 0.004)))
+            return
+        if self._failed:
+            self.line.show_line(Line("failed", f"{self._failed}: this did not work. The messages below say why"))
+            return
+        own = self.tab.progress()
+        if own is not None:
+            done = own[0].startswith(("Done", "Frames measured")) or self.tab is self.animate
+            self.line.show_line(Line("done" if done else "off", *own))
+            return
+        p = self.session.current
+        if p is None:
+            self.line.show_line(Line("off", "Open a night to begin" if self.session.night is None
+                                     else "Choose a recording on the timeline"))
+        elif p.stack is None:
+            text = "Opening …" if p.finished_files and not p.error else "Not stacked yet. Press ▶ This one (key R)"
+            self.line.show_line(Line("off", p.error or text))
+        else:
+            self.line.show_line(self._done_line(p))
+
+    @staticmethod
+    def _done_line(p: Piece) -> Line:
+        st, pic = p.stack, p.picture
+        what = {"derotated": f"Done: {len(p.sources)} recordings turned to one moment and added up",
+                "mosaic": f"Done: {len(p.sources)} tiles joined"}.get(p.kind)
+        what = what or f"Done: stacked and sharpened from {st.frames_used:,} of {st.frames_total:,} frames"
+        right = []
+        d = pic.detail_arcsec if pic is not None else None
+        if d:
+            right.append(f"detail to {d:.2f}″" if st.scale else f"detail to {d:.1f} px")
+        if p.look is not None and p.look.clean:
+            right.insert(0, f"S/N {p.look.clean:.0f}")
+        if (joined := st.info.get("mosaic")) and p.kind == "mosaic":
+            right = [f"seams {joined.get('apart_px', 0):.1f} px", f"brightness {100 * joined.get('light_after', 0):.1f} %"]
+        if p.old():
+            how = "Press ▶ This one (key R) to use them" if p.path is not None else "Its recording is not here to use them"
+            return Line("off", f"The settings have changed since it was stacked. {how}", " · ".join(right))
+        return Line("done", what, " · ".join(right))
+
+    def _show_facts(self) -> None:
+        p = self.session.current
+        parts = []
+        if p is not None:
+            st = p.stack
+            if st is not None and st.outline is not None:
+                parts.append(f"{2 * st.outline.radius:.0f} px across")
+            scale = st.scale if st is not None else p.meta.get_value("scale")
+            if scale:
+                parts.append(f"{scale:.4f}″/px")
+            if p.time is not None:
+                parts.append(f"{datetime.fromtimestamp(p.time, timezone.utc):%H:%M:%S} UT")
+            device = st.info.get("device") if st is not None else None
+            if device:
+                parts.append(f"{'graphics card' if device == 'gpu' else 'processor'}")
+        self.facts.setText(" · ".join(parts))
+
+    # -- night mode, help, report ----------------------------------------------------------------------------------
+    def _set_night_mode(self, on: bool) -> None:
+        self.settings.night_mode = on
+        self.view.night = on
+        self.night.set(on)
+        self.night_b.setText("Leave night mode" if on else "Night mode")
+        self.dimmer.pop_up()
+        self.view.update()
+
+    def show_help(self, page: str = "First steps") -> None:
+        if self._help is None:
+            self._help = HelpDialog(self)
+        self._help.open(page)
+
+    def toggle_help(self, page: str) -> None:
+        if self._help is not None and self._help.isVisible() and self._help.page() == page:
+            self._help.hide()
+        else:
+            self.show_help(page)
+
+    def report_facts(self) -> list[str]:
+        """What helps to find a cause; without the site, the observer and the folders."""
+        s, p = self.session, self.session.current
+        out = [f"Tab: {self.tab.title}"]
+        if s.night is not None:
+            out.append(f"Night: {len(s.night.recordings)} recordings, objects: "
+                       f"{', '.join(backend.body_name(k) or k for k in s.objects()) or 'none known'}")
+        if p is not None and p.info is not None:
+            i = p.info
+            out.append(f"Recording: {i.shape[1] if i.shape else '?'} x {i.shape[0] if i.shape else '?'}, {i.sensor}, {i.bits} "
+                       f"bit, {i.frames} frames, {p.meta.get_value('software') or 'unknown program'}")
+        if p is not None and p.stack is not None:
+            out.append(f"Stack: {p.stack.image.shape}, {p.stack.frames_used} of {p.stack.frames_total} frames, info "
+                       f"{p.stack.info}"[:900])
+            out.append(f"Finish: {p.finish_settings}"[:600])
+        return out
+
+    def report_problem(self) -> None:
+        ReportDialog(self, self.report_facts(), self.log.toPlainText().splitlines()[-25:]).exec()
+
+    def shut_down(self) -> None:
+        """After the whole night, if the user wants it: with a minute to say no."""
+        box = QMessageBox(QMessageBox.Icon.Information, "Everything is finished", "The computer shuts down in 60 seconds.",
+                          parent=self)
+        no = box.addButton("Leave it on", QMessageBox.ButtonRole.RejectRole)
+        now = box.addButton("Shut down now", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(no)
+        left = [60]
+        timer = QTimer(box)
+
+        def tick() -> None:
+            left[0] -= 1
+            box.setText(f"The computer shuts down in {left[0]} seconds.")
+            if left[0] <= 0:
+                now.click()
+
+        timer.timeout.connect(tick)
+        timer.start(1000)
+        box.exec()
+        timer.stop()
+        if box.clickedButton() is now:
+            self.close()
+            subprocess.Popen(["shutdown", "/s", "/t", "5"] if sys.platform == "win32" else ["shutdown", "-h", "now"],
+                             env=os.environ)  # noqa: S603, S607
+
+    # -- the window itself -----------------------------------------------------------------------------------------------
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        if not getattr(self, "_fitted", False):
+            self._fitted = True
+            QTimer.singleShot(0, self._fit_side)
+
+    def _fit_side(self) -> None:
+        """The side pane just wide enough for the tabs and every page."""
+        if self._side_dragged:
+            return
+        bar = self._scroll[self.quality].verticalScrollBar().sizeHint().width()
+        need = max(self.tabs.head_width(), min(470, round(0.3 * self.width())),
+                   max(t.minimumSizeHint().width() for t in self.pages) + bar + 4)
+        total = sum(self.split.sizes())
+        need = self.settings.side_width if self.settings.side_width else min(need, total - 400)
+        self.split.setSizes([total - need, need])
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        now = self.work.now()
+        if now is not None and not self.ask_close(now.title):
+            e.ignore()
+            return
+        self._closing = True
+        report.on_error = None
+        if self._help is not None:
+            self._help.close()
+        self._measure_soon.stop()
+        self.player.stop()
+        if self._side_dragged:
+            self.settings.side_width = self.split.sizes()[1]
+        steps = (self.work.close, self._close_recording, self.session.close_film, self.settings.save,
+                 lambda: self.night.set(False))
+        for step in steps:
+            try:
+                step()
+            except Exception:  # noqa: BLE001
+                log.exception("closing")
+        super().closeEvent(e)
+
+    def ask_close(self, what: str) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Question, "Close the program?", f"“{what}” is still running.", parent=self)
+        box.setInformativeText("Closing the program stops it. What is finished stays, and the next time the whole night goes "
+                               "on from there.")
+        yes = box.addButton("Stop and close", QMessageBox.ButtonRole.AcceptRole)
+        no = box.addButton("Go on", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        box.setEscapeButton(no)
+        box.exec()
+        return box.clickedButton() is yes
+
+
+class NewsBar(QFrame):
+    """A thin line above the picture: a newer version is out."""
+
+    def __init__(self, win: MainWindow) -> None:
+        super().__init__()
+        self.win, self.url, self.version = win, "", ""
+        style(self, "newsBar", f"background: {theme.ORANGE_TINT}; border-bottom: 1px solid {theme.ORANGE};")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 3, 6, 3)
+        self.text = QLabel("")
+        lay.addWidget(self.text, 1)
+        lay.addWidget(button("What's new / download", "Open the page of the new version in the browser.",
+                             lambda: QDesktopServices.openUrl(QUrl(self.url))))
+        lay.addWidget(button("Skip this version", "No reminder for this version; the next one is shown.", self._skip))
+        lay.addWidget(button("✕", "Hide until the program is started again.", self.hide))
+        self.hide()
+
+    def look(self) -> None:
+        """Ask GitHub once a day, in the background."""
+        s = self.win.settings
+        self._show()
+        if update.due(s):
+            def done(release) -> None:
+                update.remember(s, release)
+                self._show()
+
+            self.win.work.preview("update", lambda _job: update.latest_release(), done,
+                                  lambda text: log.info("the check for a new version: %s", text))
+
+    def _show(self) -> None:
+        r = update.news(self.win.settings)
+        if r is not None:
+            self.url, self.version = r.url, r.version
+            self.text.setText(f"Planetary Stacker {update.version_text(r.version)} is available (you have "
+                              f"{update.version_text()}).")
+        self.setVisible(r is not None)
+
+    def _skip(self) -> None:
+        self.win.settings.update_skip = self.version
+        self.hide()
+
+
+def clock(s: float) -> str:
+    """0:07, 1:50, 1:02:03."""
+    s = max(0, int(s + 0.5))
+    h, m = s // 3600, s // 60 % 60
+    return f"{h}:{m:02d}:{s % 60:02d}" if h else f"{m}:{s % 60:02d}"
+
+
+def small_square(img: np.ndarray, side: int) -> np.ndarray:
+    """The bright object of a frame, cut out as a square and made small: for the timeline and the tables."""
+    g = img if img.ndim == 2 else img.max(axis=2)
+    k = max(1, max(g.shape) // 200)
+    m = g[::k, ::k] > max(24, int(g.max()) // 4)
+    h, w = g.shape
+    if m.any() and m.mean() < 0.6:
+        ys, xs = np.nonzero(m)
+        (x0, x1), (y0, y1) = np.percentile(xs, (1, 99)) * k, np.percentile(ys, (1, 99)) * k
+        r = max(8, int(0.58 * max(x1 - x0, y1 - y0)))
+        cx, cy = int((x0 + x1) / 2), int((y0 + y1) / 2)
+    else:
+        r, cx, cy = min(h, w) // 2, w // 2, h // 2
+    out = np.zeros((2 * r, 2 * r) + img.shape[2:], np.uint8)
+    a0, a1, b0, b1 = max(0, cx - r), min(w, cx + r), max(0, cy - r), min(h, cy + r)
+    out[b0 - (cy - r):b1 - (cy - r), a0 - (cx - r):a1 - (cx - r)] = img[b0:b1, a0:a1]
+    return cv2.resize(out, (side, side), interpolation=cv2.INTER_AREA if 2 * r > side else cv2.INTER_LINEAR)

@@ -1,0 +1,115 @@
+"""Batch: what is made of the whole night, and how."""
+from __future__ import annotations
+
+from .. import backend
+from ..widgets import button, check, combo, note, pick, small, tick
+from .base import Tab
+
+FOLDER = "folder"
+LOOKS = {"object": "The best recording of each object is worked out first. Its sharpening and colours are then used for the "
+                   "others, so that they can be compared.",
+         "each": "Every recording gets the sharpening and colours that suit it best. They then differ a little from picture to "
+                 "picture."}
+
+
+class BatchTab(Tab):
+    title = "Batch"
+    tab_tip = "Make everything of the night while you do something else."
+    stage = "batch"
+
+    def build(self) -> None:
+        s = self.settings
+        c = self.card("What to make")
+        for name, text, t in (
+                ("make_pictures", "A sharpened picture of every recording", "Off: only what is made from several recordings."),
+                ("make_derotated", "Recordings close in time: derotate and add up",
+                 "Recordings of a planet within some 20 minutes are turned to one moment and added up."),
+                ("make_animation", "An animation of 10 or more recordings", "A film of the planet's rotation."),
+                ("make_colour", "R, G and B: one colour picture",
+                 "Recordings through red, green and blue filters are put together."),
+                ("make_mosaic", "Mosaic tiles: one mosaic", "The tiles of the Moon or the Sun are joined.")):
+            c.add(check(text, t, getattr(s, name), lambda on, n=name: self._set(n, on)))
+
+        c = self.card("The same look")
+        self.look = combo((("Found once for each object", "object"), ("Found for every recording", "each")),
+                          "How the sharpening and the colours are chosen.",
+                          lambda v: self._set("same_look", v))
+        c.field("Settings", self.look)
+        self.look_note = note()
+        c.add(self.look_note)
+
+        c = self.card("By itself")
+        self.watch = check("Watch the folder: process what is new",
+                           "Goes on looking into this folder, and works on every recording as soon as it is finished. For the "
+                           "time while the imager records.", s.watch, lambda on: self._set("watch", on))
+        self.slow = check("Slow down while Planetary Imager records",
+                          "Uses fewer processor cores and makes pauses, so that no frame is lost.", s.slow_down,
+                          lambda on: self._set("slow_down", on))
+        self.off = check("Shut the computer down at the end",
+                         "When everything is finished. You can still say no within a minute.", s.shut_down,
+                         lambda on: self._set("shut_down", on))
+        for w in (self.watch, self.slow, self.off):
+            c.add(w)
+
+        c = self.card("Where")
+        self.where = combo((("Beside the recordings, in “stacked”", "beside"), ("In another folder …", FOLDER)),
+                           "Where the results are written.", self._where)
+        c.field("Results", self.where)
+        self.folder = small()
+        self.change = button("Change…", "Choose another folder.", lambda: self._pick_folder())
+        self.folder_label = c.field("Folder", self.folder, self.change)
+        self.keep = combo((("Stacks (16 bit) and finished pictures", "stacks"), ("Finished pictures only", "pictures")),
+                          "Stacks can be opened again and sharpened in another way, here and in other programs. They need "
+                          "more room.",
+                          lambda v: self._set("keep", v))
+        c.field("Keep", self.keep)
+        c.add(note("The recordings are only read, never changed or deleted."))
+        self.page = button("The page about the night",
+                           "Opens in your browser: a table of the night with its finished pictures, the seeing and what went "
+                           "wrong.", self._open_page)
+        c.add(self.page, None)
+
+    # -- the controls ------------------------------------------------------------------------
+    def _set(self, name: str, value) -> None:
+        setattr(self.settings, name, value)
+        self.refresh()
+        self.session.plan_again()
+
+    def _where(self, v: str) -> None:
+        if v == FOLDER and not self._pick_folder():
+            pick(self.where, self.settings.results)
+            return
+        self._set("results", v)
+
+    def _pick_folder(self) -> bool:
+        folder = self.win.ask_folder("Where shall the results go?", self.settings.results_folder)
+        if folder:
+            self.settings.results_folder = folder
+            self._set("results", FOLDER)
+        return bool(folder)
+
+    def _open_page(self) -> None:
+        page = backend.night_page(self.session.plan) if self.session.plan is not None else None
+        if page is not None:
+            self.win.open_folder(page)
+
+    def shown(self) -> None:
+        self.session.plan_again()
+
+    def refresh(self) -> None:
+        s = self.settings
+        pick(self.look, s.same_look)
+        self.look_note.setText(LOOKS.get(s.same_look, ""))
+        pick(self.where, s.results)
+        pick(self.keep, s.keep)
+        self.folder.setText(s.results_folder)
+        plan = self.session.plan
+        self.page.setVisible(plan is not None and not self.session.running and backend.night_page(plan) is not None)
+        for w in (self.folder_label, self.folder, self.change):
+            w.setVisible(s.results == FOLDER)
+        for w, on in ((self.watch, s.watch), (self.slow, s.slow_down), (self.off, s.shut_down)):
+            tick(w, on)
+        self.watch.setEnabled(backend.has("night.watch"))
+
+    def progress(self) -> tuple[str, str] | None:
+        return self.win.batch_view.summary()

@@ -1,0 +1,835 @@
+"""The only door from the window to the rest of the program. Every function here may be called from a background thread; none
+of them knows anything about Qt. A part that is not there yet says so in plain words (`NotYet`) instead of breaking the
+window."""
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import inspect
+import json
+import logging
+import re
+import zipfile
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+
+from ..io.recording import Recording, open_recording
+from ..jobs import Job
+from ..model import FinishSettings, Outline, Picture, Stack, StackSettings
+from .work import PlainError
+
+log = logging.getLogger(__name__)
+
+VIDEOS = (".ser", ".avi")
+PROJECT = ".stacker"
+STACKS = (PROJECT, ".npz")
+SCREEN_GAMMA = 1.8  # for frames and stacks that nobody has given a look yet
+
+
+class NotYet(PlainError):
+    """A part of the program that is still being built."""
+
+
+def part(module: str, what: str) -> Any:
+    """A module of the program; what: its name for the user ("Derotation")."""
+    try:
+        return importlib.import_module(f"planetary_stacker.{module}")
+    except ModuleNotFoundError as e:
+        if (e.name or "").startswith("planetary_stacker"):
+            raise NotYet(f"{what} is not available yet in this version") from None
+        raise PlainError(f"{what} needs {e.name}, which is not installed") from None
+
+
+def has(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(f"planetary_stacker.{module}") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def workers() -> int:
+    """How many threads the heavy parts may use."""
+    from ..core.frames import threads
+    return min(threads(), 6)
+
+
+# -- the night -------------------------------------------------------------------------------------
+
+
+def scan(paths: Sequence[str | Path], job: Job, settings, previous=None):
+    """What is in a folder (or a few files): a night.items.Night. previous: what it was before, to read only what is new."""
+    from ..night.items import Night, by_time
+
+    results = settings.results_folder if settings.results == "folder" and settings.results_folder else None
+    site = (settings.latitude, settings.longitude) if settings.site_known else None
+
+    paths = [Path(p) for p in paths]
+    for p in paths:
+        if not p.exists():
+            raise PlainError(f"{p} is not there. Was it moved, or is its disk not connected?")
+    if len(paths) == 1 and paths[0].is_dir():
+        folder = paths[0]
+        if has("night.scan"):
+            return part("night.scan", "Reading a night").scan_folder(folder, job, previous, site=site, results=results)
+        files = sorted(p for p in folder.rglob("*") if p.suffix.lower() in VIDEOS)
+    else:
+        folder = paths[0].parent if paths else Path.cwd()
+        files = [p for p in paths if p.suffix.lower() in VIDEOS]
+        if files and has("night.scan"):  # (what the others in the folder tell about these is worth having)
+            whole = part("night.scan", "Reading a night").scan_folder(folder, job, site=site, results=results)
+            names = {p.resolve() for p in files}
+            mine = [i for i in whole.recordings if i.path.resolve() in names]
+            if len(mine) == len(files):
+                return only(whole, mine)
+    from ..night.quick import read_item
+
+    items = []
+    for k, f in enumerate(files):
+        job.step(k / max(1, len(files)), "Reading the recordings")
+        try:
+            items.append(read_item(f, f.relative_to(folder).as_posix(), [q.name for q in f.parents]))
+        except OSError as e:
+            log.info("%s: %s", f, e)
+    return Night(folder, recordings=by_time(items))
+
+
+def only(night, items: list):
+    """The same night with these recordings alone."""
+    keep = {id(i) for i in items}
+    return replace(night, recordings=items, sequences=[], captures=[], filter_sets=[], mosaics=[], calibration=[],
+                   nights=[replace(n, items=[i for i in n.items if id(i) in keep]) for n in night.nights
+                           if any(id(i) in keep for i in n.items)])
+
+
+def _call(fn, *args, **kw):
+    """Give a function only the arguments it knows (the parts are built at the same time as this window)."""
+    known = inspect.signature(fn).parameters
+    if not any(p.kind == p.VAR_KEYWORD for p in known.values()):
+        kw = {k: v for k, v in kw.items() if k in known}
+    return fn(*args, **kw)
+
+
+def show_certainty(img: np.ndarray, sure: np.ndarray) -> np.ndarray:
+    """The picture for the screen (uint8), red where the two halves of the frames do not agree on its fine detail."""
+    rgb = (np.dstack([img] * 3) if img.ndim == 2 else img).astype(np.float32)
+    h, w = rgb.shape[:2]
+    c = sure if sure.shape == (h, w) else cv2.resize(sure, (w, h), interpolation=cv2.INTER_LINEAR)
+    doubt = np.clip((0.75 - c) / 0.5, 0, 1)[..., None] * 0.75  # (agreement of 0.75 and more is left as it is)
+    red = rgb.mean(axis=2, keepdims=True) * np.array([1.25, 0.2, 0.2], np.float32)
+    return np.clip(rgb + doubt * (red - rgb), 0, 255).astype(np.uint8)
+
+
+def body_name(key: str | None) -> str:
+    from ..night.items import body_name as name
+    return name(key)
+
+
+def hm(t: float | None) -> str:
+    from ..night.items import utc_hm
+    return utc_hm(t)
+
+
+def serious(item) -> str:
+    """The first problem of a recording that is worth a red block on the timeline, "" when there is none."""
+    from ..night.items import SERIOUS
+    return next((str(p) for p in getattr(item, "problems", []) if getattr(p, "kind", "") in SERIOUS), "")
+
+
+def lost(item) -> bool:
+    """A recording that nothing can be made of: clouds, or a broken file."""
+    from ..night.items import BROKEN, CLOUDS
+    return any(getattr(p, "kind", "") in (BROKEN, CLOUDS) for p in getattr(item, "problems", []))
+
+
+def time_is_settled(item) -> None:
+    """The user has said when it was recorded: no more doubts about it."""
+    from ..night.items import TIMES
+    item.found = tuple(p for p in item.found if getattr(p, "kind", "") != TIMES)
+    item.problems = [p for p in item.problems if getattr(p, "kind", "") != TIMES]
+
+
+def turns(object_key: str | None) -> bool:
+    """A planet, whose rotation is known: it can be derotated."""
+    from planetary_imager.bodies.catalog import BODIES
+    return object_key in BODIES and BODIES[object_key].kind == "planet"
+
+
+def facing(object_key: str | None, time: float | None) -> str:
+    """"I 73.4°   II 85.2°   III 68.7°": the longitudes in the middle of the disk."""
+    if not turns(object_key) or time is None:
+        return ""
+    try:
+        cm = part("geometry.planet", "The planet's rotation").PlanetView.for_time(object_key, time).central_meridians()
+    except (PlainError, KeyError, ValueError):
+        return ""
+    return "&nbsp;&nbsp; ".join(f"{k} {v:.1f}°" if len(cm) > 1 else f"{v:.1f}°" for k, v in cm.items())
+
+
+def rotation_limit_s(meta, object_key: str | None, time: float | None) -> float | None:
+    """How long one recording may be before the planet's rotation smears its finest detail."""
+    from planetary_imager.bodies.ephemeris import view
+    from planetary_imager.bodies.info import blur_allowed, rotation_limit_s as limit
+
+    if not object_key or object_key in ("moon", "sun"):
+        return None
+    try:
+        bv = view(object_key, datetime.fromtimestamp(time, timezone.utc) if time else None)
+        return limit(bv, blur_allowed(meta.get_value("aperture_mm") or 250.0, meta.get_value("scale")))
+    except (KeyError, ValueError, OverflowError):
+        return None
+
+
+def meridians(object_key: str | None, time: float | None) -> str:
+    """"CM I 73° II 85° III 69°" at this moment; "" for what has none."""
+    if not object_key or time is None or object_key in ("moon", "sun"):
+        return ""
+    try:
+        cm = part("geometry.planet", "The planet's rotation").PlanetView.for_time(object_key, time).central_meridians()
+    except (PlainError, KeyError, ValueError):
+        return ""
+    if len(cm) == 1:
+        return f"CM {next(iter(cm.values())):.0f}°"
+    return "CM " + " ".join(f"{k} {v:.0f}°" for k, v in cm.items())
+
+
+# -- one recording ---------------------------------------------------------------------------------
+
+DEBAYER = {"RGGB": cv2.COLOR_BayerBG2RGB, "BGGR": cv2.COLOR_BayerRG2RGB, "GRBG": cv2.COLOR_BayerGB2RGB,
+           "GBRG": cv2.COLOR_BayerGR2RGB}
+
+
+def open_file(path: str | Path) -> Recording:
+    return open_recording(path)
+
+
+def frame_picture(rec: Recording, i: int, stretch: tuple[float, float] | None = None) -> tuple[np.ndarray, tuple[float, float]]:
+    """One frame for the screen, and the stretch used (give it back for the next frame, so that they do not flicker)."""
+    raw = np.ascontiguousarray(rec.raw(int(min(rec.n - 1, max(0, i)))))
+    if raw.dtype != np.uint8 and raw.dtype != np.uint16:
+        raw = raw.astype(np.uint16)
+    img = cv2.cvtColor(raw, DEBAYER[rec.bayer]) if rec.bayer in DEBAYER and raw.ndim == 2 else raw
+    img = img.astype(np.float32) / np.float32(rec.full)
+    if stretch is None:
+        stretch = _stretch(img)
+    return _screen(img, *stretch), stretch
+
+
+def _stretch(img: np.ndarray) -> tuple[float, float]:
+    k = max(1, int(np.sqrt(img.shape[0] * img.shape[1] / 300_000)))
+    a = img[::k, ::k]
+    if a.ndim == 3:
+        a = a.max(axis=2)
+    lo, hi = np.percentile(a, (1, 99.95))
+    if hi - lo < 1e-3:
+        lo, hi = 0.0, max(1e-3, float(a.max()))
+    return float(lo), float(hi + 0.04 * (hi - lo))
+
+
+def _screen(img: np.ndarray, black, white, gamma: float = SCREEN_GAMMA) -> np.ndarray:
+    lo, hi = np.asarray(black, np.float32), np.asarray(white, np.float32)
+    a = np.clip((img - lo) / np.maximum(hi - lo, 1e-6), 0, 1)
+    a = cv2.pow(np.ascontiguousarray(a.astype(np.float32)), 1.0 / max(0.1, gamma))
+    return cv2.convertScaleAbs(a, alpha=255)
+
+
+def analyse(rec: Recording, settings: StackSettings, job: Job):
+    """Measure the frames: a core.analyse.Analysis."""
+    calibration = None
+    if (settings.use_flat or settings.use_dark) and has("io.calibrate"):
+        calibration, _ = part("io.calibrate", "Flats and darks").find_calibration(rec.path, flat=settings.use_flat,
+                                                                                  dark=settings.use_dark)
+    return _call(part("core.analyse", "Measuring the frames").analyse, rec, settings, job, calibration=calibration)
+
+
+@dataclass
+class Measured:
+    """An Analysis as the graphs and the picture need it, whatever of it is there."""
+
+    quality: np.ndarray
+    good: np.ndarray
+    why: list
+    percent: float | None
+    patches: np.ndarray | None  # (n, 4): x, y, side, how good 0..1
+    outline: Outline | None
+    reference: np.ndarray | None  # for the screen
+    n_reference: int = 0
+    notes: list = field(default_factory=list)
+    at: np.ndarray | None = None  # (frames, patches): how sharp each frame is at each patch
+    seconds: float = 0.0  # how long it took
+
+
+def measured(a) -> Measured:
+    q = np.asarray(getattr(a, "quality", []), float)
+    good = np.asarray(getattr(a, "good", np.ones(len(q), bool)), bool)
+    ref = getattr(a, "reference", None)
+    shown = None
+    if ref is not None and getattr(ref, "ndim", 0) in (2, 3):
+        ref = np.asarray(ref, np.float32)
+        shown = _screen(ref, *_stretch(ref))
+    rows, at = patch_rows(getattr(a, "patches", None)), None
+    local, cell = getattr(a, "local", None), getattr(a, "cell", 0)
+    if rows is not None and local is not None and cell:
+        gy, gx = local.shape[1:]
+        at = local[:, np.clip(rows[:, 1] // cell, 0, gy - 1).astype(int), np.clip(rows[:, 0] // cell, 0, gx - 1).astype(int)]
+        if good.any():  # (how many of the frames are nearly as sharp there as its best ones)
+            top = np.quantile(at[good].astype(np.float32), 0.98, axis=0)
+            rows[:, 3] = np.clip((at[good] > 0.6 * top).mean(axis=0) * 2, 0, 1)
+    return Measured(np.where(good, q, np.nan) if len(good) == len(q) else q, good, list(getattr(a, "why", []) or []),
+                    getattr(a, "suggested_percent", None), rows, getattr(a, "outline", None), shown,
+                    int(getattr(a, "info", {}).get("reference_frames") or 0), list(getattr(a, "notes", []) or []), at)
+
+
+def patch_rows(p) -> np.ndarray | None:
+    """Patches in whatever form as rows of centre x, y, side, how good (0..1)."""
+    if p is None:
+        return None
+    if hasattr(p, "x") and hasattr(p, "y"):
+        x, y = np.asarray(p.x, float), np.asarray(p.y, float)
+        side = np.broadcast_to(np.asarray(getattr(p, "size", getattr(p, "side", 32)), float), x.shape)
+        q = getattr(p, "quality", getattr(p, "score", None))
+        q = np.full(x.shape, 0.7) if q is None else np.asarray(q, float)
+        if q.ndim > 1:
+            q = q.mean(axis=-1 if q.shape[0] == len(x) else 0)
+        a = np.stack([x, y, side, q], axis=1)
+    else:
+        a = np.asarray(p, float)
+        if a.ndim != 2 or not len(a):
+            return None
+        if a.shape[1] == 2:
+            a = np.c_[a, np.full(len(a), 32.0), np.full(len(a), 0.7)]
+        elif a.shape[1] == 3:
+            a = np.c_[a, np.full(len(a), 0.7)]
+        a = a[:, :4].copy()
+    if not len(a):
+        return None
+    lo, hi = np.nanpercentile(a[:, 3], (5, 95))
+    if hi > lo and (lo < 0 or hi > 1.0001):
+        a[:, 3] = (a[:, 3] - lo) / (hi - lo)
+    a[:, 3] = np.clip(np.nan_to_num(a[:, 3], nan=0.0), 0, 1)
+    return a
+
+
+def used_frames(m: Measured, percent: float | None, patch: int = -1) -> np.ndarray:
+    """Which frames the graph shows as used: the best `percent` of the good ones. patch: the best ones there."""
+    q = m.quality
+    if m.at is not None and 0 <= patch < m.at.shape[1]:
+        q = np.where(m.good, m.at[:, patch].astype(float), np.nan)
+    out = np.zeros(len(q), bool)
+    ok = np.flatnonzero(np.isfinite(q))
+    if len(ok) and percent:
+        k = max(1, round(len(q) * percent / 100))
+        out[ok[np.argsort(-q[ok])[:k]]] = True
+    return out
+
+
+def stack(path: str | Path, settings: StackSettings, job: Job, analysis=None,
+          known: dict | None = None) -> tuple[Stack, list[str]]:
+    """known: what the user said or the folder tells about the recording: name -> (value, source)."""
+    part("core.stacker", "Stacking")
+    st, notes = part("pipeline", "Stacking").stack_file(path, settings, job, analysis)
+    if know(st, known or {}):
+        notes = [*notes, *part("pipeline", "Stacking").place(st)]
+    return st, notes
+
+
+def know(st: Stack, known: dict) -> bool:
+    """Write these values into the stack's meta. True: something changed that matters for the planet's outline."""
+    changed = False
+    for name, (value, source) in known.items():
+        before = st.meta.get_value(name)
+        if name == "mid":
+            _set_time(st, value, before, source)
+        else:
+            st.meta.put(name, value, source)
+        changed |= st.meta.get_value(name) != before
+    return changed
+
+
+def _set_time(st: Stack, mid: float, before: float | None, source: str) -> None:
+    """The recording was made at another time than its file says: everything moves with its middle."""
+    if before is None:
+        st.meta.put("mid", mid, source)
+        st.time = mid if st.time is None else st.time
+        return
+    d = mid - before
+    for name in ("start", "mid", "end"):
+        if (t := st.meta.get_value(name)) is not None:
+            st.meta.put(name, t + d, source)
+    st.time, st.first, st.last = (None if t is None else t + d for t in (st.time, st.first, st.last))
+
+
+def read_time(text: str, like: float | None) -> float:
+    """What the user typed as a time (UT), as UTC seconds: "2026-12-26 21:51:30", or without the date or the seconds
+    ("21:51.5"). like: a time of the day that is meant when there is no date."""
+    m = re.fullmatch(r"\s*(?:(\d{4})-(\d\d?)-(\d\d?)[ T]+)?"  # the date
+                     r"(\d\d?):(\d\d?)(?::(\d\d?(?:\.\d+)?)|(\.\d+))?\s*(?:UTC?|Z)?\s*", text, re.IGNORECASE)
+    try:
+        if m is None or (m[1] is None and like is None) or float(m[6] or 0) >= 60:
+            raise ValueError
+        day = datetime(int(m[1]), int(m[2]), int(m[3])) if m[1] else datetime.fromtimestamp(like, timezone.utc)
+        t = datetime(day.year, day.month, day.day, int(m[4]), int(m[5]), tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        raise PlainError(f"“{text}” is not a time. Write it like 2026-12-26 21:51:30, in UT") from None
+    t += float(m[6]) if m[6] else 60 * float(m[7]) if m[7] else 0.0
+    if m[1] is None:  # (the nearest one: 00:10 typed for a recording of 23:58 is the next day)
+        t += 86400 * round((like - t) / 86400)
+    return t
+
+
+def place(st: Stack) -> list[str]:
+    return part("pipeline", "Finding the planet's outline").place(st)
+
+
+# -- from a stack to a picture ---------------------------------------------------------------------
+
+
+class Look:
+    """One stack and all its looks. Keeps what is worked out once (the finisher), so that a slider answers at once."""
+
+    def __init__(self, stack: Stack) -> None:
+        self.stack = stack
+        self.clean = clean(stack)  # signal to noise
+        self._finisher = None
+
+    def finish(self, settings: FinishSettings, job: Job | None = None) -> Picture:
+        if not has("finish.finish"):
+            return self.plain(settings)
+        if self._finisher is None:
+            self._finisher = part("finish.which", "Sharpening").finisher_for(self.stack)
+        return _call(self._finisher.finish, settings, job=job)
+
+    def plain(self, settings: FinishSettings) -> Picture:
+        """Without sharpening: only its light, made fit for the screen."""
+        img = np.asarray(self.stack.image, np.float32)
+        lo, hi = _stretch(img)
+        s = replace(settings, black=lo if settings.black is None else settings.black, white=hi if settings.white is None
+                    else settings.white,
+                    gamma=SCREEN_GAMMA if settings.gamma is None else settings.gamma)
+        return Picture(_screen(img * _balance(img, s), s.black, s.white, s.gamma).astype(np.float32) / 255, s,
+                       info={"plain": True})
+
+    def before(self, used: FinishSettings) -> np.ndarray:
+        """The stack itself for the left side of the line: the same light and colour as the finished picture, but not
+        sharpened."""
+        img = np.asarray(self.stack.image, np.float32)
+        if self._finisher is None:
+            return _as_screen(self.plain(used).image)
+        if not hasattr(self._finisher, "prepared"):  # (the Sun, a very large mosaic)
+            return _as_screen(self._finisher.before(used))
+        light = part("finish.light", "Sharpening")
+        sky = np.asarray(self._finisher.prepared(used.align_colours)["black"], np.float32)
+        x = (img - (sky if img.ndim == 3 else sky.ravel()[0])) * _balance(img, used) - (used.black - float(np.mean(sky)))
+        return _as_screen(light.tone(x, used.white, used.gamma))
+
+    def versions(self, what: str, around: FinishSettings, spread: float) -> list[tuple[str, FinishSettings, Picture]]:
+        """Six looks beside each other: (name, settings, picture)."""
+        self.finish(around)
+        if self._finisher is None or not hasattr(self._finisher, "versions"):
+            raise NotYet("Choosing by eye is not available yet in this version")
+        out = []
+        for v in self._finisher.versions(what, around, spread):
+            if isinstance(v, tuple):
+                pic = next(x for x in v if isinstance(x, Picture))
+                name = next((x for x in v if isinstance(x, str)), "")
+                sett = next((x for x in v if isinstance(x, FinishSettings)), pic.settings)
+            else:
+                pic, name, sett = v, v.info.get("name", ""), v.settings
+            out.append((name, sett, pic))
+        return out
+
+
+def clean(st: Stack) -> float | None:
+    """How clean a stack is (S/N): the brightness of the object against the noise, from the difference of its two halves."""
+    if st.half_a is None or st.half_b is None:
+        return None
+    h, w = st.image.shape[:2]
+    middle = np.s_[max(0, h // 2 - 1000):h // 2 + 1000, max(0, w // 2 - 1000):w // 2 + 1000]
+    grey = [np.asarray(a[middle] if a.ndim == 2 else a[middle][..., 1], np.float32) for a in (st.image, st.half_a, st.half_b)]
+    black = float(np.ravel(st.black)[min(1, np.size(st.black) - 1)])
+    light = grey[0] - black
+    top = float(np.percentile(light, 99))
+    on = light > 0.4 * top
+    if top <= 0 or on.sum() < 50:
+        return None
+    d = grey[1] - grey[2]
+    d = (d - cv2.GaussianBlur(d, (0, 0), 4))[on]  # (without what is only a little brighter on one side)
+    noise = 1.4826 * float(np.median(np.abs(d))) / 2
+    return float(np.median(light[on])) / noise if noise > 0 else None
+
+
+def light_of(stack: Stack, balance: Sequence[float] | None) -> np.ndarray:
+    """The stack as black and white are applied to it: the sky's level taken out, in balance."""
+    img = np.asarray(stack.image, np.float32) - np.asarray(stack.black, np.float32)
+    return img * np.asarray(balance, np.float32) if balance is not None and img.ndim == 3 else img
+
+
+def _balance(img: np.ndarray, s: FinishSettings):
+    return np.asarray(s.balance, np.float32) if s.balance is not None and img.ndim == 3 else np.float32(1.0)
+
+
+def _as_screen(a: np.ndarray) -> np.ndarray:
+    return a if a.dtype == np.uint8 else cv2.convertScaleAbs(np.clip(np.ascontiguousarray(a), 0, 1), alpha=255)
+
+
+def layer_sizes(stack: Stack) -> list[float]:
+    """The detail sizes of the six layers, px of the stack."""
+    try:
+        sizes = getattr(part("finish.finish", "Sharpening"), "LAYER_SIZES", None) or getattr(part("finish.layers", "Layers"),
+                                                                                             "SIZES", None)
+        if sizes:
+            return [float(s) for s in sizes][:6]
+    except PlainError:
+        pass
+    return [2.0 * 2 ** k for k in range(6)]
+
+
+def lines_on(outline: Outline | None, object_key: str | None, time: float | None,
+             step: int = 20) -> tuple[list[np.ndarray], tuple | None]:
+    """Latitude and longitude over the picture every `step` degrees, and where the letter E stands."""
+    if outline is None or not object_key or time is None or object_key in ("moon", "sun"):
+        return [], None
+    try:
+        v = part("geometry.planet", "The planet's grid").PlanetView.for_time(object_key, time, outline)
+    except (PlainError, KeyError, ValueError):
+        return [], None
+    out = []
+
+    def add(lon, lat) -> None:
+        x, y, mu = v.pixel(lon, lat)
+        front = mu > 0
+        edges = np.flatnonzero(np.diff(np.r_[False, front, False].astype(int)))
+        out.extend(np.stack([x, y], axis=-1)[i:j] for i, j in zip(edges[::2], edges[1::2]) if j - i > 1)
+
+    around, up = np.linspace(0, 360, 181), np.linspace(-89.9, 89.9, 91)
+    for lat in range(-80, 81, step):
+        add(around, np.full_like(around, lat))
+    for lon in range(0, 360, step):
+        add(np.full_like(up, lon), up)
+    x, y = v.sky_to_pixel(1.13, 0.0)
+    return out, (float(x), float(y))
+
+
+# -- files -------------------------------------------------------------------------------------------
+
+
+def results_folder(recording: Path, settings) -> Path:
+    if settings.results == "folder" and settings.results_folder:
+        return Path(settings.results_folder)
+    return part("pipeline", "Saving").results_folder(recording)
+
+
+def open_stack(path: Path) -> tuple[Stack, Any, dict]:
+    """(stack, recipe or None, what the project file says) of a picture made earlier."""
+    if path.suffix == PROJECT:
+        return part("pipeline", "Opening a picture again").open_project(path)
+    try:
+        return Stack.load(path), None, {}
+    except (KeyError, ValueError) as e:
+        raise PlainError(f"{path.name} is not a stack of this program") from e
+
+
+def make_recipe(object_key: str | None, stack: StackSettings, finish: FinishSettings, name: str = "") -> Any:
+    mod = part("finish.recipe", "Recipes")
+    return _call(mod.Recipe, name=name or "By hand", object=object_key, stack=stack, finish=finish)
+
+
+def recipes():
+    """The user's own recipes: finish.recipe's store in the folder of the settings; None while there is none."""
+    from .settings import config_dir
+
+    if not has("finish.recipe"):
+        return None
+    mod = part("finish.recipe", "Recipes")
+    return mod.Store(config_dir() / "recipes")
+
+
+def recipe_key(object_key: str | None, meta, name: str = "") -> str | None:
+    """The object as the recipes name it: "sun-halpha" for the Sun in H-alpha."""
+    return part("pipeline", "Recipes").object_key(meta, name) if object_key == "sun" else object_key
+
+
+def special_recipes(object_key: str | None) -> list:
+    """The program's own recipes for a special way of recording this object, to be picked by hand: the Sun in H-alpha."""
+    if not object_key or not has("finish.recipe"):
+        return []
+    return [r for r in part("finish.recipe", "Recipes").built_ins() if (r.object or "").startswith(f"{object_key}-")]
+
+
+FORMATS = {"png16": ".png", "tif16": ".tif", "jpg": ".jpg", "fits32": ".fits"}
+
+
+def picture_formats() -> list[str]:
+    """The kinds of files that a finished picture can be saved as."""
+    if not has("io.save"):
+        return ["png16"]
+    known = ["png16", "tif16", "jpg"]
+    return known + ["fits32"] if hasattr(part("io.save", "Saving"), "save_linear") else known
+
+
+def winjupos_name(object_key: str | None, time: float | None, tag: str = "") -> str:
+    """The name WinJUPOS reads the time from; "" when the time is not known. tag: what comes after it, "derotated"."""
+    if time is None:
+        return ""
+    return part("io.save", "Saving").winjupos_name(time, body_name(object_key) or "Object", tag)
+
+
+def save_results(stack: Stack, picture: Picture | None, recipe, sources: Sequence[Path], folder: Path, stem: str,
+                 keep: Sequence[str]) -> list[Path]:
+    """keep: "project", "stack" and "picture", or a picture's kind of file (FORMATS). All get the same new name; nothing is
+    replaced."""
+    pipe = part("pipeline", "Saving")
+    keep = ["picture" if k == "png16" else k for k in keep]
+    others = [k for k in keep if k in FORMATS]
+    made = pipe.Made([Path(s) for s in sources], stack, picture)
+    name, n = stem, 1
+    while pipe.free_stem(folder, stem) != stem or any((folder / f"{stem}{FORMATS[k]}").exists() for k in others):
+        n += 1
+        stem = f"{name}_{n}"
+    pipe.write_results(made, recipe, folder, stem, tuple(k for k in keep if k not in FORMATS))
+    files = [Path(p) for p in made.files.values()]
+    save = part("io.save", "Saving") if others else None
+    for k in others:
+        path = folder / f"{stem}{FORMATS[k]}"
+        if k == "fits32":
+            files.append(Path(save.save_linear(path, light_of(stack, None), stack.meta)))
+        elif picture is not None:
+            files.append(Path(save.save_picture(path, picture.image, 8 if k == "jpg" else 16, stack.meta)))
+    return files
+
+
+# -- several recordings --------------------------------------------------------------------------------
+
+
+def derotate(stacks: list[Stack], time: float | None, job: Job, body: str | None, moons: bool = True, systems: bool = False,
+             weigh: bool = True,
+             only_if_better: bool = True) -> tuple[Stack, list[str]]:
+    """The stacks turned to one moment and added up, and what the user should know."""
+    mod = part("geometry.derotate", "Derotation")
+    notes: list[str] = []
+    there = []
+    for s in stacks:
+        if s.outline is None or s.time is None:
+            notes.append(f"The recording of {hm(s.time)} is not in it: the planet's outline was not found on it")
+        else:
+            there.append(s)
+    if len(there) < 2:
+        raise PlainError("The planet's outline was found on fewer than two of the recordings, so they cannot be turned")
+    if any(s.meta.get_value("north_deg") is None or s.meta.source("north_deg") == "assumed"
+           for s in there) and has("geometry.fit"):
+        job.step(0.0, "Finding out how the planet turns")
+        found = part("geometry.fit", "Derotation").find_orientation(there, body)
+        notes.append(found.sentence)
+    kw = {"moons": moons, "rotation": "systems" if systems and body == "jupiter" else None, "body": body,
+          "weights": None if weigh else [1.0] * len(there)}
+    if only_if_better:
+        out, helped = mod.derotate_if_it_helps(there, time, job, **kw)
+        if helped is not None:
+            notes.insert(0, helped.sentence)
+    else:
+        out = mod.derotate(there, time, job, **kw)
+        text = (out.info.get("derotation", {}).get("helped") or {}).get("sentence")
+        notes = [text, *notes] if text else notes
+    return out, notes
+
+
+@dataclass
+class Joined:
+    """A mosaic: the picture as a stack, and where its tiles are."""
+
+    stack: Stack
+    tiles: list  # (corners (4, 2), label, "good" | "again" | "bad", a sentence about it, which of the stacks)
+    notes: list[str]
+
+
+def mosaic(stacks: list[Stack], job: Job, list_file: Path | None = None, even: bool = True, seams: bool = True,
+           bend: bool = True,
+           on_map: bool = True, north_up: bool = True) -> Joined:
+    """Join tiles. list_file: the imager's list of them (tiles.json)."""
+    make = part("mosaic.make", "Joining tiles")
+    hints = json.loads(Path(list_file).read_text("utf-8")) if list_file is not None else None
+    options = make.MosaicOptions(even_light=even, best_seams=seams, bend=bend, on_map=on_map, north_up=north_up,
+                                 workers=workers())
+    made = make.join(stacks, hints, options, job)
+    again = {t.number for t in made.placed if t.state == "other try"}
+    tiles = [(np.asarray(t.outline, float), str(t.number), "bad" if t.state == "by the list" else "again" if t.number in again
+              else "good",
+              tile_text(t), t.source) for t in made.placed if t.outline is not None]
+    return Joined(made.stack, tiles, list(made.notes))
+
+
+def seams_of(st: Stack) -> list[np.ndarray]:
+    """The lines along which the tiles of a mosaic meet."""
+    return [np.asarray(v, float) for v in st.info.get("mosaic", {}).get("seams", []) if len(v) > 1]
+
+
+def moon_on(st: Stack, names: bool, grid: bool) -> tuple[list[tuple[float, float, str]], list[np.ndarray], float | None]:
+    """(names of craters and seas with their places, lines of latitude and longitude, km per pixel) for a picture whose place
+    on the Moon is known; nothing for others."""
+    frame = part("mosaic.moonmap", "The Moon's map").moon_frame(st) if st.info.get("moon") else None
+    if frame is None:
+        return [], [], None
+    from planetary_imager.lunar import features
+    from planetary_imager.lunar import grid as grid_
+
+    h, w = st.image.shape[:2]
+    side = max(h, w)
+    kinds = features.kinds_of(("maria", "craters", "mountains", "landing sites"))
+    words = [(b.x, b.y, b.feature.name) for b in features.labels(frame, w, h, side / 40, kinds)[:80]] if names else []
+    step = grid_.auto_step(frame.km_per_px, side / 12)
+    lines = [seg for g in grid_.lines(frame, w, h, step) for seg in g.segments] if grid else []
+    return words, lines, float(frame.km_per_px)
+
+
+def tile_text(t) -> str:
+    """About one tile, for its tooltip."""
+    said = [f"Tile {t.number}", "its place comes from the list only: nothing in it could be matched"
+            if t.state == "by the list" else ""]
+    said += [f"{t.used:.0%} of the picture comes from it" if t.used else "", t.note]
+    return ", ".join(w for w in said if w)
+
+
+# -- films ---------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Film:
+    """The pictures of an animation, ready to play."""
+
+    pictures: Sequence[np.ndarray]  # uint8
+    times: list[float]
+    object: str | None = None
+    notes: list[str] = field(default_factory=list)
+    sources: list[Path] = field(default_factory=list)
+    of: Any = None  # animate.make's own
+
+    def title(self, i: int) -> str:
+        t = datetime.fromtimestamp(self.times[i], timezone.utc)
+        return f"{body_name(self.object)} · {t:%Y-%m-%d %H:%M} UT".strip(" ·")
+
+
+def make_film(stacks: list[Stack], finish: FinishSettings, settings, job: Job, body: str | None) -> Film:
+    """The pictures of a film. settings: the window's (anim_...). They are all made here, so that playing them takes no time."""
+    make = part("animate.make", "Making animations")
+    frames = make.make_frames(sorted(stacks, key=lambda s: s.time or 0.0), film_settings(settings), job.part(0.0, 0.5), finish)
+    try:
+        frames.prepare(job.part(0.5, 1.0), workers())
+    except BaseException:
+        frames.close()
+        raise
+    return Film(frames, list(frames.times), body, list(frames.notes), of=frames)
+
+
+def film_settings(settings) -> Any:
+    """What the Animate tab says, as the animation's own settings."""
+    s = settings
+    return part("animate.make", "Making animations").AnimationSettings(
+        fps=s.anim_fps, between=s.anim_between, each=s.anim_each, end=s.anim_end, up="north" if s.anim_hold else "recorded",
+        steady=s.anim_hold,
+        size=s.anim_size, same_look=s.anim_same, even_light=s.anim_even, leave_out=s.anim_fill, fill_gaps=s.anim_fill,
+        text=list(s.anim_text), format=s.anim_format)
+
+
+def save_film(film: Film, kind: str, settings, folder: Path, job: Job) -> Path:
+    """The film as a file of this kind (or a folder of pictures), at the speed that is set now."""
+    save, frames = part("animate.save", "Saving animations"), film.of
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = winjupos_name(film.object, film.times[len(film.times) // 2], "animation") or "animation"
+    s = replace(frames.settings, fps=settings.anim_fps, end=settings.anim_end, format=kind)
+    about = {**frames.to_json(), "settings": s.to_json()}
+    order = part("animate.make", "Making animations").play_order(len(frames), s)
+    return save.save_animation(folder / stem, frames, order, kind, s.quality, s.loops, job, about, frames.deep, workers())
+
+
+def animation_formats() -> list:
+    if not has("animate.save"):
+        return []
+    return part("animate.save", "Animations").available()
+
+
+def film_length(recordings: int, between: int) -> int:
+    """How many pictures a film has."""
+    return recordings + max(0, recordings - 1) * between
+
+
+# -- the whole night -------------------------------------------------------------------------------------
+
+
+def make_plan(night, settings, span=None):
+    """night.plan's Plan with the window's settings, for one of the folder's nights (None: all)."""
+    from dataclasses import asdict
+
+    mod = part("night.plan", "The whole night")
+    if span is not None:
+        night = replace(night, nights=[span])
+    plan = mod.make_plan(night, mod.Options.from_json(asdict(settings)), recipes())
+    _made_by_hand(plan)
+    return plan
+
+
+def _made_by_hand(plan) -> None:
+    """Recordings that were stacked and saved in the window with the settings the batch would use are not stacked again."""
+    from ..night.plan import recipe_of
+    from ..pipeline import read_project_head
+
+    def stacking(d: dict) -> dict:
+        return {k: v for k, v in d.items() if k != "device"}  # (the result is the same)
+
+    for p in (p for r in plan.rows for p in r.pieces if p.what == "picture" and p.on and not p.ended):
+        i = p.sources[0]
+        try:
+            project = Path(i.finished[-1])
+            if project.stat().st_mtime < i.path.stat().st_mtime:
+                continue
+            if stacking(read_project_head(project)["recipe"]["stack"]) != stacking(recipe_of(i, recipes()).stack.to_json()):
+                continue
+        except (IndexError, KeyError, OSError, ValueError, zipfile.BadZipFile):
+            continue
+        beside = {k: project.with_name(project.stem + end) for k, end in (("picture", ".png"), ("stack", "-stack.tif"))}
+        p.files = {"project": project} | {k: f for k, f in beside.items() if f.exists()}
+        p.project, p.state = project, "before"
+
+
+def night_page(plan) -> Path | None:
+    """The page about the night that is there already."""
+    folders = {p.folder for r in plan.rows for p in r.pieces}
+    if plan.options.results:
+        folders.add(Path(plan.options.results))
+    pages = [f for d in folders if d.is_dir() for r in plan.rows for f in d.glob(f"night-{r.night}*.html")]
+    return max(pages, key=lambda f: f.stat().st_mtime, default=None)
+
+
+def run_plan(plan, job: Job, on_event):
+    run = part("night.batch", "The whole night").run_plan
+    _remember([p for r in plan.rows for p in r.pieces if p.what == "picture" and p.state == "before"], plan)
+    return run(plan, job, on_event, store=recipes())
+
+
+def _remember(pieces: list, plan) -> None:
+    """The batch looks into its own list of finished works before it begins: what was made in the window belongs there too."""
+    from ..night.state import BusyError, State, key_of
+
+    for folder in {p.folder for p in pieces}:
+        state = State(folder)
+        try:
+            state.open()
+            for p in (p for p in pieces if p.folder == folder):
+                key = key_of(p, plan.options, recipes())
+                if key not in state.made:
+                    state.finish(key, p, p.project)
+        except (BusyError, OSError) as e:  # (then they are made again)
+            log.info("%s: %s", folder, e)
+        finally:
+            state.close()
+
+
+def watch(folder: Path, settings, on_text, job: Job) -> None:
+    from dataclasses import asdict
+
+    options = part("night.plan", "Watching a folder").Options.from_json(asdict(settings))
+    _call(part("night.watch", "Watching a folder").watch, folder, options, on_text=on_text, job=job, store=recipes())

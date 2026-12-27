@@ -1,0 +1,399 @@
+"""Sharpen: how sharp, what is real detail, the blur, the layers; and choosing by eye among six versions."""
+from __future__ import annotations
+
+import html
+from dataclasses import replace
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
+
+from ...model import FinishSettings
+from .. import backend
+from ..choose import Version
+from ..graphs import KEY, DetailGraph, fmt_detail
+from ..picture import FOUND, Marks
+from ..widgets import AutoSpin, Card, Choice, Slider, button, check, combo, note, pick, style, tick
+from .base import Shown, Tab
+
+WHAT = (("Sharpness", "sharpness", "From softer to sharper than the program would do it."),
+        ("Noise", "noise", "How much of the noise is taken out."),
+        ("Contrast", "contrast", "How strongly light and dark places differ."),
+        ("Colour", "colour", "From pale to strong colours."))
+MORE = 0.55  # each "six more like it" lies so much nearer around the chosen one
+LAYERS = 6
+
+
+class SharpenTab(Tab):
+    title = "Sharpen"
+    tab_tip = "How sharp the picture is made, and how much of what it shows is real."
+
+    def build(self) -> None:
+        self.main, self.eye = (style(QWidget(), "sharpenPage", "background: transparent;") for _ in range(2))
+        for w, fill in ((self.main, self._build_main), (self.eye, self._build_eye)):
+            v = QVBoxLayout(w)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(0)
+            fill(v)
+            self.lay.addWidget(w)
+        self.eye.hide()
+        self.choosing = False
+        self._rounds: list[tuple[list[Version], int, float, FinishSettings]] = []  # for Back
+        self._around: FinishSettings | None = None  # the six are made around this one ...
+        self._spread = 1.0  # ... and differ so much
+        self.win.choose_view.picked.connect(self._picked)
+        self.win.choose_view.taken.connect(self._use)
+
+    def _card(self, v: QVBoxLayout, title: str) -> Card:
+        c = Card(title)
+        v.addWidget(c)
+        return c
+
+    def _build_main(self, v: QVBoxLayout) -> None:
+        c = self._card(v, "How sharp")
+        self.how = Choice((("Auto", True, "As sharp as the frames allow: what both halves of them show is real, the rest "
+                                          "stays out."),
+                           ("By hand", False, "Set the layers yourself.")))
+        self.how.changed.connect(self._how)
+        self.eye_b = button("Choose by eye…", "Six versions beside each other: click the one that looks best.",
+                            self.start_choosing)
+        c.add(self.how, None, self.eye_b)
+        self.strength = Slider(-1, 1, 0,
+                               "A little softer or sharper than the program found. The middle is what it found.\nKeys: S "
+                               "sharper, Shift + S softer", 0.02)
+        self.strength.moved.connect(lambda x: self.session.change("Sharpness", finish={"strength": round(x, 2)}))
+        c.add(note("Softer"), self.strength, note("Sharper"), stretch=(0, 1, 0))
+        self.about = note("", muted=False)
+        c.add(self.about)
+
+        c = self._card(v, "What is real detail")
+        self.detail = DetailGraph()
+        c.add(self.detail)
+        self.key = note(KEY)
+        c.add(self.key)
+        self.sure = check("Show it on the picture",
+                          "Colours the picture red where the two halves of the frames do not agree on its fine detail: what "
+                          "you see there may be noise. Only on the screen.", False, lambda _on: self.win.redraw())
+        c.add(self.sure)
+
+        c = self._card(v, "The blur taken out")
+        self.blur = AutoSpin(0.0, 20.0,
+                             "How wide a star would look on this stack, at half its height. That blur is taken out. Auto: "
+                             "measured on the planet's edge and on the detail.", step=0.02, decimals=2, suffix="″")
+        self.blur.changed.connect(lambda x: self.session.change("Blur", finish={"psf_fwhm": x}))
+        c.field("Blur", self.blur)
+        self.method = combo((("Deconvolution, then layers", "wiener"), ("Deconvolution in steps (Richardson-Lucy)",
+                                                                        "richardson-lucy"),
+                             ("Layers only", "none")),
+                            "Deconvolution takes out the blur of telescope and air as exactly as the noise allows. The layers "
+                            "then lift detail of each size. In steps: gentler at the bright edge, and slower.",
+                            lambda x: self.session.change("Method", finish={"method": x}))
+        c.field("Method", self.method)
+
+        c = self._card(v, "Layers")
+        g = QGridLayout()
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setHorizontalSpacing(10)
+        g.setVerticalSpacing(7)
+        g.setColumnMinimumWidth(0, 60)
+        g.setColumnStretch(1, 5)
+        g.setColumnStretch(2, 2)
+        for k, text in enumerate(("Detail", "Amount", "Noise out")):
+            head = note(text)
+            head.setWordWrap(False)
+            g.addWidget(head, 0, k)
+        self.sizes: list[QLabel] = []
+        self.amounts: list[Slider] = []
+        self.quiets: list[Slider] = []
+        for k in range(LAYERS):
+            lab = QLabel("")
+            a = Slider(0, 5, 1, "How much detail of this size is lifted. At 1 it stays as it is.", 0.05)
+            d = Slider(0, 2, 0, "How much noise of this size is taken out.", 0.05)
+            a.moved.connect(lambda _x: self._layers())
+            d.moved.connect(lambda _x: self._layers())
+            for col, w in enumerate((lab, a, d)):
+                g.addWidget(w, k + 1, col, Qt.AlignmentFlag.AlignVCenter)
+            self.sizes.append(lab)
+            self.amounts.append(a)
+            self.quiets.append(d)
+        c.add(g)
+        self.denoise = Slider(0, 2, 1, "How much of the noise is taken out in all layers. The middle: as much as was measured.",
+                              0.05)
+        self.denoise.moved.connect(lambda x: self.session.change("Noise", finish={"denoise": round(x, 2)}))
+        c.field("Noise out, all", self.denoise)
+
+        self.edge_card = c = self._card(v, "The edge of the planet")
+        self.limb = check("No bright or dark ring at the limb",
+                          "Sharpening makes a false ring where the bright planet meets the black sky. This keeps "
+                          "it away.", True, lambda on: self.session.change("Ring at the limb", finish={"clean_limb": on}))
+        c.add(self.limb)
+
+        c = self._card(v, "Keep it")
+        self.night_b = button("Use it for the whole night",
+                              "Give all recordings of this object in this night the same sharpening and colours, so that they "
+                              "can be compared.", lambda: self.session.use_for_night())
+        self.recipe_b = button("Remember it…",
+                               "Save these settings as a recipe: the next recordings of this object with this telescope and "
+                               "camera begin with them.", self.win.save_recipe)
+        c.add(self.night_b, self.recipe_b, None)
+
+    def _build_eye(self, v: QVBoxLayout) -> None:
+        c = self._card(v, "Choose by eye")
+        c.add(note("Which one looks best to you? Click it, or press <b>1</b> to <b>6</b>. The next six are then nearer to it, "
+                   "so two or three clicks are enough.", muted=False))
+        self.use_b = button("Use number 1", "Take this version, and go back to the picture.\nKey: Enter, or a double-click",
+                            self._use, main=True)
+        self.more_b = button("Six more like it", "Six new versions around the chosen one, with smaller steps.", self._more)
+        self.back_b = button("Back", "The six versions before; at the first six: back to the picture as it was.", self._back)
+        c.add(self.use_b, self.more_b, self.back_b, None)
+        c = self._card(v, "What changes")
+        self.what = Choice(WHAT)
+        self.what.changed.connect(self._other_what)
+        c.add(self.what, None)
+        c.add(note("Only this changes from picture to picture. The rest stays as it is.", muted=False))
+        c = self._card(v, "What is real detail")
+        self.eye_detail = DetailGraph()
+        c.add(self.eye_detail)
+        self.past = note()
+        c.add(self.past)
+        c = self._card(v, "Keep it")
+        self.eye_night = check("Use it for the whole night",
+                               "The chosen version's settings are used for all recordings of this object in this night.", True)
+        self.eye_recipe = check("Remember it", "Save the settings as a recipe for this object, telescope and camera.", False)
+        c.add(self.eye_night)
+        c.add(self.eye_recipe)
+
+    # -- the controls -------------------------------------------------------------------
+    def _how(self, auto: bool) -> None:
+        if auto:
+            self.session.change("Auto", finish={"auto": True, "layers": None})
+        else:
+            self.session.change("By hand", finish={"auto": False, "layers": self._layers_now()})
+
+    def _layers_now(self) -> list:
+        """The layers as the finished picture has them: where working by hand begins."""
+        known = self.used.layers or self.finishing.layers
+        return [[float(a), float(d)] for a, d in known] if known else [[1.0, 0.0]] * LAYERS
+
+    def _layers(self) -> None:
+        self.session.change("Layers", finish={"auto": False, "layers": [[round(a.get(), 2), round(d.get(), 2)]
+                                                                        for a, d in zip(self.amounts, self.quiets)]})
+
+    def step(self, d: float) -> None:
+        self.session.change("Sharpness", finish={"strength": round(min(1.0, max(-1.0, self.finishing.strength + d)), 2)})
+
+    # -- choosing by eye ------------------------------------------------------------------
+    def start_choosing(self) -> None:
+        p = self.piece
+        if p is None or p.stack is None:
+            self.win.say("Choose by eye: stack the recording first")
+            return
+        self.choosing, self._rounds, self._spread, self._around = True, [], 1.0, self.finishing
+        self.what.button("colour").setVisible(p.stack.colour)  # a grey picture has none to choose
+        if not p.stack.colour and self.what.value() == "colour":
+            self.what.set("sharpness")
+        self._set_page()
+        self._make_six(-1)
+
+    def _make_six(self, chosen: int) -> None:
+        p, view = self.piece, self.win.choose_view
+        view.set_versions([])
+        what, around, spread, look = self.what.value(), self._around, self._spread, p.look
+
+        def run(_job):
+            made = look.versions(what, around, spread)
+            nearest = min(range(len(made)), key=lambda k: _far(made[k][1], around)) if made else -1
+            out = []
+            for k, (name, sett, pic) in enumerate(made):
+                name, remark, good = _remark(name, pic, k == nearest)
+                out.append(Version(name, backend._as_screen(pic.image), sett, remark, good))
+            return out
+
+        def done(versions) -> None:
+            if not self.choosing or p is not self.piece:
+                return
+            at = min(range(len(versions)), key=lambda k: _far(versions[k].settings, around)) if versions else -1
+            view.set_versions(versions, at)
+            self._say_chosen()
+
+        def failed(text: str) -> None:
+            self.win.log_line("⚠ " + text)
+            self.stop_choosing()
+
+        self.win.work.preview("finish", run, done, failed, title="Making six versions")
+        self._say_chosen()
+
+    def _picked(self, _i: int) -> None:
+        self._say_chosen()
+
+    def _say_chosen(self) -> None:
+        view = self.win.choose_view
+        k = view.chosen
+        ready = bool(view.versions) and k >= 0
+        self.use_b.setText(f"Use number {k + 1}" if ready else "Use it")
+        self.use_b.setEnabled(ready)
+        self.more_b.setEnabled(ready)
+        past = [str(i + 1) for i, v in enumerate(view.versions) if not v.good]
+        many = len(past) > 1
+        which = f"Numbers {', '.join(past[:-1])} and {past[-1]} go" if many else f"Number {past[0]} goes" if past else ""
+        self.past.setText(f"{which} past the line: part of what {'they show' if many else 'it shows'} is noise. "
+                          f"{'They' if many else 'It'} can still look good on a small picture." if past else "")
+        self.past.setVisible(bool(past))
+
+    def _more(self) -> None:
+        view = self.win.choose_view
+        if view.versions and view.chosen >= 0:
+            self._rounds.append((view.versions, view.chosen, self._spread, self._around))
+            self._around = view.versions[view.chosen].settings
+            self._spread *= MORE
+            self._make_six(view.chosen)
+
+    def _back(self) -> None:
+        if not self._rounds:
+            self.stop_choosing()
+            return
+        versions, chosen, self._spread, self._around = self._rounds.pop()
+        self.win.work.drop("finish")
+        self.win.choose_view.set_versions(versions, chosen)
+        self._say_chosen()
+
+    def _other_what(self, _w: str) -> None:
+        view = self.win.choose_view
+        if view.versions and view.chosen >= 0:
+            self._around = view.versions[view.chosen].settings  # (what was chosen so far stays)
+        self._rounds, self._spread = [], 1.0
+        self._make_six(-1)
+
+    def _use(self, _i: int = -1) -> None:
+        view = self.win.choose_view
+        if not self.choosing or not view.versions or view.chosen < 0:
+            return
+        chosen = view.versions[view.chosen].settings
+        self.stop_choosing()
+        self.session.change("Choose by eye", finish=chosen.__dict__)
+        if self.eye_night.isChecked():
+            self.session.use_for_night(tell=False, same_step=True)
+        if self.eye_recipe.isChecked():
+            self.win.remember_recipe()
+
+    def stop_choosing(self) -> None:
+        if self.choosing:
+            self.choosing = False
+            self.win.work.drop("finish")
+            self.win.choose_view.set_versions([])
+            self._set_page()
+            self.session.refinish()  # (it may have been put aside for the six)
+
+    def _set_page(self) -> None:
+        self.stage = "choose" if self.choosing else "picture"
+        self.main.setVisible(not self.choosing)
+        self.eye.setVisible(self.choosing)
+        self.win.redraw()
+        self.refresh()
+
+    def hidden(self) -> None:
+        self.stop_choosing()
+
+    # -- what is shown -----------------------------------------------------------------------
+    def refresh(self) -> None:
+        s, p, used = self.finishing, self.piece, self.used
+        if self.choosing and (p is None or p.stack is None):
+            self.stop_choosing()
+            return
+        pic = p.picture if p is not None else None
+        scale = p.stack.scale if p is not None and p.stack is not None else None
+        unit = "″" if scale else "px"
+        self.how.set(s.auto)
+        self.strength.set(s.strength)
+        self.eye_b.setEnabled(p is not None and p.stack is not None)
+        detail = pic.detail_arcsec if pic is not None else None
+        if pic is None:
+            self.about.setText("Stack the recording first; then every change here is shown at once." if p is not None
+                               and p.stack is None else "")
+        elif detail:
+            d = f"<b>{fmt_detail(detail, unit)}</b>"
+            self.about.setText(f"As sharp as the frames allow: detail finer than {d} differs between the two halves of the "
+                               "frames, so it is noise and stays out." if s.auto and s.strength <= 0.3 else
+                               f"Detail finer than {d} differs between the two halves of the frames: sharpened this much, part "
+                               f"of it is noise.")
+        else:
+            self.about.setText("The two halves of the frames could not be compared here.")
+        for graph in (self.detail, self.eye_detail):
+            graph.set_curve(pic.curve if pic is not None else None, scale, detail)
+        self.blur.box.setSuffix("″" if scale or pic is None else " px")
+        found = used.psf_fwhm if pic is not None else None
+        self.blur.set(s.psf_fwhm, found, _blur_from(pic) if s.psf_fwhm is None else "", recipe=self.from_recipe("psf_fwhm"))
+        pick(self.method, s.method)
+        self._show_layers(p, scale)
+        self.denoise.set(s.denoise)
+        tick(self.limb, s.clean_limb)
+        self.sure.setEnabled(pic is not None and pic.certainty is not None)
+        self.edge_card.setVisible(p is None or p.stack is None or not p.stack.surface)
+        n = len(self.session.same_object())
+        self.night_b.setEnabled(p is not None and n > 1)
+        self.recipe_b.setEnabled(p is not None)
+        name = backend.body_name(p.object) if p is not None else ""
+        self.eye_night.setVisible(n > 1)
+        self.eye_recipe.setText(f"Remember it for {name or 'such recordings'} with this telescope and camera")
+
+    def _show_layers(self, p, scale: float | None) -> None:
+        sizes = backend.layer_sizes(p.stack) if p is not None and p.stack is not None else [2.0 * 2 ** k for k in range(LAYERS)]
+        layers = self._layers_now()
+        for k in range(LAYERS):
+            there = k < len(layers) and k < len(sizes)
+            for w in (self.sizes[k], self.amounts[k], self.quiets[k]):
+                w.setVisible(there)
+                w.setEnabled(p is not None and p.stack is not None)
+            if there:
+                self.sizes[k].setText(fmt_detail(sizes[k] * (scale or 1.0), "″" if scale else "px"))
+                self.amounts[k].setAccessibleName(f"Amount at {self.sizes[k].text()}")
+                self.quiets[k].setAccessibleName(f"Noise out at {self.sizes[k].text()}")
+                self.amounts[k].set(layers[k][0])
+                self.quiets[k].set(layers[k][1])
+
+    def _certainty(self):
+        pic = self.piece.picture if self.piece is not None else None
+        return pic.certainty if pic is not None and self.sure.isChecked() else None
+
+    def picture(self) -> Shown:
+        s, sure = super().picture(), self._certainty()
+        if sure is None or s.after is None or self.piece.after is None:
+            return s
+        return replace(s, after=backend.show_certainty(s.after, sure), names=("Stack", "Where it is certain"))
+
+    def marks(self) -> Marks:
+        p = self.piece
+        o = p.stack.outline if p is not None and p.stack is not None else None
+        legend = [("dot", FOUND, f"Limb found: {2 * o.radius:.0f} px across")] if o is not None else []
+        if self._certainty() is not None:
+            legend.append(("dot", QColor("#d04040"), "Red: noise, or not compared"))
+        return Marks(legend=legend)
+
+
+def _remark(name: str, pic, middle: bool) -> tuple[str, str, bool]:
+    """(name, what stands in the corner, whether all it shows is real) of a version. middle: the one the others are made
+    around."""
+    name = name.split(": past")[0]
+    if pic.info.get("past_agreement"):
+        return name, "noise as detail", False
+    fine = f"to {pic.detail_arcsec:.2f}{'″' if pic.info.get('scale') else ' px'}" if middle and pic.detail_arcsec else ""
+    return ("Auto" if name.startswith("As far as") else name), fine, True
+
+
+def _far(a: FinishSettings, b: FinishSettings) -> float:
+    """How different two settings are, roughly."""
+    x, y = a.__dict__, b.__dict__
+    out = 0.0
+    for k in x:
+        if isinstance(x[k], (int, float)) and isinstance(y[k], (int, float)):
+            out += abs(float(x[k]) - float(y[k]))
+        elif x[k] != y[k]:
+            out += 0.3
+    return out
+
+
+def _blur_from(pic) -> str:
+    where = str(pic.info.get("blur_from", "")) if pic is not None else ""
+    return {"limb": "measured on the limb", "detail": "measured on the detail", "limb and detail":
+            "measured on the limb and the detail",
+            "telescope": "worked out from the telescope", "assumed": "a guess"}.get(where, html.escape(where))
