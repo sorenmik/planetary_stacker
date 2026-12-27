@@ -558,6 +558,12 @@ def _of_one_kind(firsts: list[_First], notes: list[str]) -> tuple[list[_First], 
             notes.append(f"The recordings were made through different filters; only the {len(rest)} with "
                          f"{most or 'no filter named'} are used.")
             firsts = rest
+    known = [f for f in firsts if math.isfinite(f.time)]
+    if 2 <= len(known) < len(firsts) and max(f.time for f in known) > min(f.time for f in known):
+        lost = [f.item.name for f in firsts if not math.isfinite(f.time)]
+        notes.append(f"{', '.join(lost)}: it is not known when {'this was' if len(lost) == 1 else 'these were'} recorded, so "
+                     f"{'it is' if len(lost) == 1 else 'they are'} left out of the animation.")
+        firsts = known
     timed = all(math.isfinite(f.time) for f in firsts)
     if timed:
         firsts = sorted(firsts, key=lambda f: f.time)

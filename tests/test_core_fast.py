@@ -301,3 +301,66 @@ def test_the_halves_do_not_count_the_patches_at_the_same_time():
     run.watch_bending = watched
     run.references(stacker.frame_weights(a, 100.0)[0], Job())
     assert Watched.most == 1
+
+
+def test_of_two_objects_of_the_same_size_one_is_followed():
+    """Now one is the larger, now the other: the frames jumped between them and the stack showed both laid on each other."""
+    rng = np.random.default_rng(2)
+    left, right = planet(rng, SIZE, radius=40), planet(np.random.default_rng(9), SIZE, radius=40)
+    frames = []
+    for i in range(120):
+        jx, jy = rng.normal(0, 1, 2)
+        wide = np.zeros((SIZE, 2 * SIZE), np.float32)
+        wide[:, :SIZE] = see(left, jx, jy) * (1.0 + 0.08 * np.sin(i / 7))
+        wide[:, SIZE:] = see(right, jx, jy) * (1.0 - 0.08 * np.sin(i / 7))
+        frames.append(np.clip(np.round((wide + 0.01 * rng.standard_normal(wide.shape)) * 255), 0, 255).astype(np.uint8))
+    rec = Memory(np.array(frames))
+    a = analyse(rec)
+    assert a.good.all() and np.ptp(a.x) < 12, (float(a.x.min()), float(a.x.max()))  # (they were 192 px apart)
+    which = a.info["two_objects"]
+    assert which in ("left", "right") and (a.x.mean() < SIZE) == (which == "left")
+    st = stack_recording(rec, StackSettings(percent=100), analysis=a)
+    assert st.info["notes"] == [f"Two objects of about the same size: the {which} one was followed"]
+    mine, other = (left, right) if which == "left" else (right, left)
+    x0 = int(round(a.x0 - (SIZE - 1) / 2))
+    got = st.image[:, max(x0, 0):max(x0, 0) + SIZE]
+    fine = lambda p: (cv2.GaussianBlur(p, (0, 0), 1) - cv2.GaussianBlur(p, (0, 0), 2.5))[50:-50, 50:-50].ravel()  # noqa: E731
+    like, unlike = np.corrcoef(fine(got), fine(mine))[0, 1], np.corrcoef(fine(got), fine(other))[0, 1]
+    assert like > 0.93 and like - unlike > 0.1, (like, unlike)  # (the belts are the same on both, the fine detail is not)
+    # one object alone: nothing of this
+    one = analyse(recording(n=40)[0])
+    assert "two_objects" not in one.info and "notes" not in one.info
+
+
+def test_surface_frames_that_show_another_place_are_left_out():
+    """The mount was bumped: ten frames show a place that has nothing in common with the others. They were stacked in."""
+    from test_core import digital, texture
+    rng = np.random.default_rng(5)
+    big = 0.3 + 0.08 * texture(rng, 700, 2) + 0.06 * texture(rng, 700, 8)
+    moves = np.round(rng.uniform(-6, 6, (120, 2)))
+
+    def cut(mx: float, my: float, blur: float = 0.0) -> np.ndarray:
+        f = big[250 + int(my):450 + int(my), 250 + int(mx):450 + int(mx)]
+        return cv2.GaussianBlur(f, (0, 0), blur) if blur else f
+
+    def made(change) -> Memory:
+        return Memory(np.array([digital(cut(*(change(i) if 50 <= i < 60 else moves[i])), rng, 0.01) for i in range(120)]))
+
+    settings = StackSettings(percent=100, surface=True)
+    away = stack_recording(made(lambda i: (moves[i, 0] + 220, moves[i, 1] - 150)), settings)
+    lost = away.info["left_out"]
+    assert lost.get("another place", 0) + lost.get("out of the picture", 0) == 10 and lost.get("another place", 0) >= 8
+    assert away.frames_used == 110 and "another place" in away.info["notes"][0]
+    # frames that are only out of focus, or moved a long way, are not that
+    for change in (lambda i: (moves[i, 0], moves[i, 1], 6.0), lambda i: (moves[i, 0] + 70, moves[i, 1])):
+        st = stack_recording(made(change), settings)
+        assert st.frames_used == 120 and st.info["left_out"] == {} and st.info["notes"] == []
+
+
+def test_one_usable_frame_is_said_plainly():
+    rec, _, _ = recording(n=1)
+    with pytest.raises(ValueError, match="Only one frame can be used, and a stack needs at least two"):
+        stack_recording(rec)
+    same = Memory(np.repeat(rec.frames, 30, 0))
+    with pytest.raises(ValueError, match=r"Only one frame can be used.*\(29 double left out\)"):
+        stack_recording(same)

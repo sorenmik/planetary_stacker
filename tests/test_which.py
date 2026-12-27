@@ -129,3 +129,19 @@ def test_the_scale_measured_on_an_enlarged_stack_is_kept_as_the_recordings(monke
     monkeypatch.setattr(fit, "find_outline", lambda *a, **k: fit.FoundOutline(Outline(32, 32, 20), 0.1))
     assert pipeline.place(s) == []
     assert s.scale == 0.1 and s.meta.get_value("scale") == 0.2 and s.meta.source("scale") == "measured"
+
+
+def test_what_stacking_noticed_is_told(monkeypatch, tmp_path):
+    """Notes of the stacking itself (two objects, frames of another place) are told with the others, once."""
+    from types import SimpleNamespace
+
+    from planetary_stacker import pipeline
+    from planetary_stacker.core import analyse, stacker
+    from planetary_stacker.jobs import Job
+    from planetary_stacker.model import StackSettings
+    monkeypatch.setattr(analyse, "analyse", lambda *_, **__: None)
+    monkeypatch.setattr(stacker, "stack_recording", lambda *_, **__: SimpleNamespace(info={"notes": ["two objects", "short"]}))
+    monkeypatch.setattr(pipeline, "place", lambda _: ["no outline"])
+    _, notes = pipeline._stack(tmp_path / "a.ser", SimpleNamespace(notes=["short"]), StackSettings(use_flat=False, use_dark=False),
+                               Job(), None)
+    assert notes == ["short", "two objects", "no outline"]

@@ -116,6 +116,31 @@ def _biggest(mask: np.ndarray) -> tuple[int, int, int, int, int] | None:
     return x, y, x + w, y + h, a
 
 
+RIVAL = 0.5  # another bright thing counts as a second object from this share of the largest one's area
+
+
+def _followed(mask: np.ndarray, near: tuple[float, float] | None
+              ) -> tuple[tuple[int, int, int, int, int] | None, tuple[float, float] | None, tuple[float, float] | None]:
+    """`_biggest`, but of several parts of about the same size (two planets, a double star) the one nearest to `near` (x,
+    y; None: the largest). Also its middle, and where the other one is from it (x, y; None: there is no other)."""
+    count, _, stats, mids = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    if count < 2:
+        return None, None, None
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    k = int(np.argmax(areas))
+    other = None
+    if count > 2:
+        rivals = np.nonzero(areas >= RIVAL * areas[k])[0]
+        if len(rivals) > 1:
+            if near is not None:
+                k = int(rivals[np.argmin(np.hypot(mids[1 + rivals, 0] - near[0], mids[1 + rivals, 1] - near[1]))])
+            rest = rivals[rivals != k]
+            o = int(rest[np.argmax(areas[rest])])
+            other = (float(mids[1 + o, 0] - mids[1 + k, 0]), float(mids[1 + o, 1] - mids[1 + k, 1]))
+    x, y, w, h, a = (int(v) for v in stats[1 + k])
+    return (x, y, x + w, y + h, a), (float(mids[1 + k, 0]), float(mids[1 + k, 1])), other
+
+
 def _ramp(g: np.ndarray, lo: float, hi: float) -> np.ndarray:
     """0 below lo, 1 above hi, straight in between."""
     k = 1.0 / max(hi - lo, 1e-9)
@@ -188,6 +213,7 @@ class _Measure:
         self.sum = np.zeros((h, w), np.float64) if not src.colour else None
         self.count, self.unit = 0, 1.0
         self.lock = threading.Lock()
+        self.near: tuple[float, float] | None = None  # of two objects of about the same size, the one nearest to here
 
     def small(self, lum: np.ndarray) -> np.ndarray:
         return cv2.resize(lum[:self.sh * self.f, :self.sw * self.f], (self.sw, self.sh), interpolation=cv2.INTER_AREA)
@@ -207,11 +233,11 @@ class _Measure:
         small = self.small(lum)
         lo, hi = _levels(small, self.surface)
         span = hi - lo
-        bad = (i, np.nan, 0.0, np.nan, np.nan, span, False, 0.0, np.nan, crc, None, 0.0, lo, None)
+        bad = (i, np.nan, 0.0, np.nan, np.nan, span, False, 0.0, np.nan, crc, None, 0.0, lo, None, None, None)
         if span <= 1e-6:
             return bad
         h, w = lum.shape
-        cut, share, answer = False, 0.0, 1.0
+        cut, share, answer, mid, other = False, 0.0, 1.0, None, None
         if self.surface:
             box = (0, 0, w, h)
             if self.anchor is not None:
@@ -222,7 +248,7 @@ class _Measure:
         else:
             mask = small > lo + 0.25 * span
             share = _border_share(mask)
-            b = _biggest(mask)
+            b, mid, other = _followed(mask, self.near)
             if b is None:
                 return bad
             cut = b[0] <= 0 or b[1] <= 0 or b[2] >= self.sw or b[3] >= self.sh
@@ -286,7 +312,7 @@ class _Measure:
         k = max(1, c // q) | 1
         light = cv2.warpAffine(cv2.blur(gs, (k, k), borderType=cv2.BORDER_REPLICATE), to_frame, (self.gx, self.gy),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
-        return i, energy, brightness, cx, cy, span, cut, _tear(part), sigma, crc, local, answer, lo, light
+        return i, energy, brightness, cx, cy, span, cut, _tear(part), sigma, crc, local, answer, lo, light, mid, other
 
 
 HOT_SHARE = 0.05  # a pixel that is always wrong stands out from its neighbours by at least this share of their brightness
@@ -463,7 +489,7 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     surface = settings.surface if settings.surface is not None else share > (0.1 if known in SURFACE_OBJECTS else 0.2)
 
     cell = max(8, -(-max(h, w) // GRID))
-    anchor, anchor_frame = None, -1
+    anchor, anchor_frame, near = None, -1, None
     if surface:
         x0 = y0 = 0.0
         ok = [r for r in first if np.isfinite(r[1]) and r[5] > 0.5 * typical]
@@ -474,8 +500,20 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
         ok = [r for r in first if np.isfinite(r[3]) and not r[6]] or [r for r in first if np.isfinite(r[3])]
         x0 = float(round(np.median([r[3] for r in ok]))) if ok else (w - 1) / 2
         y0 = float(round(np.median([r[4] for r in ok]))) if ok else (h - 1) / 2
+        two = [r for r in ok if r[15] is not None]
+        if two:
+            # Two objects of about the same size: now one is the larger, now the other. The one that is the larger in most
+            # of these first frames is followed through all frames, and the picture is laid around it.
+            side = 0.25 * float(np.median([np.hypot(*r[15]) for r in two]))
+            mids = np.array([r[14] for r in ok])
+            apart = np.hypot(mids[:, None, 0] - mids[None, :, 0], mids[:, None, 1] - mids[None, :, 1])
+            most = int(np.argmax((apart < side).sum(1)))
+            same = [r for r, d in zip(ok, apart[most]) if d < side]
+            near = (float(np.median([r[14][0] for r in same])), float(np.median([r[14][1] for r in same])))
+            x0, y0 = float(round(np.median([r[3] for r in same]))), float(round(np.median([r[4] for r in same])))
 
     measure = _Measure(src, surface, x0, y0, cell, anchor)
+    measure.near = near
     every = max(1, n // 2000)
     energy, brightness = np.full(n, np.nan, np.float32), np.zeros(n, np.float32)
     x, y = np.full(n, np.nan, np.float32), np.full(n, np.nan, np.float32)
@@ -484,12 +522,15 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     answer, low = np.zeros(n, np.float32), np.zeros(n, np.float32)
     local = np.zeros((n, measure.gy, measure.gx), np.float32)
     light = np.zeros((n, measure.gy, measure.gx), np.float16)
+    others: list[tuple[float, float]] = []
     for r in each_frame([(i, i % every == 0) for i in range(n)], measure, job.part(0.03, 0.92), "Measuring the frames"):
         i = r[0]
         energy[i], brightness[i], x[i], y[i], span[i], cut[i], tear[i], noise[i], crc[i] = r[1:10]
         answer[i], low[i] = r[11], r[12]
         if r[10] is not None:
             local[i], light[i] = r[10], r[13]
+        if r[15] is not None:
+            others.append(r[15])
 
     # which frames cannot be used
     why = [""] * n
@@ -565,6 +606,11 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
             "reference_frames": int(len(use)), "left_out": {t: why.count(t) for t in sorted(set(why)) if t},
             "tear_limit": round(tear_limit, 3), "noise_to_detail": round(band_noise, 4),
             "crossed_frames": int(crossed.reshape(n, -1).any(1).sum())}
+    if len(others) > 0.1 * n:
+        dx, dy = float(np.median([o[0] for o in others])), float(np.median([o[1] for o in others]))
+        which = ("left" if dx > 0 else "right") if abs(dx) >= abs(dy) else ("upper" if dy > 0 else "lower")
+        info["two_objects"] = which
+        info["notes"] = [f"Two objects of about the same size: the {which} one was followed"]
     job.step(1.0)
     return Analysis(n=n, width=w, height=h, quality=quality, brightness=brightness, x=x, y=y, good=good, why=why,
                     surface=bool(surface), x0=x0, y0=y0, outline=outline, patch=patch, patches=patches,

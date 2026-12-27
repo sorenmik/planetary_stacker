@@ -531,3 +531,56 @@ def test_a_shadow_at_the_limb_brings_no_globe_onto_the_sky(monkeypatch):
                 looked += 1
                 assert got[near].max() < got[far].max() + 0.01, (i, got[near].max(), got[far].max())
         assert looked >= 2
+
+
+def test_a_recording_without_a_time_is_left_out_not_the_times_of_all(night):
+    """One picture whose time is not known made the whole film untimed: faded instead of turned, and no time written."""
+    lost = replace(night[2], time=None, first=None, last=None)
+    with make_frames([plain(s) for s in (*night[:2], lost, night[3])], AnimationSettings(between=1)) as f:
+        assert f.info["in_between"] == "turned" and len(f.info["recordings"]) == 3
+        assert abs(f.times[0] - night[0].time) < 1 and abs(f.times[-1] - night[3].time) < 1
+        assert sum("it is not known when this was recorded" in n and "left out" in n for n in f.notes) == 1
+    # with one timed picture only there is nothing to choose: all are kept, and faded as before
+    with make_frames([plain(s) for s in (night[0], lost, replace(lost, black=lost.black))], AnimationSettings(between=1)) as f:
+        assert f.info["in_between"] == "faded" and len(f.info["recordings"]) == 3
+
+
+def test_a_moon_beside_the_limb_has_no_glow_of_the_globe_around_it(monkeypatch):
+    """Io just before it goes in front of Jupiter. Drawn from the recordings in which it is nearer to the globe or on it, it
+    had a round patch of their light around it on the sky."""
+    import sys
+
+    from planetary_stacker.geometry.moons import moons_at
+    monkeypatch.setattr(sys.modules[__name__], "SIZE", (300, 280))
+    rng = np.random.default_rng(7)
+    view = PlanetView.for_time("jupiter", T0, stack_at(T0, rng, scale=0.2).outline)
+    best = None  # the moment a moon is on the limb
+    for dt in range(-20000, 20000, 30):
+        v = view.at(T0 + dt)
+        for m in moons_at(v):
+            if m.kind == "moon" and m.visible and 0 <= m.x < SIZE[0] and 0 <= m.y < SIZE[1]:
+                rho = float(v.body_points(np.array([[m.x]]), np.array([[m.y]]))[2][0, 0])
+                if best is None or abs(rho - 1.0) < abs(best[0] - 1.0):
+                    best = (rho, T0 + dt, m.key)
+    assert best is not None and abs(best[0] - 1.0) < 0.01
+    _, t, key = best
+    stacks = [stack_at(t + 300 * i, rng, blur=0.9, scale=0.2) for i in (-2, -1, 0, 1, 2)]
+    with make_frames([plain(s) for s in stacks], AnimationSettings(between=3, each=3, leave_out=False)) as f:
+        looked = 0
+        for i in range(len(f)):
+            v = f._painter.canvas.view_at(f.times[i])
+            m = next((p for p in moons_at(v) if p.key == key), None)
+            if m is None or m.on_disk or abs(f.times[i] - t) > 320:
+                continue
+            yy, xx = np.mgrid[:f.size[1], :f.size[0]]
+            out = v.body_points(xx[:1], yy[:, :1])[2]
+            rho = float(v.body_points(np.array([[m.x]]), np.array([[m.y]]))[2][0, 0])
+            if not 1.03 < rho < 1.08:
+                continue
+            far = np.hypot(xx - m.x, yy - m.y)
+            beside = (far > m.radius + 3) & (far < m.radius + 5) & (out > rho)  # sky beside the moon, away from the globe
+            sky = (out > 1.2) & (far > 25)
+            looked += 1
+            got = f.without_words(i)
+            assert np.median(got[sky]) < 0.002 and got[beside].max() < 0.01, (i, got[beside].max())  # (it was 0.016 to 0.029)
+        assert looked >= 2

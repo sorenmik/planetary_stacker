@@ -31,6 +31,8 @@ ROUND_FRAMES = (30, 200)  # the next ones of 10 %
 BY_DETAIL = True  # frames weigh by the height of their fine detail
 LEAVE_OUT_CROSSED = True  # the cells of a frame that something flew through (analyse.crossings) are not used
 LOCAL_SHARE = 0.5  # how much a place's own sharpness counts in the choice of its frames, against the whole frame's
+# a frame of a surface whose patches are found this many times worse than usual shows another place: it is left out
+ELSEWHERE = 0.4
 DROP_ABOVE = 0.75  # px: a patch that is this far off its neighbours on average is not used
 RAW_MIN_FRAMES = 100  # colour "raw" needs at least this many frames, well spread over the colour pattern
 TRY_BYTES = 1.5e9  # memory for the sums when several shares of the frames are tried in one pass
@@ -179,6 +181,11 @@ class _Run:
         self.shift = np.zeros((3, 2), np.float32)  # where red, green, blue are found against green
         self.locks = (threading.Lock(), threading.Lock())
         self.patch_lock = threading.Lock()
+        # how well each frame's patches were found (0: none of them .. 1: all, exactly), and how well frames usually are
+        self.found = np.full(analysis.n, np.nan, np.float32)
+        self.found_usual: float | None = None
+        self.found_now: list[float] = []
+        self.elsewhere = 0  # frames left out because they show another place
         self.ms: dict[str, float] = {}
         self.ms_lock = threading.Lock()
         self.match, self.bend, self.far = [], [], []
@@ -229,7 +236,9 @@ class _Run:
             dx, dy, conf = ref.local(lum, ox, oy, self.reach, pdx, pdy)
             vx, vy, _ = self.field.nodes(dx, dy, conf, ref.hold)
             hf = int(self.half[i])
+            self.found[i] = float(np.sqrt(conf).sum()) / len(conf)
             if self.bend_sum is not None:
+                self.found_now.append(float(self.found[i]))
                 ex_, ey_ = dx - self.field.at_patches(vx), dy - self.field.at_patches(vy)
                 hold = ref.hold
                 off = (hold[:, 0] * ex_ * ex_ + 2 * hold[:, 1] * ex_ * ey_ + hold[:, 2] * ey_ * ey_) * (conf > 0)
@@ -337,7 +346,7 @@ class _Run:
     def watch_bending(self, local: bool) -> None:
         """From now on `place` keeps how the frames are bent and how well each patch holds."""
         grid = (self.field.ny, self.field.nx)
-        self.far = []
+        self.far, self.found_now = [], []
         self.patch_off, self.patch_found = np.zeros(len(self.patches), np.float64), np.zeros(len(self.patches), np.int64)
         self.bend_sum = [[np.zeros(grid, np.float32), np.zeros(grid, np.float32), 0] for _ in range(2)] if local else None
 
@@ -348,6 +357,8 @@ class _Run:
             self.mean_bend = [(b[0] / b[2], b[1] / b[2]) for b in sums]
             self.patch_rms = np.sqrt(self.patch_off / np.maximum(self.patch_found, 1))
             self.patch_rate = self.patch_found / max(1, frames)
+        if local and len(self.found_now) >= 10:
+            self.found_usual = float(np.median(self.found_now))
         if local and len(self.far) >= 10:  # how far the seeing really bends the picture: no need to look further than that
             self.reach = int(np.clip(np.ceil(np.quantile(self.far, 0.98)) + 2, 4, self.reach))
 
@@ -442,6 +453,9 @@ class _Run:
         best = [order[(self.half[order] == hf) & (weights[order] > 0)] for hf in (0, 1)]
         if min(len(b) for b in best) == 0:
             left_out = ", ".join(f"{v} {k}" for k, v in a.info.get("left_out", {}).items())
+            if int((weights > 0).sum()) == 1:
+                raise ValueError("Only one frame can be used, and a stack needs at least two"
+                                 + (f" ({left_out} left out)" if left_out else ""))
             raise ValueError("There are not enough usable frames to stack: " + (left_out or "none"))
         none = np.zeros((0, 3), np.float32)
         refs = []
@@ -526,6 +540,10 @@ class _Run:
             lum, f = self.read(i, "sensor" if raw else "colour")
             t0 = self.clock("read", t0)
             where = self.place(i, lum, refs[hf], local, final=True)
+            if a.surface and local and self.found_usual and self.found[i] < ELSEWHERE * self.found_usual:
+                with self.ms_lock:  # hardly a patch is found where the others have nearly all: this is another place
+                    self.elsewhere += 1
+                return
             boxes = _strips([(0, 0, gx, gy)] if everywhere[i] else _boxes(some[i] > 0), px, py, WORK_PIXELS)
             planes = cv2.split(f) if shifted and not raw else None
             share = [0.0] * len(plans)
@@ -738,8 +756,11 @@ class _Made:
         self.finest = finest_detail(rec)
         self.seconds = round(time.perf_counter() - self.began, 2)
 
-    def stack(self, which: int, free: bool = False) -> Stack:
-        """The stack of share number `which`. free: its sums are given up (they are large)."""
+    def stack(self, which: int, free: bool = False, job: Job | None = None) -> Stack:
+        """The stack of share number `which`. free: its sums are given up (they are large). job: where it can be stopped
+        (a large picture takes seconds)."""
+        job = job or Job()
+        job.step(0.0)
         run, rec, analysis, settings, raw = self.run, self.rec, self.analysis, self.settings, self.raw
         a, b = self.sums[which]
         if free:
@@ -753,16 +774,23 @@ class _Made:
             b.num = b.den = None
         else:
             num, den = a.num + b.num, a.den + b.den
+        job.step(0.3)
         image, weight = _divide(num, den), den.sum(axis=0) if den.shape[0] > 1 else den[0].copy()
+        job.step(0.5)
         del num, den
         if image.shape[2] == 1:
             image, half_a, half_b = image[..., 0], half_a[..., 0], half_b[..., 0]
         tw = a.time_weight + b.time_weight
         used = replace(settings, percent=float(self.percents[which]), surface=analysis.surface, patch=run.size,
                        colour="raw" if raw else "debayer")
+        left_out, notes = dict(analysis.info.get("left_out", {})), list(analysis.info.get("notes", []))
+        if run.elsewhere:
+            left_out["another place"] = run.elsewhere
+            notes.append(f"{run.elsewhere} frame{'s show' if run.elsewhere > 1 else ' shows'} another place than the others "
+                         f"and {'were' if run.elsewhere > 1 else 'was'} left out")
         info = {
             "patches": int(len(run.patches)), "patches_dropped": run.dropped, "patch_off_px": getattr(run, "patch_stats", None),
-            "patch": run.size, "frames_good": int(good.sum()), "left_out": analysis.info.get("left_out", {}),
+            "patch": run.size, "frames_good": int(good.sum()), "left_out": left_out, "notes": notes,
             "hot_pixels": int(len(analysis.hot)), "colour": "raw" if raw else ("debayer" if run.src.bayer else "as recorded"),
             "colour_shift_px": {"red": [round(float(v), 3) for v in run.shift[0]],
                                 "blue": [round(float(v), 3) for v in run.shift[2]]},
@@ -781,6 +809,7 @@ class _Made:
                    outline=analysis.outline.scaled(k) if analysis.outline else None, surface=analysis.surface,
                    meta=rec.meta, settings=used, info=info)
         st.black = _black(image, weight, analysis)
+        job.step(0.7)
         signal, noise, count = band_powers(half_a, half_b, agreement_mask(st), k, self.finest)
         st.info["agreement"] = round(float(np.mean(likeness(signal, noise, count))), 4)
         st.info["finest_px"] = round(self.finest, 2)
@@ -844,7 +873,8 @@ def stack_percentages(rec: Recording, settings: StackSettings, percents: list[fl
         analysis = analyse(rec, settings, job.part(0, 0.2), calibration)
         job = job.part(0.2, 1)
     made = _Made(rec, settings, percents, job, analysis, calibration, geometry, quick, workers)
-    out = [made.stack(k, free=True) for k in range(len(percents))]
+    out = [made.stack(k, free=True, job=job.part(0.98 + 0.02 * k / len(percents), 0.98 + 0.02 * (k + 1) / len(percents)))
+           for k in range(len(percents))]
     job.step(1.0)
     return out
 
@@ -870,9 +900,10 @@ def stack_recording(rec: Recording, settings: StackSettings | None = None, job: 
         tries = sorted(sorted(tries, key=lambda t: abs(np.log(t / max(s, 1.0))))[:keep])
     made = _Made(rec, settings, tries, job, analysis, calibration, geometry, False, workers)
     # each share's stack is made to see how well its halves agree, and let go again: only the best one is kept
-    bands = [made.stack(k).info["bands"] for k in range(len(tries))] if len(tries) > 1 else []
+    parts = [job.part(0.98 + 0.02 * k / (len(tries) + 1), 0.98 + 0.02 * (k + 1) / (len(tries) + 1)) for k in range(len(tries) + 1)]
+    bands = [made.stack(k, job=parts[k]).info["bands"] for k in range(len(tries))] if len(tries) > 1 else []
     which, scores = best_of([tuple(np.array(b[k]) for k in ("signal", "noise", "count")) for b in bands]) if bands else (0, [])
-    best = made.stack(which, free=True)
+    best = made.stack(which, free=True, job=parts[-1])
     if not scores:
         scores = choose([best])[1]
     best.info["percent_tried"] = {str(p): round(sc, 4) for p, sc in zip(tries, scores)}

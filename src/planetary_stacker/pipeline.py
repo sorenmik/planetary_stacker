@@ -120,6 +120,7 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
                                 geometry=geometry)
     else:
         stack = stack_recording(rec, settings, job.part(0.25, 0.97), analysis=analysis, calibration=calibration)
+    notes += [n for n in stack.info.get("notes", []) if n not in notes]  # (frames of another place, two objects ...)
     notes += place(stack)
     job.step(1.0)
     return stack, notes

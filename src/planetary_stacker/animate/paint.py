@@ -209,9 +209,9 @@ class Painter:
             acc = np.zeros((y1 - y0, x1 - x0) + out.shape[2:], np.float32)
             yy, xx = np.mgrid[y0:y1, x0:x1]
             far = np.hypot(xx - tx, yy - ty)
-            # In front of the globe the piece is drawn with the light that is around its new place, not with the light that
-            # was around it in its recording: else it brings that globe along, and at the limb that is a round patch of globe
-            # on the sky, with a ring where it ends.
+            # Only the moon or shadow itself is drawn, not the piece of picture it was cut out with: that would bring along the
+            # globe (or the sky) that was around it in its recording, and at the limb that is a round patch of globe on the
+            # sky, with a ring where it ends.
             around = np.clip((far - p.radius) / (1.5 * max(1.0, self.light.blur)) - 1.0, 0.0, 1.0).astype(np.float32)
             wide_ = (lambda a: a) if out.ndim == 2 else (lambda a: a[..., None])
             sigma = 0.5 * reach
@@ -231,13 +231,19 @@ class Painter:
                 piece = warp(self.shelf.get(s.key), m, (x1 - x0, y1 - y0), CUBIC, cv2.BORDER_REPLICATE)
                 piece = np.float32(share / total) * piece * gain
                 acc += piece
-                if p.on_disk:
-                    was += light_around(piece)
-            if p.on_disk:
+                was += light_around(piece)
+            here = out[y0:y1, x0:x1]
+            if p.kind == "shadow":
+                # a shadow: with the light that is around its new place; and it makes nothing brighter, so the limb stays
                 low = 0.02 * float(was.max()) + 1e-6
-                acc *= np.clip((light_around(out[y0:y1, x0:x1]) + low) / (was + low), 0.0, 2.0)
-                if p.kind == "shadow":  # (a shadow makes nothing brighter: the limb stays as sharp as it is)
-                    np.minimum(acc, out[y0:y1, x0:x1], out=acc)
-            alpha = np.clip((reach - far) / max(1.0, 0.4 * reach), 0.0, 1.0).astype(np.float32)
-            alpha = alpha * alpha * (3 - 2 * alpha)
-            out[y0:y1, x0:x1] = out[y0:y1, x0:x1] * (1 - wide_(alpha)) + acc * wide_(alpha)
+                acc *= np.clip((light_around(here) + low) / (was + low), 0.0, 2.0)
+                np.minimum(acc, here, out=acc)
+                alpha = np.clip((reach - far) / max(1.0, 0.4 * reach), 0.0, 1.0).astype(np.float32)
+                alpha = alpha * alpha * (3 - 2 * alpha)
+                out[y0:y1, x0:x1] = here * (1 - wide_(alpha)) + acc * wide_(alpha)
+            else:  # a moon: what it is brighter (or darker) than what was around it, added to what is at its new place
+                # (what was around it is only known roughly at the limb: never darker or brighter than both the piece and
+                # the place, or the sky beside a moon would get a black rim)
+                new = here + (acc - was) * wide_(1.0 - around)
+                np.clip(new, np.minimum(here, acc), np.maximum(here, acc), out=new)
+                out[y0:y1, x0:x1] = new
