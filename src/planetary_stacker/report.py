@@ -44,8 +44,8 @@ _last_crash = ""
 
 # ------------------------------------------------------------------ the user's folder
 def user_dir() -> Path:
-    """The folder for the settings and the log file, never beside the program or the recordings. PLANETARY_STACKER_DIR chooses another
-    one (a second set of settings, a USB stick, the tests)."""
+    """The folder for the settings and the log file, never beside the program or the recordings. PLANETARY_STACKER_DIR chooses
+    another one (a second set of settings, a USB stick, the tests)."""
     own = os.environ.get("PLANETARY_STACKER_DIR")
     if own:
         return Path(own).expanduser().absolute()
@@ -121,7 +121,8 @@ class _Filter(logging.Filter):
         own = [f for f in frames if "planetary_stacker" in Path(f.filename).parts[-3:]] or frames
         name, line = (Path(own[-1].filename).name, own[-1].lineno) if own else ("?", 0)
         n = _errors[kind, name, line] = _errors.get((kind, name, line), 0) + 1
-        if n == 1 and on_error is not None and (record.levelno > logging.ERROR or not issubclass(kind, (OSError, OutsideError))):
+        ours = record.levelno > logging.ERROR or not issubclass(kind, (OSError, OutsideError))
+        if n == 1 and on_error is not None and ours:
             try:
                 on_error(f"{kind.__name__} in {name}, line {line}: {value}")
             except Exception:  # noqa: BLE001  (the window is gone)
@@ -175,7 +176,7 @@ def system_text() -> str:
 
 
 _ROOT = r"(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]+|(?<![\w.\\])\\\\+(?=[^\\\s])|(?<![\w~])~[\\/]+|(?<![\w.:/\\~<…-])/(?=[^/\s]+[\\/]))"
-_FOLDER = r"""[^\\/\r\n:*?"<>|]*[^\\/\s:*?"<>|](?<!\s~)[\\/]+"""  # (with spaces in it, but not at its end; "and ~/" begins the next path)
+_FOLDER = r"""[^\\/\r\n:*?"<>|]*[^\\/\s:*?"<>|](?<!\s~)[\\/]+"""  # (spaces in it, not at its end; "and ~/" begins the next path)
 _IN_QUOTES = re.compile(rf"""(["'])({_ROOT}[^\r\n"]*?)\1(?=[\s,;:.)\]}}]|$)""", re.M)
 _IN_TEXT = re.compile(rf"""{_ROOT}(?:{_FOLDER})*[^\\/\s:*?"'<>|,;)\]}}]*""")
 _CODE = ("planetary_stacker", "planetary_imager", "site-packages")

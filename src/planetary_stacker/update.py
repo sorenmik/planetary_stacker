@@ -21,8 +21,8 @@ from planetary_imager.update import CHECK_EVERY_S, Release, parse_version
 
 from . import __version__
 
-__all__ = ["CHECK_EVERY_S", "RELEASES_PAGE", "REPO", "Release", "due", "is_beta", "is_newer", "latest_release", "news", "parse_version",
-           "remember", "version_text"]
+__all__ = ["CHECK_EVERY_S", "RELEASES_PAGE", "REPO", "Release", "due", "is_beta", "is_newer", "latest_release", "news",
+           "parse_version", "remember", "version_text"]
 
 REPO = "sorenmik/planetary_stacker"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=20"  # (newest first, no drafts)
@@ -53,7 +53,8 @@ def latest_release(timeout: float = 5.0, running: str = __version__) -> Release 
 
 # ------------------------------------------------------------------ with the window's settings
 def due(settings, now: float | None = None) -> bool:
-    """Is it time to ask GitHub? (Switched on, and not asked in the last 24 hours. A clock that was put back does not stop it.)"""
+    """Is it time to ask GitHub? (Switched on, and not asked in the last 24 hours. A clock that was put back does not stop
+    it.)"""
     now = time.time() if now is None else now
     return bool(settings.check_updates) and not 0 <= now - settings.update_checked_at < CHECK_EVERY_S
 
@@ -66,8 +67,8 @@ def remember(settings, release: Release | None, now: float | None = None) -> Non
 
 
 def news(settings) -> Release | None:
-    """The newer version to tell the user about, from what is remembered: None when there is none, it is to be skipped, or the check
-    is switched off."""
+    """The newer version to tell the user about, from what is remembered: None when there is none, it is to be skipped, or
+    the check is switched off."""
     version = settings.update_latest
     if not settings.check_updates or not is_newer(version) or version == settings.update_skip:
         return None

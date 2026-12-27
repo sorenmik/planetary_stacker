@@ -1,4 +1,4 @@
-"""Each kind of stack is finished in its own way, behind one door."""
+"""Between the parts: each kind of stack is finished in its own way, and what the user says about a recording counts."""
 from dataclasses import replace
 
 import numpy as np
@@ -92,3 +92,31 @@ def test_the_recipe_for_the_sun_in_halpha_is_found():
     assert pipeline.object_key(m) == "sun-halpha"
     m.put("object", "moon", "file")
     assert pipeline.object_key(m) == "moon"
+
+
+class Rec:
+    def __init__(self, times=None, fps=None):
+        self.n, self.times, self.meta = 5, times, Meta()
+        if times is not None:
+            for k, t in (("start", times[0]), ("mid", times[2]), ("end", times[-1])):
+                self.meta.put(k, float(t), "file")
+            self.meta.put("time_from", "file's date", "file")
+        self.meta.put("fps", fps, "file")
+
+
+def test_what_the_user_says_moves_every_frame():
+    rec = Rec(np.arange(5) + 100.0)
+    rec.meta.put("north_deg", 3.0, "imager")
+    pipeline.tell(rec, {"mid": (1000.0, "typed in"), "object": ("jupiter", "file"), "north_deg": (12.0, "typed in")})
+    assert rec.times.tolist() == [998, 999, 1000, 1001, 1002]
+    got = {k: rec.meta.get_value(k) for k in ("start", "mid", "end", "object", "north_deg", "time_from")}
+    assert got == {"start": 998, "mid": 1000, "end": 1002, "object": "jupiter", "north_deg": 12.0, "time_from": "typed in"}
+
+
+def test_a_recording_without_times_gets_them_from_the_user():
+    rec = Rec(fps=2.0)
+    pipeline.tell(rec, {"mid": (1000.0, "typed in")})
+    assert rec.times.tolist() == [999, 999.5, 1000, 1000.5, 1001]
+    rec = Rec()
+    pipeline.tell(rec, {"mid": (1000.0, "typed in")})
+    assert rec.times.tolist() == [1000] * 5

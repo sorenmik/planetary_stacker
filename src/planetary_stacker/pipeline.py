@@ -4,8 +4,9 @@ For every picture three files are written, beside the recording in a folder call
 
     2026-12-26-2215_0-Jupiter.png          the finished picture, 16 bit
     2026-12-26-2215_0-Jupiter-stack.tif    the stack: linear, not sharpened (for other programs)
-    2026-12-26-2215_0-Jupiter.stacker      everything that is needed to open the picture again and change it: the stack with its two
-                                           halves, the settings, where each value came from. (A ZIP of NumPy arrays and one JSON text.)
+    2026-12-26-2215_0-Jupiter.stacker      everything that is needed to open the picture again and change it: the stack with its
+                                           two halves, the settings, where each value came from. (A ZIP of NumPy arrays and one
+                                           JSON text.)
 
 Recordings are only read. An existing file is never replaced: see `save.free_name`.
 """
@@ -55,17 +56,38 @@ def results_folder(recording: Path) -> Path:
     return Path(recording).parent / "stacked"
 
 
-# --- the steps -----------------------------------------------------------------------------------------------------------------------
+# --- the steps ----------------------------------------------------------------------------------------------------------------
 
 
-def stack_file(path: str | Path, settings: StackSettings, job: Job | None = None, analysis=None) -> tuple[Stack, list[str]]:
-    """Read, clean, judge, align and add up one recording, and find the planet's outline on the result."""
+def stack_file(path: str | Path, settings: StackSettings, job: Job | None = None, analysis=None,
+               known: dict | None = None) -> tuple[Stack, list[str]]:
+    """Read, clean, judge, align and add up one recording, and find the planet's outline on the result. known: what the files do
+    not say, or say wrongly, name -> (value, source): for example {"object": ("jupiter", "file"), "mid": (UTC seconds,
+    "typed in"), "north_deg": (12.0, "typed in")}."""
     from .io.recording import open_recording
 
     job = job or Job()
     job.step(0.0, "Reading")
     with open_recording(path) as rec:
+        tell(rec, known or {})
         return _stack(Path(path), rec, settings, job, analysis)
+
+
+def tell(rec, known: dict) -> None:
+    """Put into an open recording what is known about it from elsewhere. Another time for its middle moves all its frames."""
+    for name, (value, source) in known.items():
+        if name != "mid":
+            rec.meta.put(name, value, source)
+            continue
+        before = rec.meta.get_value("mid")
+        if rec.times is None:
+            fps = rec.meta.get_value("fps") or 0.0
+            rec.times = value + (np.arange(rec.n) - (rec.n - 1) / 2) * (1 / fps if fps > 0 else 0.0)
+            before = value
+        rec.times = rec.times + (value - before)
+        for k, t in (("start", rec.times[0]), ("mid", value), ("end", rec.times[-1])):
+            rec.meta.put(k, float(t), source)
+        rec.meta.put("time_from", "typed in", source)
 
 
 def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tuple[Stack, list[str]]:
@@ -82,12 +104,13 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
         analysis = analyse(rec, settings, job.part(0.02, 0.25), calibration=calibration)
     if settings.derotate == "frames":
         # the outline (centre, scale, north) can only be found on a stack: a first one without turning gives it
-        first = stack_recording(rec, replace(settings, rounds=0, derotate="off", enlarge=1.0), job.part(0.25, 0.45), analysis=analysis,
-                                calibration=calibration)
+        first = stack_recording(rec, replace(settings, rounds=0, derotate="off", enlarge=1.0), job.part(0.25, 0.45),
+                                analysis=analysis, calibration=calibration)
         place(first)
         geometry, why = _frame_geometry(first, rec)
         notes += why
-        stack = stack_recording(rec, settings, job.part(0.45, 0.97), analysis=analysis, calibration=calibration, geometry=geometry)
+        stack = stack_recording(rec, settings, job.part(0.45, 0.97), analysis=analysis, calibration=calibration,
+                                geometry=geometry)
     else:
         stack = stack_recording(rec, settings, job.part(0.25, 0.97), analysis=analysis, calibration=calibration)
     notes += place(stack)
@@ -126,10 +149,11 @@ def finish_stack(stack: Stack, settings: FinishSettings, job: Job | None = None)
     return finisher_for(stack).finish(settings, job)
 
 
-# --- the project file: a picture that can be opened again ----------------------------------------------------------------------------
+# --- the project file: a picture that can be opened again ---------------------------------------------------------------------
 
 
-def save_project(path: Path, stack: Stack, recipe, sources: Sequence[Path], picture: Picture | None = None, extra: dict | None = None) -> Path:
+def save_project(path: Path, stack: Stack, recipe, sources: Sequence[Path], picture: Picture | None = None,
+                 extra: dict | None = None) -> Path:
     """Written beside its final name first, so that a crash leaves no half file."""
     head = {
         "program": f"Planetary Stacker {__version__}", "made": time.time(), "recipe": recipe.to_json(),
@@ -157,7 +181,7 @@ def open_project(path: Path):
     return Stack.load(path), Recipe.from_json(head["recipe"]), head
 
 
-# --- one recording, all the way ------------------------------------------------------------------------------------------------------
+# --- one recording, all the way -----------------------------------------------------------------------------------------------
 
 
 def recipe_for(path: str | Path, store=None):
@@ -203,7 +227,8 @@ def write_results(made: Made, recipe, folder: Path, stem: str, keep: Sequence[st
     if "picture" in keep and picture is not None:
         made.files["picture"] = save.save_picture(folder / f"{stem}.png", picture.image, bits=16, meta=stack.meta)
     if "stack" in keep:
-        made.files["stack"] = save.save_picture(folder / f"{stem}-stack.tif", for_other_programs(stack), bits=16, meta=stack.meta)
+        made.files["stack"] = save.save_picture(folder / f"{stem}-stack.tif", for_other_programs(stack), bits=16,
+                                                meta=stack.meta)
     if "project" in keep:
         made.files["project"] = save_project(folder / f"{stem}{PROJECT}", stack, recipe, made.sources, picture, extra)
 

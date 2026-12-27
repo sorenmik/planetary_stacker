@@ -18,7 +18,7 @@ class Problem(Exception):
     """Something the user can put right: shown without a traceback."""
 
 
-# --- the commands --------------------------------------------------------------------------------------------------------------------
+# --- the commands -------------------------------------------------------------------------------------------------------------
 
 
 def info(a: argparse.Namespace) -> int:
@@ -28,10 +28,12 @@ def info(a: argparse.Namespace) -> int:
     for path in _files(a.files):
         with open_recording(path) as rec:
             notes = list(rec.notes)
-        out.append({"file": str(path), "frames": rec.n, "width": rec.width, "height": rec.height, "colour": rec.colour or rec.bayer or "mono",
+        out.append({"file": str(path), "frames": rec.n, "width": rec.width, "height": rec.height,
+                    "colour": rec.colour or rec.bayer or "mono",
                     "meta": rec.meta.to_json(), "notes": notes})
         if not a.json:
-            print(f"{path.name}: {rec.n} frames of {rec.width} x {rec.height}, {'colour (' + rec.bayer + ')' if rec.bayer else 'colour' if rec.colour else 'mono'}")
+            kind = f"colour ({rec.bayer})" if rec.bayer else "colour" if rec.colour else "mono"
+            print(f"{path.name}: {rec.n} frames of {rec.width} x {rec.height}, {kind}")
             for k, v in sorted(rec.meta.items()):
                 print(f"  {k:<20} {_plain(k, v.value):<44} {v.source}")
             for n in notes:
@@ -56,9 +58,11 @@ def stack(a: argparse.Namespace) -> int:
             continue
         st = m.stack
         progress.end(f"{st.frames_used} of {st.frames_total} frames, {m.seconds:.0f} s"
-                     + (f", detail to {m.picture.detail_arcsec:.2f}{'″' if st.scale else ' px'}" if m.picture.detail_arcsec else ""))
+                     + (f", detail to {m.picture.detail_arcsec:.2f}{'″' if st.scale else ' px'}"
+                         if m.picture.detail_arcsec else ""))
         made.append({"source": str(path), "files": {k: str(v) for k, v in m.files.items()}, "frames_used": st.frames_used,
-                     "frames": st.frames_total, "seconds": round(m.seconds, 1), "detail": m.picture.detail_arcsec, "notes": m.notes})
+                     "frames": st.frames_total, "seconds": round(m.seconds, 1), "detail": m.picture.detail_arcsec,
+                      "notes": m.notes})
         if not a.json:
             for n in m.notes:
                 print(f"  ! {n}")
@@ -168,10 +172,11 @@ def mosaic(a: argparse.Namespace) -> int:
     return 0
 
 
-COMMANDS = {"info": info, "stack": stack, "finish": finish, "derotate": derotate, "night": night, "animate": animate, "mosaic": mosaic}
+COMMANDS = {"info": info, "stack": stack, "finish": finish, "derotate": derotate, "night": night, "animate": animate,
+            "mosaic": mosaic}
 
 
-# --- arguments -----------------------------------------------------------------------------------------------------------------------
+# --- arguments ----------------------------------------------------------------------------------------------------------------
 
 
 def add_commands(sub) -> None:
@@ -184,15 +189,19 @@ def add_commands(sub) -> None:
         return p
 
     def results(p: argparse.ArgumentParser) -> None:
-        p.add_argument("-o", "--out", metavar="FOLDER", help="where the results go (else: a folder 'stacked' beside the recording)")
+        p.add_argument("-o", "--out", metavar="FOLDER",
+                       help="where the results go (else: a folder 'stacked' beside the recording)")
         p.add_argument("--only-picture", action="store_true", help="keep only the finished picture")
 
     def settings(p: argparse.ArgumentParser, stacking: bool = True) -> None:
         if stacking:
-            p.add_argument("-p", "--percent", type=float, metavar="N", help="how many of the frames are used (else: found by itself)")
+            p.add_argument("-p", "--percent", type=float, metavar="N",
+                           help="how many of the frames are used (else: found by itself)")
             p.add_argument("--enlarge", type=float, choices=(1, 1.5, 2, 3), help="a larger picture")
-            p.add_argument("--derotate", action="store_true", help="turn each frame to the middle of the recording (long recordings)")
-            p.add_argument("--stack-set", dest="stack_set", action="append", default=[], metavar="NAME=VALUE", help=_names(StackSettings))
+            p.add_argument("--derotate", action="store_true",
+                           help="turn each frame to the middle of the recording (long recordings)")
+            p.add_argument("--stack-set", dest="stack_set", action="append", default=[], metavar="NAME=VALUE",
+                           help=_names(StackSettings))
         p.add_argument("--set", dest="finish", action="append", default=[], metavar="NAME=VALUE", help=_names(FinishSettings))
 
     p = command("info", "recordings (.ser, .avi) or folders")
@@ -213,7 +222,8 @@ def add_commands(sub) -> None:
     p.add_argument("--watch", action="store_true", help="keep looking for new recordings and process them")
     p = command("animate", "pictures made earlier (.stacker), of one object")
     results(p)
-    p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="settings of the animation, for example seconds=5")
+    p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                   help="settings of the animation, for example seconds=5")
     p = command("mosaic", "recordings or stacks of the tiles, or the imager's tiles.json")
     results(p)
 
@@ -242,7 +252,8 @@ def _changed(settings, pairs: list[str]):
         if not eq or name not in known:
             raise Problem(f"'{pair}': write NAME=VALUE with one of {', '.join(sorted(known))}")
         try:
-            new[name] = json.loads(text.lower() if text.lower() in ("true", "false", "none") else text) if text.lower() != "none" else None
+            low = text.lower()
+            new[name] = None if low == "none" else json.loads(low if low in ("true", "false") else text)
         except json.JSONDecodeError:
             new[name] = text
     return replace(settings, **new)

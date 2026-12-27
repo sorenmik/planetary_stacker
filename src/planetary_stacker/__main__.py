@@ -17,7 +17,8 @@ EPILOG = """examples:
 def parser() -> argparse.ArgumentParser:
     from . import cli
     ap = argparse.ArgumentParser(prog="planetary-stacker", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=EPILOG,
-                                 description="Align, stack, derotate and sharpen recordings of the planets, the Moon and the Sun")
+                                 description="Align, stack, derotate and sharpen recordings of the planets, the Moon "
+                                             "and the Sun")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     # the build's check: open the window, stack a small simulated recording, quit (exit 0 = all well)
     ap.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)

@@ -1,5 +1,5 @@
-"""Who and what Planetary Stacker builds on, for the About window: the data that comes with it, the libraries it is built with and
-their licences. No Qt here, so it can be tested and used without the window. Adapted from Planetary Imager's credits.py.
+"""Who and what Planetary Stacker builds on, for the About window: the data that comes with it, the libraries it is built with
+and their licences. No Qt here, so it can be tested and used without the window. Adapted from Planetary Imager's credits.py.
 """
 from __future__ import annotations
 

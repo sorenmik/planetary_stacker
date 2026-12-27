@@ -49,8 +49,8 @@ class Meta(dict):
     segment, segment_length_s
     mosaic_tile   "3/17"
     lookback_s, dropped, fps, stack_snr
-    time_from     what start, mid and end come from: "frames" | "settings file" | "file's header" | "file's name" | "file's date" (the
-                  last is only a guess: the day itself may be wrong)
+    time_from     what start, mid and end come from: "frames" | "settings file" | "file's header" | "file's name" |
+                  "file's date" (only a guess: the day itself may be wrong) | "typed in"
     bits          how many the camera gave (the numbers in the file may be shifted up: Recording.full has that in it)
     roi           [x, y, w, h] on the sensor in binned px; roi_moves: how often it moved
     wb_r, wb_b    the camera's white balance, in its own units
@@ -128,8 +128,8 @@ class StackSettings:
 
 @dataclass
 class Stack:
-    """One recording (or several) added up: linear, not sharpened. `half_a` and `half_b` are two stacks of different frames, made
-    apart from each other all the way: what both show is real."""
+    """One recording (or several) added up: linear, not sharpened. `half_a` and `half_b` are two stacks of different frames,
+    made apart from each other all the way: what both show is real."""
 
     image: np.ndarray  # (h, w) or (h, w, 3)
     half_a: np.ndarray
@@ -156,8 +156,10 @@ class Stack:
 
     def save(self, path: str | Path) -> Path:
         path = Path(path)
-        head = {k: getattr(self, k) for k in ("time", "first", "last", "frames_used", "frames_total", "black", "scale", "surface", "info")}
-        head |= {"outline": asdict(self.outline) if self.outline else None, "meta": self.meta.to_json(), "settings": self.settings.to_json()}
+        names = ("time", "first", "last", "frames_used", "frames_total", "black", "scale", "surface", "info")
+        head = {k: getattr(self, k) for k in names}
+        head |= {"outline": asdict(self.outline) if self.outline else None, "meta": self.meta.to_json(),
+                 "settings": self.settings.to_json()}
         part = path.with_name(path.name + ".part")
         with open(part, "wb") as f:
             np.savez(f, head=np.array(json.dumps(head)), **{k: getattr(self, k) for k in self.ARRAYS})
@@ -183,6 +185,7 @@ class FinishSettings:
     psf_fwhm: float | None = None  # the blur to take out, arcsec (px when the scale is not known)
     method: str = "wiener"  # "wiener" | "richardson-lucy" | "none"
     layers: list | None = None  # six of (amount, denoise), finest first; None: found by itself
+    linked: bool = False  # layers: each coarser one is what is left of the sharpened finer ones ("linked wavelets" in RegiStax)
     denoise: float = 1.0  # 0 none .. 1 as measured .. 2
     clean_limb: bool = True
     balance: list | None = None  # factors for red, green, blue; None: from the object's known colour
@@ -193,6 +196,8 @@ class FinishSettings:
     local_contrast: float = 0.0
     even_limb: float = 0.0  # 0..1: limb darkening evened out
     align_colours: bool = True
+    # only for the Moon
+    terminator: float = 0.0  # 0..1: the dark side near the terminator lifted, bright rays kept (mosaic/lunar_light.py)
     # only for the Sun
     sun_light: str | None = None  # "halpha" | "white"; None: from the filter, the telescope and the names
     sun_colour: str = "auto"  # "auto" (gold for H-alpha, yellow for white light) | "none" | "gold" | "red" | "yellow"
