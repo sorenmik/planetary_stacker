@@ -415,9 +415,10 @@ def stack(path: str | Path, settings: StackSettings, job: Job, analysis=None,
           known: dict | None = None) -> tuple[Stack, list[str]]:
     """known: what the user said or the folder tells about the recording: name -> (value, source)."""
     part("core.stacker", "Stacking")
-    st, notes = part("pipeline", "Stacking").stack_file(path, settings, job, analysis, known or {})
+    pipeline = part("pipeline", "Stacking")
+    st, notes = pipeline.stack_file(path, settings, job, analysis, known or {})
     know(st, known or {})
-    return st, notes
+    return st, pipeline.look_at(st) + notes
 
 
 def first_look(path: Path, settings: StackSettings, finish: FinishSettings, job: Job, analysis=None,

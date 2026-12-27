@@ -455,3 +455,11 @@ def test_a_real_night(app, tmp_path):
         assert pump(app, 1, lambda: w.session.current.peek is not None) and QPoint(0, 0) is not None
     finally:
         gone(app, w)
+
+
+def test_an_over_exposed_recording_is_told_when_it_is_stacked_alone(app, window, monkeypatch):
+    from planetary_stacker import pipeline
+    w = window
+    monkeypatch.setattr(pipeline, "look_at", lambda st: ["30 % of the disk is over-exposed"] if st.frames_used else [])
+    w.run_this()
+    assert pump(app, 1, lambda: "30 % of the disk is over-exposed" in w.log.toPlainText())

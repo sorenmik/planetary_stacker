@@ -153,3 +153,18 @@ def test_the_sun_in_halpha(tmp_path):
     assert max(looks) / min(looks) < 1.05
     text = report.page.read_text(encoding="utf-8")
     assert "Sun" in text and str(tmp_path) not in text and tmp_path.as_posix() not in text
+
+
+def test_a_recording_stacked_alone_is_looked_at_too(monkeypatch, tmp_path):
+    """Over-exposed was only said about a night's recordings, not about one that is stacked by itself."""
+    from planetary_stacker.finish.recipe import Recipe
+    y, x = np.mgrid[0:80, 0:80]
+    disk = np.where(np.hypot(y - 40, x - 40) < 25, 1.0, 0.02).astype(np.float32)
+    white = Stack(disk, disk, disk, np.ones_like(disk), black=0.02)
+    monkeypatch.setattr(pipeline, "stack_file", lambda *_a, **_k: (white, ["something else"]))
+    monkeypatch.setattr(pipeline, "finish_stack", lambda *_a, **_k: None)
+    monkeypatch.setattr(pipeline, "write_results", lambda *_a, **_k: None)
+    made = pipeline.process_recording(tmp_path / "a.ser", Recipe("a"))
+    assert made.notes[0].startswith("100 % of the disk is over-exposed") and made.notes[1:] == ["something else"]
+    white.image = disk * 0.7
+    assert pipeline.look_at(white) == []

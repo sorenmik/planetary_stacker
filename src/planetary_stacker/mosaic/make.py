@@ -375,11 +375,24 @@ def _report(tiles, chosen, names, placing: Placing, light: Evened, seams: Seams,
             t.note = "Placed by the Moon's map only"
             notes.append(f"Tile {number} shows no crater that a neighbour shows too: it was placed on the Moon's map.")
         if light.clear[k] < CLOUDED:
-            t.note = "Behind clouds: used only where no other tile is"
-            notes.append(f"Tile {number} was behind clouds ({100 * light.clear[k]:.0f} % of the light): used only where no "
-                         "other tile shows the ground.")
+            short = _shorter(tiles, k, light.clear[k])
+            t.note = f"{'Shorter exposure' if short else 'Behind clouds'}: used only where no other tile is"
+            notes.append(f"Tile {number} was {short or 'behind clouds'} ({100 * light.clear[k]:.0f} % of the light): used only "
+                         "where no other tile shows the ground.")
         out.append(t)
     return out
+
+
+def _shorter(tiles, k: int, clear: float) -> str:
+    """"recorded with 2 ms instead of 10 ms", when that explains why tile k has only this part of the usual light. "": it does
+    not, or the exposure times are not known."""
+    ms = [s.meta.get_value("exposure_ms") for s in tiles]
+    if any(not v or v <= 0 for v in ms):
+        return ""
+    usual = float(np.median(ms))
+    if ms[k] >= CLOUDED / 0.9 * usual or clear < 0.7 * ms[k] / usual:  # (darker than the shorter time makes it: clouds)
+        return ""
+    return f"recorded with {ms[k]:g} ms instead of {usual:g} ms"
 
 
 def _gaps(listed: dict, numbers, placing: Placing, chosen, weight: np.ndarray, notes: list[str],

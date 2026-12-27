@@ -210,6 +210,13 @@ def object_key(meta, name: str = "") -> str | None:
     return "sun-halpha" if obj == "sun" and is_sun_halpha(meta, name) else obj
 
 
+def look_at(stack: Stack) -> list[str]:
+    """What is wrong with a finished stack, in plain sentences: over-exposed, too dark, cut off. (The night looks by itself: it
+    knows more about its recordings.)"""
+    from .night.judge import look_at_stack
+    return [str(p) for p in look_at_stack(stack)]
+
+
 def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None = None, job: Job | None = None,
                       keep: Sequence[str] = KEEP, analysis=None, extra: dict | None = None) -> Made:
     """One recording from the file to the finished picture. extra: more to remember in the project file (the batch's key)."""
@@ -217,6 +224,7 @@ def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None 
     job, path = job or Job(), Path(path)
     recipe = recipe or recipe_for(path)
     stack, notes = stack_file(path, recipe.stack, job.part(0.0, 0.9), analysis)
+    notes = look_at(stack) + notes
     job.step(0.9, "Sharpening")
     picture = finish_stack(stack, recipe.finish, job.part(0.9, 0.97))
     made = Made([path], stack, picture, notes=notes)

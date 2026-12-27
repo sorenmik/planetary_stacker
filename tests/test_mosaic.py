@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from planetary_stacker.jobs import Job, Stopped
+from planetary_stacker.model import Stack
 from planetary_stacker.mosaic import make
 from planetary_stacker.mosaic.blend import Source, blend, lay_seams
 from planetary_stacker.mosaic.light import Light, even_out
@@ -370,3 +371,20 @@ def test_mosaic_keeps_the_seeing_and_what_the_tiles_agree_on(moon):
     assert got.get_value("aperture_mm") == 200.0 and got.get_value("obstruction") == 0.33
     assert "filter" not in got
     assert m.stack.scale == pytest.approx(0.5, rel=0.02) and m.stack.time == pytest.approx(np.mean([s.time for s in tiles]))
+
+
+def test_a_shorter_exposure_is_not_called_a_cloud():
+    from planetary_stacker.mosaic.make import _shorter
+
+    def tiles(*ms):
+        out = []
+        for v in ms:
+            s = Stack(*[np.zeros((4, 4), np.float32)] * 4)
+            if v is not None:
+                s.meta.put("exposure_ms", v, "measured")
+            out.append(s)
+        return out
+
+    assert _shorter(tiles(10.0, 2.0, 10.0), 1, 0.2) == "recorded with 2 ms instead of 10 ms"
+    assert _shorter(tiles(10.0, 2.0, 10.0), 1, 0.05) == ""  # much darker than that: clouds as well
+    assert _shorter(tiles(10.0, 10.0, 10.0), 1, 0.3) == "" and _shorter(tiles(10.0, None, 10.0), 1, 0.2) == ""
