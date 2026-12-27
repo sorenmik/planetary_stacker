@@ -1,0 +1,378 @@
+"""Animations: a small made-up night of Jupiter, compared with what the planet really looked like at every moment."""
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import replace
+
+import cv2
+import numpy as np
+import pytest
+from planetary_imager.bodies.moons import satellites
+from planetary_imager.bodies.render import render
+
+from planetary_stacker.animate import choose, make, pieces, text
+from planetary_stacker.animate.make import AnimationSettings, make_frames, make_plan, play_order
+from planetary_stacker.animate.steady import align
+from planetary_stacker.geometry.planet import PlanetView, outline_for
+from planetary_stacker.io.recording import Recording
+from planetary_stacker.model import FinishSettings, Meta, Outline, Picture, Stack
+
+T0 = 1798252200.0  # 2026-12-26 02:30 UTC: Io and its shadow, Europa and its shadow are in front of Jupiter
+SCALE = 0.36  # arcsec per px: a radius of about 60 px
+SIZE = (190, 150)
+BLACK = 0.02
+
+
+def look(view: PlanetView, size: tuple[int, int], blur: float) -> np.ndarray:
+    o = view.outline
+    img = render(view.bv, view.px_to_sky(), (o.cx, o.cy), size[::-1], satellites(view.bv), draw_moons=True, supersample=3)
+    return cv2.GaussianBlur(img[..., ::-1].copy(), (0, 0), blur)
+
+
+def stack_at(t: float, rng, light=1.0, blur=1.3, noise=0.003, off=(0.0, 0.0, 0.0), north=15.0, mirrored=False, scale=SCALE,
+             body="jupiter") -> Stack:
+    """off: how wrong the outline is that comes with it: x, y in px, the pole's direction in degrees."""
+    c = ((SIZE[0] - 1) / 2 + rng.uniform(-4, 4), (SIZE[1] - 1) / 2 + rng.uniform(-4, 4))
+    o = outline_for(body, t, scale, north, mirrored, c)
+    img = look(PlanetView.for_time(body, t, o), SIZE, blur) * 0.6 * light + BLACK
+    a, b = (np.asarray(img + rng.normal(0, noise * math.sqrt(2), img.shape), np.float32) for _ in range(2))
+    m = Meta()
+    for k, v in (("object", body), ("scale", scale), ("north_deg", north), ("mirrored", mirrored),
+                 ("telescope", "Newton 254 mm"), ("camera", "ASI662MC")):
+        m.put(k, v, "imager")
+    wrong = replace(o, cx=o.cx + off[0], cy=o.cy + off[1], pole_deg=o.pole_deg + off[2])
+    return Stack((a + b) / 2, a, b, np.ones(SIZE[::-1], np.float32), time=t, first=t - 30, last=t + 30, frames_used=100,
+                 frames_total=100, black=[BLACK] * 3, scale=scale, outline=wrong, meta=m)
+
+
+def plain(s: Stack) -> tuple[Stack, Picture]:
+    """The stack as it is, as if it were finished: so that the result can be compared with the truth."""
+    return s, Picture(np.clip(s.image - BLACK, 0, None), FinishSettings(gamma=1.0))
+
+
+@pytest.fixture(scope="module")
+def night() -> list[Stack]:
+    rng = np.random.default_rng(5)
+    out = []
+    for i in range(8):
+        cloud = i == 4
+        light = rng.uniform(0.85, 1.15) * (0.3 if cloud else 1.0)
+        t, blur = T0 + 240 * i + rng.uniform(-15, 15), 2.4 if cloud else rng.uniform(1.1, 1.5)
+        out.append(stack_at(t, rng, light, blur, off=(*rng.normal(0, 0.3, 2), rng.normal(0, 0.5))))
+    return out
+
+
+@pytest.fixture(scope="module")
+def frames(night):
+    with make_frames([plain(s) for s in night], AnimationSettings(between=2, text=["time", "moons", "scale"])) as f:
+        yield f
+
+
+def truth(f, i: int) -> tuple[np.ndarray, PlanetView]:
+    v = f._painter.canvas.view_at(f.times[i])
+    return look(v, f.size, 1.3), v
+
+
+def test_clouds_are_left_out_and_filled(frames, night):
+    recs = frames.info["recordings"]
+    assert [r.get("left_out", "") for r in recs] == ["", "", "", "", "clouds", "", "", ""]
+    assert any("clouds" in n and "beside them" in n for n in frames.notes)
+    assert len(frames) == 7 * 3 + 1
+    assert sum(frames.filled) == 3 and frames.filled[12]
+    assert all(abs(sum(w for _, w, _ in m) - 1) < 1e-6 for m in frames.made_from)
+    assert not any(name == recs[4]["name"] for m in frames.made_from for name, _, _ in m)
+
+
+def test_in_between_pictures_are_like_the_truth(frames):
+    fine = lambda a: a - cv2.GaussianBlur(a, (0, 0), 5)  # noqa: E731
+    moved, light = [], []
+    for i in range(0, len(frames), 2):
+        want, v = truth(frames, i)
+        got = np.power(frames.without_words(i), 1.0)
+        rho = v.body_points(np.arange(frames.size[0])[None], np.arange(frames.size[1])[:, None])[2]
+        inside = rho < 0.97
+        k = float((got * want)[inside].sum() / (got * got)[inside].sum())
+        err = np.sqrt((fine(got * k) - fine(want))[inside] ** 2).mean()
+        assert err < 0.25 * fine(want)[inside].std(), i  # with moons, shadows and the limb
+        p, _, alike = align(fine(want.mean(2)), fine(got.mean(2)), (rho < 0.85).astype(np.float32), v.outline.radius)
+        moved.append(p)
+        light.append(k)
+        assert alike > 0.95
+    moved = np.array(moved)
+    wobble = np.sqrt(((moved[:, :2] - moved[:, :2].mean(axis=0)) ** 2).sum(axis=1).mean())
+    assert wobble < 0.1
+    assert np.degrees(moved[:, 2] / v.outline.radius).std() < 0.25
+    assert np.ptp(light) / np.mean(light) < 0.02  # the recordings differ by 30 %
+
+
+def test_moons_are_drawn_once(frames):
+    """Io's shadow moves by more than its own size between recordings: fading or turning it with the clouds would show
+    several."""
+    from planetary_stacker.geometry.moons import moons_at
+    for i in (4, 13, 17):
+        want, v = truth(frames, i)
+        got = frames.without_words(i)
+        for m in moons_at(v):
+            if m.kind == "shadow":
+                x, y = round(m.x), round(m.y)
+                box = np.s_[y - 5:y + 6, x - 5:x + 6]
+                k = got[y - 9:y + 10, x - 9:x + 10].max() / want[y - 9:y + 10, x - 9:x + 10].max()
+                assert abs(got[box].min() / k - want[box].min()) < 0.12, (i, m.name)
+
+
+def test_words_and_list(frames):
+    a, b = frames.without_words(3), frames.deep(3)
+    assert a.shape == b.shape == (*frames.size[::-1], 3)
+    assert np.abs(a - b)[-40:, :120].max() > 0.3 and np.abs(np.clip(a, 0, 1) - b)[:20].max() < 1e-6
+    img = frames[3]
+    assert img.dtype == np.uint8 and frames.ready(3) and frames[-1].shape == img.shape
+    assert len(frames[1:3]) == 2
+    assert frames.size[0] % 2 == frames.size[1] % 2 == 0
+
+
+def test_saved_with_what_it_was_made_of(frames, tmp_path):
+    path = frames.save(tmp_path / "night")
+    ok, a = cv2.imreadanimation(str(path))
+    assert ok and len(a.frames) == len(frames.play) == 2 * len(frames) - 2
+    d = json.loads(path.with_name(path.name + ".json").read_text(encoding="utf-8"))
+    assert len(d["pictures"]) == len(frames) and sum(p.get("filled", False) for p in d["pictures"]) == 3
+    assert d["in_between"] == "turned" and d["recordings"][4]["left_out"] == "clouds"
+    assert "AppData" not in json.dumps(d) and "Users" not in json.dumps(d)
+    size = frames.file_size()
+    assert 0.5 * path.stat().st_size < size < 2 * path.stat().st_size
+
+
+def test_same_look_from_plain_stacks(night):
+    """The real finishing, one look for all."""
+    with make_frames(night[:3], AnimationSettings(between=1, even_sharpness=True)) as f:
+        level = [float(f.without_words(i)[60:90, 80:110].mean()) for i in range(len(f))]
+        assert np.ptp(level) < 0.03 * np.mean(level)
+        assert f.info["gamma"] > 1
+
+
+def test_gap_too_wide_or_not_wanted(night):
+    three = [night[0], night[1], night[6], night[7]]
+    with make_frames([plain(s) for s in three], AnimationSettings(between=3, fill_gaps=False)) as f:
+        assert any("jumps" in n for n in f.notes)
+        inside = [t for t in f.times if three[1].time + 1 < t < three[2].time - 1]
+        assert not inside
+        assert all(min(abs(t - s.time) for t in f.times) < 61 for s in three)
+    plan = make_plan([0.0, 240.0, 9000.0, 9240.0], [], AnimationSettings(), True, 870.5 / 86400)
+    assert any("turned too far" in n for n in plan.notes)
+
+
+def steadied(n: int, minutes: float, wrong: float, mirrored: bool, rng) -> tuple[float, float]:
+    """(how far the pole was put right, how far it is off afterwards), degrees, when it is off by `wrong` in all pictures
+    alike."""
+    from planetary_stacker.animate.shots import Shot, fit_light
+    from planetary_stacker.animate.steady import steady
+    shots, images, poles = [], [], []
+    for i in range(n):
+        off = (*rng.normal(0, 0.2, 2), wrong + rng.normal(0, 0.2))
+        st = stack_at(T0 + 60 * minutes * i / (n - 1), rng, mirrored=mirrored, off=off)
+        images.append(np.clip(st.image - BLACK, 0, None))
+        view = PlanetView.for_time("jupiter", st.time, st.outline)
+        shots.append(Shot(i, str(i), st.time, st.image.shape[:2], 3, view))
+        shots[-1].limb = fit_light(images[-1], shots[-1])
+        poles.append(outline_for("jupiter", st.time, SCALE, 15.0, mirrored).pole_deg)
+    done = steady(shots, lambda s: images[s.key])
+    return done.pole_put_right, float(np.mean([s.view.outline.pole_deg - p for s, p in zip(shots, poles)]))
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_pole_wrong_in_all_pictures(mirrored):
+    rng = np.random.default_rng(8)
+    put_right, left = steadied(9, 100, 1.2, mirrored, rng)
+    assert abs(left) < 0.2 and 0.9 < abs(put_right) < 1.5
+
+
+def test_colours_that_lie_beside_each_other_in_one_picture():
+    from planetary_stacker.animate.shots import warp
+    rng, pictures = np.random.default_rng(11), []
+    for i in range(5):
+        s, p = plain(stack_at(T0 + 120 * i, rng, north=70.0, mirrored=True, noise=0.001))
+        if i == 2:
+            by = np.array([[1.0, 0, -0.5], [0, 1.0, 0.3]])  # blue lies 0.5 px to the right and 0.3 px higher
+            p.image[..., 2] = warp(p.image[..., 2].copy(), by, SIZE, cv2.INTER_LANCZOS4, cv2.BORDER_REPLICATE)
+        pictures.append((s, p))
+    with make_frames(pictures, AnimationSettings(between=0)) as f:
+        red, _, blue = f._painter.shots[2].fringe
+        assert np.abs(blue - red - [0.5, -0.3]).max() < 0.12
+        assert all(np.abs(np.ptp(f._painter.shots[i].fringe, axis=0)).max() < 0.15 for i in (0, 1, 3, 4))
+
+
+def test_pole_is_left_alone_in_a_short_series():
+    """In eight minutes the creep of a wrong pole is smaller than the errors of the outlines: it must not be made up."""
+    _, left = steadied(5, 8, 0.0, False, np.random.default_rng(9))
+    assert abs(left) < 0.5
+
+
+def test_saturn_turns_between_still_rings():
+    rng = np.random.default_rng(3)
+    stacks = [stack_at(T0 + 600 * i, rng, scale=0.45, body="saturn", noise=0.002) for i in range(3)]
+    with make_frames([plain(s) for s in stacks], AnimationSettings(between=1)) as f:
+        assert f.info["in_between"] == "turned"
+        want, v = truth(f, 1)
+        got = f.without_words(1)
+        k = float((got * want).sum() / (got * got).sum())
+        assert np.sqrt(((got * k - want) ** 2).mean()) < 0.04 * want.max()
+        a, b, c = (f.without_words(i) for i in (0, 1, 2))
+        assert np.abs(b - (a + c) / 2).max() < 0.1 * want.max()  # nothing torn at the rings' edges
+
+
+def test_what_cannot_be_turned_is_faded_or_held(night):
+    moon = []
+    rng = np.random.default_rng(1)
+    base = cv2.GaussianBlur(rng.normal(0.5, 1.0, (200, 240)), (0, 0), 3).astype(np.float32)
+    for i in range(3):
+        d = np.float64([[1, 0, 5.3 * i], [0, 1, -3.1 * i]])
+        how = cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP
+        img = np.clip(cv2.warpAffine(base, d, (240, 200), flags=how, borderMode=cv2.BORDER_REFLECT), 0.05, 1) * (1 + 0.1 * i)
+        m = Meta()
+        m.put("object", "moon", "imager")
+        st = Stack(img, img, img, np.ones_like(img), time=T0 + 60 * i, meta=m, surface=True)
+        moon.append((st, Picture(img, FinishSettings(gamma=1.0))))
+    with make_frames(moon, AnimationSettings(between=1)) as f:
+        assert any("held still" in n for n in f.notes) and f.info["in_between"] == "faded"
+        a, b, c = f.without_words(0), f.without_words(1), f.without_words(4)
+        inside = np.s_[20:-20, 20:-20]
+        assert np.abs(a - c)[inside].mean() < 0.02 and np.abs(a - b)[inside].mean() < 0.02  # laid on each other, and as bright
+    with make_frames(moon, AnimationSettings(between=1, still="hold")) as f:
+        assert [len(m) for m in f.made_from] == [1] * 5
+
+
+def test_sunspots_are_held_still():
+    from planetary_stacker.sun.trial import make_series
+    trial = make_series(count=3, hours=3, size=400, radius=140, field_deg=20)
+    given = [(s, Picture(s.image, FinishSettings(gamma=1.0))) for s in trial.stacks]
+    with make_frames(given, AnimationSettings(between=1)) as f:
+        assert f.info["object"] == "sun" and any("held still" in n for n in f.notes)
+        a, b = f.without_words(0), f.without_words(len(f) - 1)
+        h, w = a.shape[:2]
+        y, x = np.mgrid[0:h, 0:w]
+        disk = np.hypot(x - w / 2, y - h / 2) < 0.6 * 140
+        moved = np.asarray(trial.stacks[0].image - trial.stacks[-1].image)
+        assert (a - b)[disk].std() < 0.3 * moved[120:280, 120:280].std()
+
+
+def test_north_up_and_not_mirrored(night):
+    rng = np.random.default_rng(2)
+    turned = [stack_at(T0 + 300 * i, rng, north=200.0, mirrored=True) for i in range(2)]
+    straight = [stack_at(T0 + 300 * i, rng, north=0.0) for i in range(2)]
+    pictures = []
+    for s in (turned, straight):
+        with make_frames([plain(x) for x in s], AnimationSettings(between=0, crop=1.3)) as f:
+            pictures.append(f.without_words(0))
+    a, b = (cv2.GaussianBlur(p, (0, 0), 1) for p in pictures)
+    assert a.shape == b.shape and np.abs(a - b).mean() < 0.01
+
+
+def test_play_order():
+    s = AnimationSettings(fps=10)
+    assert [i for i, _ in play_order(4, s)] == [0, 1, 2, 3, 2, 1]
+    assert play_order(3, replace(s, end="pause"))[-1] == (2, 1.1)
+    assert play_order(4, replace(s, end="again", first=1, last=2)) == [(1, 0.1), (2, 0.1)]
+    p = play_order(3, replace(s, pause=0.5))
+    assert [round(d, 3) for _, d in p] == [0.6, 0.1, 0.6, 0.1]
+    assert play_order(1, s) == [(0, 0.1)]
+
+
+def test_plan_shares_change_smoothly():
+    used = np.cumsum([0, 200, 260, 240, 700, 230, 250.0])
+    for each in (1, 2, 3, 5):
+        plan = make_plan(used, [], AnimationSettings(between=9, each=each), True)
+        w = np.zeros((len(plan.times), len(used)))
+        for row, p in zip(w, plan.parts):
+            for i, share in p:
+                row[i] = share
+        assert np.abs(np.diff(w, axis=0)).max() < 0.27
+        assert np.allclose(np.diff(plan.times), plan.times[1] - plan.times[0])  # the planet turns evenly
+    plan = make_plan(used, [], AnimationSettings(seconds=2, fps=25), True)
+    assert len(plan.times) == 50
+
+
+def test_settings_travel_and_are_checked():
+    s = AnimationSettings(seconds=4.0, text=["time"], crop=1.5)
+    assert AnimationSettings.from_json(json.loads(json.dumps(s.to_json())) | {"new": 1}) == s
+    assert replace(s, text="time, scale").text == ["time", "scale"]
+    for bad in ({"end": "x"}, {"text": ["weather"]}, {"fps": 0}, {"format": "mov"}, {"crop": 0.01}):
+        with pytest.raises(ValueError):
+            replace(s, **bad).check()
+    with pytest.raises(ValueError, match="at least two"):
+        make_frames([], s)
+
+
+def test_estimate():
+    e = make.estimate([T0 + 240 * i for i in range(36)], AnimationSettings(each=1), (520, 640), 180)
+    assert e.pictures == 141 and abs(e.seconds - 280 / 24) < 0.01 and e.width == 640 and 1300 < e.speed_up < 1500
+    assert make.estimate([T0, T0 + 240], AnimationSettings(size=300), (520, 640), 180).width == 300
+    assert "pictures" in e.as_text()
+
+
+def test_leave_out():
+    def m(light=1.0, detail=0.02, noise=0.002, setting=(10, 200)):
+        return choose.Measured(light, np.ones(3), detail, noise, setting)
+    many = [m(1 + 0.03 * (i % 3), 0.02 - 0.0003 * i) for i in range(12)]
+    assert choose.leave_out(many) == [""] * 12
+    many[3], many[7] = m(0.3), m(1.0, 0.006)
+    many[9] = m(0.4, setting=(4, 200))  # another exposure: darker, but not a cloud
+    why = choose.leave_out(many)
+    assert why[3] == "clouds" and why[7] == "bad seeing" and why[9] == ""
+    assert sum(1 for w in choose.leave_out([m(0.1 ** (i % 2)) for i in range(10)]) if not w) >= 5
+    assert choose.leave_out([m(), m(0.1)]) == ["", ""]
+
+
+# --- pieces of a long recording -----------------------------------------------------------------------------------------------
+
+
+class Made(Recording):
+    def __init__(self, n: int, t0: float, north=None) -> None:
+        from pathlib import Path
+        self.path, self.n, self.width, self.height = Path("long.ser"), n, 8, 6
+        self.times, self.meta, self.log = t0 + np.arange(n) * 0.1, Meta(), {"x": np.arange(n) * 1.0}
+        self.notes = ["a note"]
+        for k, v in (("north_deg", north), ("north_end_deg", north and north + 10)):
+            self.meta.put(k, v, "imager")
+
+    def raw(self, i: int) -> np.ndarray:
+        return np.full((6, 8), i % 251, np.uint8)
+
+
+def test_cut_and_join():
+    rec = Made(3000, T0, north=355.0)
+    parts = pieces.cut(rec, 60, 15)
+    assert len(parts) == 16 and parts[0].start == 0 and parts[-1].start + parts[-1].n == 3000
+    p = parts[5]
+    assert p.raw(3)[0, 0] == (p.start + 3) % 251 and p.log["x"][0] == p.start and p.notes == ["a note"]
+    assert p.meta.get_value("start") == p.times[0]
+    assert abs((p.meta.get_value("north_deg") - 355 - 10 * p.start / 2999 + 180) % 360 - 180) < 1e-6
+    with pytest.raises(IndexError):
+        p.raw(p.n)
+    assert len(pieces.cut(rec, 400, 15)) == 1
+    three = [Made(600, T0 + 61 * k) for k in range(3)]
+    joined = pieces.join(three + [Made(600, T0 + 900)], 15)
+    assert [r.n for r in joined] == [1800, 600]
+    assert joined[0].raw(1201)[0, 0] == 1 and len(joined[0].log["x"]) == 1800
+    assert len(pieces.cut(joined[0], 60, 15)) > 6
+
+
+# --- words --------------------------------------------------------------------------------------------------------------------
+
+
+def test_words():
+    assert text.time_text(T0) == "2026-12-26 02:30 UTC"
+    assert text.time_text(T0, "local").endswith(")")
+    assert text.meridian_text({"I": 1.2, "II": 359.7, "III": 10}) == "CM I 1°  II 0°  III 10°"
+    assert text.bar_for(1000, 0.1) == (100.0, "10″")
+    length, what = text.bar_for(1000, 2.0)
+    assert what == "5′" and length == 150
+    img = np.zeros((200, 300, 3), np.float32)
+    for corner in text.CORNERS:
+        out = text.draw(img, text.Words(["Jupiter"], [(150.3, 100, "Io"), (-500, 0, "far")], (60, "10″")), corner)
+        y, x = np.nonzero(out[..., 0] > 0.4)
+        assert out.max() <= 1 and len(y)
+        first = np.nonzero(out[:60] > 0.4) if corner.startswith("top") else np.nonzero(out[150:] > 0.4)
+        assert len(first[0])
+    assert text.draw(img, text.Words()) is img
+    assert Outline(0, 0, 1).radius == 1

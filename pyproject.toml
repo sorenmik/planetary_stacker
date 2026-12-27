@@ -9,7 +9,7 @@ license-files = ["LICENSE"]
 urls = { Homepage = "https://github.com/sorenmik/planetary_stacker" }
 dependencies = [
     "numpy>=1.26",
-    "opencv-python-headless>=4.12",
+    "opencv-python-headless>=5.1",  # (outline fonts, WebP and GIF as animations)
     # the SER reader, ephemeris, limb fit, Moon maps, simulator and theme; at a fixed version, so that it cannot change unseen
     "planetary-imager @ git+https://github.com/sorenmik/planetary_imager@3b3c9ad66a35a75a392fc01bc1a205c696d7697b",
 ]

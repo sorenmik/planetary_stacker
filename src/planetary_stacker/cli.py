@@ -149,6 +149,10 @@ def animate(a: argparse.Namespace) -> int:
     settings = _changed(AnimationSettings(), a.set)
     path = animate_projects(_files(a.files), settings, a.out, Job(progress))
     progress.end("done")
+    beside = Path(f"{path}.json")  # (what was left out or filled in, and what is not known)
+    if beside.exists():
+        for n in json.loads(beside.read_text(encoding="utf-8")).get("notes", []):
+            print(f"  ! {n}")
     print(f"  {path}")
     return 0
 

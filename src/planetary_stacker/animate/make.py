@@ -1,0 +1,811 @@
+"""From the pictures of a night to an animation.
+
+`make_frames` prepares everything and gives `Frames`: a list of finished pictures, each made when it is asked for (the window's
+player, the files). `animate_projects` does it from files to a file.
+
+A picture for any moment is made from the recordings nearest in time (M1): each is turned to that moment, and they are mixed by
+how near they are, how good, and how well each saw every place. The limb that is just turning out of view comes from the earlier
+recording, the one that comes into view from the later. Never by fading one picture into the next, which shows every spot twice.
+Where an object cannot be turned (the Moon, the Sun, Venus) the pictures can only be faded or held, and the notes say so."""
+from __future__ import annotations
+
+import math
+import os
+import re
+import tempfile
+from collections.abc import Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+
+from .. import __version__
+from ..geometry.planet import PlanetView, pole_deg_for
+from ..jobs import Job
+from ..model import FinishSettings, Outline, Picture, Stack
+from . import choose, save, text
+from .paint import Painter
+from .shots import SURFACES, TURNS, Canvas, Shelf, Shot, fit_light, without_fringe
+from .steady import Steadied, steady
+from .surface import hold_still
+
+ENDS = ("back", "again", "pause")
+UPS = ("north", "pole", "recorded")
+FARTHEST = 50.0  # degrees the planet may turn between two recordings: more is not filled in
+WORKERS = max(2, min(4, (os.cpu_count() or 4) // 3))
+
+
+@dataclass
+class AnimationSettings:
+    """Everything the user can choose for an animation."""
+
+    fps: float = 24.0  # pictures a second
+    seconds: float | None = None  # how long from the first to the last picture; None: from `between` and `fps`
+    between: int = 3  # pictures between two recordings (when `seconds` is not given)
+    each: int = 3  # how many recordings each picture is made of: more is less noise
+    end: str = "back"  # "back" (there and back) | "again" (from the start) | "pause" (wait at the end, then from the start)
+    pause: float | None = None  # seconds to wait at the ends; None: 1 for "pause", else 0
+    first: int | None = None  # number of the first and the last picture that is used (0 is the first there is)
+    last: int | None = None
+    # the picture
+    up: str = "north"  # "north" (celestial north up, east left) | "pole" (the planet's north pole up) | "recorded"
+    size: int = 0  # px of the longest side at most; 0: as large as the pictures are
+    crop: float | None = None  # width of the picture in planet diameters (Saturn: of the rings); None: all that was recorded
+    # the same look
+    same_look: bool = True  # one sharpening for all, found on the best recording
+    even_light: bool = True  # brightness and colour evened out
+    even_sharpness: bool = False  # the sharper pictures softened a little towards the usual one
+    steady: bool = True  # what is left of the wobble taken out
+    leave_out: bool = True  # recordings lost to clouds or very bad seeing are not used
+    fill_gaps: bool = True  # and their time is filled from the neighbours (else the animation jumps there)
+    still: str = "fade"  # for what cannot be turned: "fade" one picture into the next | "hold" each until the next
+    rotation: str | None = None  # Jupiter: "I", "II", "III", "systems" (I at the equator, II elsewhere) | "winds"; None: II
+    # words on the picture
+    text: list = field(default_factory=list)  # of "time", "meridian", "moons", "scale", "telescope"
+    line: str = ""  # a line of one's own
+    clock: str = "utc"  # "utc" | "local"
+    corner: str = "bottom left"
+    # the file
+    format: str = "webp"  # a key of save.FORMATS
+    quality: int = 90
+    loops: int = 0  # how often it plays; 0: for ever
+    # one long recording cut into pieces
+    piece: float = 60.0  # seconds of each piece
+    every: float = 15.0  # a new piece starts this many seconds after the last: they overlap
+
+    def __post_init__(self) -> None:
+        if isinstance(self.text, str):  # "time, scale": as it comes from the command line
+            self.text = [w.strip() for w in self.text.split(",") if w.strip()]
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, d: dict) -> AnimationSettings:
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
+    def check(self) -> None:
+        """ValueError with a sentence for the user when something cannot be."""
+        def one_of(name: str, allowed: Iterable[str]) -> None:
+            if getattr(self, name) not in allowed:
+                raise ValueError(f"'{name}' is one of {', '.join(allowed)}, not {getattr(self, name)}")
+        one_of("end", ENDS), one_of("up", UPS), one_of("still", ("fade", "hold")), one_of("clock", ("utc", "local"))
+        one_of("corner", text.CORNERS), one_of("format", save.FORMATS)
+        for t in self.text:
+            if t not in text.KINDS:
+                raise ValueError(f"'text' is made of {', '.join(text.KINDS)}, not {t}")
+        for name, low, high in (("fps", 0.2, 120), ("between", 0, 1000), ("each", 1, 50), ("quality", 1, 100),
+                                ("piece", 1, 1e6), ("every", 0.1, 1e6)):
+            if not low <= getattr(self, name) <= high:
+                raise ValueError(f"'{name}' is a number from {low:g} to {high:g}")
+        if self.seconds is not None and not 0.1 <= self.seconds <= 3600:
+            raise ValueError("'seconds' is a number from 0.1 to 3600")
+        if self.crop is not None and not 0.2 <= self.crop <= 100:
+            raise ValueError("'crop' is the width of the picture in planet diameters, for example 1.5")
+
+
+# --- how many pictures, and when ----------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Plan:
+    """The moments of the pictures, and from which recordings each is made."""
+
+    times: list[float]
+    parts: list[list[tuple[int, float]]]  # (number of the recording among those used, share); the shares add up to 1
+    filled: list[bool]  # its own recording was left out
+    notes: list[str]
+
+
+def make_plan(used: Sequence[float], left: Sequence[float], s: AnimationSettings, turns: bool, deg_per_s: float = 0.0,
+              quality: Sequence[float] | None = None) -> Plan:
+    """used, left: times of the recordings that are used and of those left out, in order. deg_per_s: how fast the planet
+    turns."""
+    used, notes = np.asarray(used, np.float64), []
+    every = np.sort(np.concatenate([used, np.asarray(left, np.float64)]))
+    usual = float(np.median(np.diff(every))) if len(every) > 1 else 0.0
+    if len(used) < 2 or usual <= 0:
+        return Plan([float(t) for t in used], [[(i, 1.0)] for i in range(len(used))], [False] * len(used), notes)
+    span = float(used[-1] - used[0])
+    if s.seconds is not None:
+        n = max(2, round(s.seconds * s.fps))
+    elif s.between == 0:
+        n = 0
+    else:
+        n = max(2, round(span / usual * (s.between + 1)) + 1)
+    # evenly in time, so that the planet turns evenly, however uneven the recordings are
+    times = used.copy() if n == 0 else np.linspace(used[0], used[-1], n)
+    gaps = [(a, b) for a, b in zip(used, used[1:]) if b - a > 1.6 * usual]
+    drop = np.zeros(len(times), bool)
+    for a, b in gaps:
+        wide = turns and deg_per_s * (b - a) > FARTHEST
+        if not s.fill_gaps or wide:
+            drop |= (times > a + 0.5) & (times < b - 0.5)
+            # (the last picture before and the first after the gap are the recordings themselves)
+            notes.append(f"There is a gap of {_minutes(b - a)} after {_clock(a)}; the animation jumps there"
+                         + (": the planet turned too far to fill it in." if wide and s.fill_gaps else "."))
+    times = times[~drop]
+    if len(gaps) and n:
+        ends = [t for a, b in gaps for t in (a, b) if drop.any() and np.abs(times - t).min() > 0.25 * usual]
+        times = np.sort(np.concatenate([times, ends])) if ends else times
+    parts = [_shares(float(t), used, s, turns, quality) for t in times]
+    filled = [bool(len(left)) and float(np.abs(np.asarray(left) - t).min()) < float(np.abs(used - t).min()) for t in times]
+    return Plan([float(t) for t in times], parts, filled, notes)
+
+
+def _shares(t: float, used: np.ndarray, s: AnimationSettings, turns: bool,
+            quality: Sequence[float] | None) -> list[tuple[int, float]]:
+    """How much each recording counts at a moment. Counted in recordings, not in minutes, so that uneven spacing does no harm:
+    the `each` nearest count fully, the next ones fade in and out, so that nothing jumps from one picture to the next."""
+    pos = float(np.interp(t, used, np.arange(len(used))))
+    if not turns:
+        if s.still == "hold":
+            return [(int(np.abs(used - t).argmin()), 1.0)]
+        i = min(int(pos), len(used) - 2)
+        f = pos - i
+        return [p for p in ((i, 1.0 - f), (i + 1, f)) if p[1] > 1e-6]
+    w = np.clip((s.each + 1) / 2 - np.abs(np.arange(len(used)) - pos), 0.0, 1.0)
+    if quality is not None:
+        q = np.asarray(quality, np.float64)
+        near = w > 0
+        w = w * np.clip(q / max(q[near].max(), 1e-12), 0.05, 1.0)
+    w = np.where(w / w.sum() < 1e-3, 0.0, w)
+    w = w / w.sum()
+    return [(int(i), float(w[i])) for i in np.flatnonzero(w)]
+
+
+def play_order(n: int, s: AnimationSettings) -> list[tuple[int, float]]:
+    """One round of the animation: (number of the picture, seconds it is shown)."""
+    a = min(max(0, s.first or 0), max(0, n - 1))
+    b = min(max(a, n - 1 if s.last is None else s.last), max(0, n - 1))
+    one = list(range(a, b + 1))
+    order = one + one[-2:0:-1] if s.end == "back" else one
+    dt = 1.0 / s.fps
+    wait = (1.0 if s.end == "pause" else 0.0) if s.pause is None else max(0.0, s.pause)
+    out = [(i, dt) for i in order]
+    if wait and len(one) > 1:
+        out[len(one) - 1] = (b, dt + wait)
+        if s.end == "back":
+            out[0] = (a, dt + wait)
+    return out
+
+
+def _minutes(s: float) -> str:
+    return f"{s / 60:.0f} minutes" if s >= 90 else f"{s:.0f} s"
+
+
+def _clock(t: float) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%H:%M")
+
+
+@dataclass
+class Estimate:
+    pictures: int  # different ones
+    shown: int  # in one round
+    seconds: float  # of one round
+    width: int
+    height: int
+    bytes: int  # of the file, roughly
+    speed_up: float  # how many times faster than real time
+    work_seconds: float  # to make it on this computer, roughly
+
+    def as_text(self) -> str:
+        size = f"{self.bytes / 1e6:.0f} MB" if self.bytes >= 2e6 else f"{max(1, self.bytes // 1000)} kB"
+        return f"{self.pictures} pictures, {self.seconds:.1f} s at one go, {self.width} x {self.height}, about {size}"
+
+
+def estimate(times: Sequence[float], settings: AnimationSettings, shape: tuple[int, int] = (1000, 1000),
+             radius: float | None = None, body: str | None = "jupiter") -> Estimate:
+    """What an animation will be like, before anything is worked out. times: of the recordings; shape (h, w) of their pictures;
+    radius: of the planet, px. The file's size is a coarse guess; `Frames.file_size` measures it."""
+    s, times = settings, sorted(times)
+    plan = make_plan(times, [], s, body in TURNS)
+    play = play_order(len(plan.times), s)
+    w, h = _canvas_size(shape[1] / 2, shape[0] / 2, radius or 0.35 * min(shape), s, body)[0]
+    k = w / max(1.0, 2 * (radius or 0.35 * min(shape)) * s.crop) if s.crop else min(1.0, w / shape[1])
+    full = math.pi * ((radius or 0.35 * min(shape)) * k) ** 2 if body not in SURFACES else w * h
+    f = save.FORMATS[s.format]
+    n = len({i for i, _ in play}) if s.format in ("png", "mp4", "webm") else len(play)
+    size = n * (full * f.kb_per_mpx / 1000 * (1.6 if s.quality > 95 and f.key == "webp" else 1.0) + 800)
+    shown = sum(d for _, d in play)
+    span = plan.times[-1] - plan.times[0] if plan.times else 0.0
+    one_way = len({i for i, _ in play}) / s.fps
+    return Estimate(len({i for i, _ in play}), len(play), shown, w, h, int(size), span / one_way if one_way else 0.0,
+                    3.0 + len(times) * 1.5 + len(plan.times) * full / 1e6 * 0.35 * (s.each + 1) / WORKERS)
+
+
+def _canvas_size(hx: float, hy: float, radius: float, s: AnimationSettings, body: str | None) -> tuple[tuple[int, int], float]:
+    """((width, height), k): hx, hy: how far the recordings reach from the middle, px; k: the size of the drawing against
+    them."""
+    if s.crop and body not in SURFACES:
+        hx = hy = s.crop * radius * (2.27 if body == "saturn" else 1.0)
+    k = min(1.0, s.size / (2 * max(hx, hy))) if s.size else 1.0
+    even = lambda v: max(16, 2 * int(v + 1e-6))  # noqa: E731 (videos need even sides)
+    return (even(hx * k), even(hy * k)), k
+
+
+# --- the list of pictures -----------------------------------------------------------------------------------------------------
+
+
+class Frames(Sequence):
+    """The pictures of an animation, made when they are asked for and then kept. Safe for several threads.
+
+    frames[i]        uint8 red, green, blue (h, w, 3) or grey (h, w), with the words on it: for the screen and most files
+    frames.deep(i)   the same as float32 0..1
+    times, made_from the moment each shows (UTC), and what it was made of: [(name, share 0..1, seconds from its moment), ...]
+    filled           True where the recording of that moment was left out
+    play             one round: [(number of the picture, seconds), ...]
+    notes, info      sentences for the user; everything measured (JSON)"""
+
+    def __init__(self, painter: Painter, plan: Plan, settings: AnimationSettings, words, notes: list[str], info: dict,
+                 close) -> None:
+        self._painter, self._plan, self._words, self._close = painter, plan, words, close
+        self.settings, self.notes, self.info = settings, notes, info
+        self.times, self.filled = plan.times, plan.filled
+        shots = painter.shots
+        self.made_from = [[(shots[i].name, share, shots[i].time - t) for i, share in p] for t, p in zip(plan.times, plan.parts)]
+        self.size = painter.canvas.size
+        self._made = Shelf(0.6e9)
+
+    def __len__(self) -> int:
+        return len(self.times)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self[k] for k in range(*i.indices(len(self)))]
+        i = range(len(self))[i]
+        img = self._made.get(i)
+        if img is None:
+            img = self.deep(i)
+            img *= 255
+            img += 0.5
+            img = img.astype(np.uint8)
+            self._made.put(i, img)
+        return img
+
+    def deep(self, i: int) -> np.ndarray:
+        img = self._painter.picture(self.times[i], self._plan.parts[i])
+        img = text.draw(img, self._words(self.times[i]), self.settings.corner).astype(np.float32, copy=False)
+        return np.clip(img, 0, 1, out=img)
+
+    def without_words(self, i: int) -> np.ndarray:
+        return self._painter.picture(self.times[i], self._plan.parts[i])
+
+    @property
+    def play(self) -> list[tuple[int, float]]:
+        return play_order(len(self), self.settings)
+
+    @property
+    def seconds(self) -> float:
+        return sum(s for _, s in self.play)
+
+    def ready(self, i: int) -> bool:
+        """Made already: showing it takes no time."""
+        return i in self._made
+
+    def _at_once(self, workers: int) -> int:
+        """Each thread needs memory for a dozen pictures: of large ones not many are made at a time."""
+        return max(1, min(workers, int(1e8 / (self.size[0] * self.size[1] * 12))))
+
+    def prepare(self, job: Job | None = None, workers: int = WORKERS) -> None:
+        """Make all of them now, with several threads (before playing)."""
+        job, n = job or Job(), len(self)
+        with ThreadPoolExecutor(max_workers=self._at_once(workers), thread_name_prefix="frames") as pool:
+            todo = [pool.submit(self.__getitem__, i) for i in range(n)]
+            try:
+                for k, t in enumerate(todo):
+                    job.step(k / n, "Making the pictures in between")
+                    t.result()
+            except BaseException:
+                for t in todo:
+                    t.cancel()
+                raise
+        job.step(1.0)
+
+    def file_size(self, format: str | None = None, quality: int | None = None) -> int:
+        """Bytes the file will have, from packing a few of the pictures. Videos are smaller than this says."""
+        n, format, quality = len(self), format or self.settings.format, quality or self.settings.quality
+        some = sorted({0, n // 2, n - 1})
+        with tempfile.TemporaryDirectory() as d:
+            p = save.save_animation(Path(d) / "try", self, [(i, 0.1) for i in some], format, quality, deep=self.deep)
+            size = sum(f.stat().st_size for f in p.iterdir()) if p.is_dir() else p.stat().st_size
+        kept = {i for i, _ in self.play}
+        return int(size / len(some) * (len(kept) if format in ("png", "mp4", "webm") else len(self.play)))
+
+    def save(self, path: str | Path, job: Job | None = None) -> Path:
+        """The animation as the settings say, with `<name>.json` beside it: what every picture was made of."""
+        s = self.settings
+        return save.save_animation(path, self, self.play, s.format, s.quality, s.loops, job, self.to_json(), self.deep,
+                                   self._at_once(WORKERS))
+
+    def to_json(self) -> dict:
+        def at(t: float) -> str:
+            return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return {"program": f"Planetary Stacker {__version__}", "settings": self.settings.to_json(), "notes": self.notes,
+                **self.info, "size": list(self.size), "round_s": round(self.seconds, 3),
+                "pictures": [{"time": at(t), **({"filled": True} if f else {}),
+                              "from": [{"recording": n, "share": round(w, 3), "seconds_away": round(d, 1)} for n, w, d in m]}
+                             for t, f, m in zip(self.times, self.filled, self.made_from)]}
+
+    def close(self) -> None:
+        """Let go of the memory and the temporary file."""
+        self._made.close()
+        self._close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+# --- from stacks to the list --------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Item:
+    """One recording as it comes in: a stack, perhaps with its finished picture; or a file that has them, read when needed."""
+
+    name: str
+    load: object  # () -> (Stack, Picture | None, FinishSettings | None)
+
+
+def _items(given: Iterable) -> list[Item]:
+    out = []
+    for k, g in enumerate(given):
+        if isinstance(g, Item):
+            out.append(g)
+        elif isinstance(g, (str, Path)):
+            out.append(Item(Path(g).stem, lambda p=Path(g): _open(p)))
+        else:
+            st, pic = g if isinstance(g, (tuple, list)) else (g, None)
+            when = datetime.fromtimestamp(st.time, timezone.utc).strftime("%H:%M:%S") if st.time else f"picture {k + 1}"
+            out.append(Item(str(st.info.get("name") or when), lambda st=st, pic=pic: (st, pic, None)))
+    return out
+
+
+def _open(path: Path) -> tuple[Stack, Picture | None, FinishSettings]:
+    from ..pipeline import open_project
+    st, recipe, _ = open_project(path)
+    return st, None, recipe.finish
+
+
+@dataclass
+class _First:
+    """What is remembered of a stack after the first look."""
+
+    item: Item
+    time: float
+    body: str | None
+    filter: str | None
+    outline: Outline | None
+    known: bool  # which way is north and whether it is mirrored
+    measured: choose.Measured
+    shape: tuple[int, int]
+    look: FinishSettings | None
+    finished: bool  # came with a finished picture
+    scale: float | None
+    who: str  # telescope and camera
+    notes: list[str]
+
+
+def _first_look(item: Item, number: int) -> _First:
+    st, pic, look = item.load()
+    body, notes = st.meta.get_value("object"), []
+    body = body.lower() if isinstance(body, str) else body
+    if st.outline is None and st.time is not None and body not in (None, *SURFACES) and not st.surface:
+        from ..pipeline import place
+        notes = place(st)
+    told = st.info.get("outline") or {}
+    known = bool(told.get("north_known")) and bool(told.get("mirrored_known"))
+    if "north_known" not in told:
+        known = st.meta.get_value("north_deg") is not None and st.meta.get_value("north_from") != "assumed"
+    planet = st.outline is not None and st.time is not None and body not in (None, *SURFACES)
+    view = PlanetView.for_time(body, st.time, st.outline) if planet else None
+    who = " · ".join(str(v) for v in (st.meta.get_value("telescope"), st.meta.get_value("camera")) if v)
+    return _First(item, st.time if st.time is not None else math.nan, body, st.meta.get_value("filter"), st.outline, known,
+                  choose.measure(st, view), st.image.shape[:2], look, pic is not None, st.scale, who, notes)
+
+
+def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None = None, job: Job | None = None,
+                look: FinishSettings | None = None) -> Frames:
+    """Everything up to the list of pictures; the pictures themselves are made when they are asked for.
+
+    stacks_or_pictures: any mix of model.Stack, (Stack, Picture) when it is finished already, and .stacker files, of one object.
+    look: how they are finished (None: from the best recording's own recipe)."""
+    s, job = settings or AnimationSettings(), job or Job()
+    s.check()
+    items = _items(stacks_or_pictures)
+    if len(items) < 2:
+        raise ValueError("An animation needs at least two pictures of one object, or one long recording")
+    notes: list[str] = []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        firsts = []
+        for k, f in enumerate(pool.map(lambda a: _first_look(*a), zip(items, range(len(items))))):
+            job.part(0.0, 0.25).step(k / len(items), "Looking at the pictures")
+            firsts.append(f)
+    firsts, body, timed = _of_one_kind(firsts, notes)
+    turns = body in TURNS and timed and all(f.outline is not None for f in firsts)
+    placed = turns or (body not in (None, *SURFACES) and timed and all(f.outline is not None for f in firsts))
+    if not turns:
+        notes.append(_why_not_turned(body, timed, s))
+    why = choose.leave_out([f.measured for f in firsts]) if s.leave_out else [""] * len(firsts)
+    used, left = [f for f, w in zip(firsts, why) if not w], [(f, w) for f, w in zip(firsts, why) if w]
+    if left:
+        notes.append(_about_left(left, s))
+    if len(used) < 2:
+        raise ValueError("Fewer than two pictures are left for the animation")
+    best = max(range(len(used)), key=lambda i: used[i].measured.quality)
+
+    shelf = Shelf(1.0e9)
+    try:
+        shots, gamma = _finish_all(used, best, body, placed, s, look, shelf, job.part(0.25, 0.65))
+        if placed and not all(f.known for f in used):
+            notes += _find_north(shots, shelf)
+        laid = body in SURFACES
+        if laid:
+            fit, more = hold_still(shots, shelf, body, job.part(0.65, 0.85))
+            notes += more
+            left += [(used[i], "nothing in common") for i in range(len(used)) if i not in fit]
+            why = [dict((id(f), w) for f, w in left).get(id(f), "") for f in firsts]
+            best, used, shots = used[best], [used[i] for i in fit], [shots[i] for i in fit]
+            best = next((i for i, f in enumerate(used) if f is best), 0)
+        done = steady(shots, lambda sh: shelf.get(sh.key), job.part(0.85 if laid else 0.65, 0.95), s.rotation,
+                      s.steady and not laid, s.even_light, laid=laid)
+        for sh in shots:
+            if sh.fringe is not None:
+                shelf.put(sh.key, without_fringe(shelf.get(sh.key), sh.fringe))
+        done.light_before = float(max(f.measured.light for f in used) / max(min(f.measured.light for f in used), 1e-9) - 1)
+        for n in done.failed:
+            notes.append(f"{shots[n].name} does not fit to its neighbours; look at it.")
+        if done.light_before > 0.02 and s.even_light:
+            notes.append(f"Brightness evened out: {100 * done.light_before:.0f} % between the brightest and the darkest "
+                         f"recording before, {100 * done.light_after:.1f} % now.")
+        top = max(f.measured.quality for f in used)
+        for sh, f in zip(shots, used):
+            sh.quality = f.measured.quality / top if top > 0 else 1.0
+        if s.even_sharpness:
+            _even_sharpness(shots, shelf)
+        canvas = _canvas(shots, s, body)
+        speed = abs(shots[0].view.bv.rotation_deg_day) / 86400 if placed else 0.0
+        plan = make_plan([sh.time for sh in shots], [f.time for f, _ in left], s, turns, speed, [sh.quality for sh in shots])
+        if not timed:
+            plan.notes.clear()
+        notes += plan.notes
+        painter = Painter(shots, shelf, canvas, gamma, s.rotation, max(len(p) for p in plan.parts) + 1 + WORKERS // 2)
+    except BaseException:
+        shelf.close()
+        raise
+    info = _about(firsts, why, shots, done, plan, best, used, body, gamma, turns)
+    job.step(1.0)
+    return Frames(painter, plan, s, _words(canvas, s, used[best].who, timed), notes, info, shelf.close)
+
+
+def _of_one_kind(firsts: list[_First], notes: list[str]) -> tuple[list[_First], str | None, bool]:
+    bodies = sorted({f.body for f in firsts if f.body})
+    if len(bodies) > 1:
+        raise ValueError(f"These are pictures of different objects ({', '.join(bodies)}); an animation shows one")
+    body = bodies[0] if bodies else None
+    filters = [f.filter for f in firsts]
+    if len(set(filters)) > 1:  # red, green and blue one after another would flash
+        most = max(set(filters), key=filters.count)
+        rest = [f for f in firsts if f.filter == most]
+        if len(rest) >= 2:
+            notes.append(f"The recordings were made through different filters; only the {len(rest)} with "
+                         f"{most or 'no filter named'} are used.")
+            firsts = rest
+    timed = all(math.isfinite(f.time) for f in firsts)
+    if timed:
+        firsts = sorted(firsts, key=lambda f: f.time)
+        if firsts[-1].time - firsts[0].time <= 0:
+            timed = False
+    if not timed:
+        for k, f in enumerate(firsts):
+            f.time = 60.0 * k
+    for f in firsts:
+        notes += [f"{f.item.name}: {n}" for n in f.notes]
+    return firsts, body, timed
+
+
+def _why_not_turned(body: str | None, timed: bool, s: AnimationSettings) -> str:
+    what = "fades from each picture to the next" if s.still == "fade" and s.between else "shows each picture until the next"
+    if not timed:
+        return f"The recordings have no times, so nothing can be turned: the animation {what}, evenly."
+    if body in SURFACES:
+        return f"The {body.capitalize()} is held still on its surface; the animation {what}, as nothing there can be turned."
+    if body in TURNS:
+        return f"The planet's outline was not found in every picture, so it cannot be turned: the animation {what}."
+    if body is None:
+        return f"Which object this is, is not known, so it cannot be turned: the animation {what}."
+    return f"{body.capitalize()}'s surface cannot be turned (nothing on it is known to move with it): the animation {what}."
+
+
+def _about_left(left: list[tuple[_First, str]], s: AnimationSettings) -> str:
+    words = {"clouds": "in clouds", "bad seeing": "in very bad seeing"}
+    parts = []
+    for w in dict.fromkeys(w for _, w in left):
+        at = [_clock(f.time) for f, x in left if x == w]
+        parts.append(f"{len(at)} recording{'s' if len(at) > 1 else ''} {words[w]} ({', '.join(at)})")
+    end = "their moments are made from the ones beside them" if s.fill_gaps else "the animation jumps there"
+    return f"Left out: {' and '.join(parts)}; {end}."
+
+
+# --- one look -----------------------------------------------------------------------------------------------------------------
+
+
+def _finish_all(used: list[_First], best: int, body: str | None, placed: bool, s: AnimationSettings,
+                look: FinishSettings | None, shelf: Shelf, job: Job) -> tuple[list[Shot], float]:
+    """Every stack finished in the same way, made linear again and put on the shelf."""
+    from ..pipeline import finish_stack
+    fixed = gamma = None
+    if not all(f.finished for f in used):
+        st, _, own = used[best].item.load()
+        job.step(0.0, "Finding the look on the best recording")
+        asked = look or own or FinishSettings()
+        found = finish_stack(st, asked, job.part(0.0, 0.1))
+        # each recording has its own sky and its own seeing: those two are not made the same
+        fixed, gamma = replace(found.settings, black=asked.black, psf_fwhm=asked.psf_fwhm), found.settings.gamma
+        del st, found
+    want = used[best].measured.colours
+
+    def one(k: int) -> tuple[Shot, float]:
+        f = used[k]
+        st, pic, own = f.item.load()
+        if pic is None:
+            # the same light first, so that the same values mean the same
+            if s.even_light and len(want) == len(f.measured.colours):
+                st = _brighter(st, want / np.maximum(f.measured.colours, 1e-9))
+            pic = finish_stack(st, fixed if s.same_look else look or own or FinishSettings())
+        g = float(pic.settings.gamma or 2.2)
+        img = np.power(np.clip(np.asarray(pic.image, np.float32), 0, None), g)
+        view = PlanetView.for_time(body, f.time, f.outline) if placed else None
+        colours = 1 if img.ndim == 2 else img.shape[2]
+        shot = Shot(k, f.item.name, f.time, img.shape[:2], colours, view, numbers={"scale": f.scale})
+        if placed:
+            shot.limb = fit_light(img, shot)
+        else:
+            shot.place = np.array([[1.0, 0, 0], [0, 1.0, 0]])
+        shelf.put(k, img)
+        return shot, g
+
+    out = []
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="finish") as pool:
+        todo = [pool.submit(one, k) for k in range(len(used))]
+        try:
+            for k, t in enumerate(todo):
+                job.step(0.1 + 0.9 * k / len(used), "Finishing every picture in the same way")
+                out.append(t.result())
+        except BaseException:
+            for t in todo:
+                t.cancel()
+            raise
+    shots = [a for a, _ in out]
+    if len({a.colours for a in shots}) > 1:
+        raise ValueError("Some of the pictures are in colour and some are not; an animation needs one kind")
+    if placed:  # the same plain globe for all, so that the limb stays as it is from picture to picture
+        ks = np.median([a.limb.k for a in shots], axis=0)
+        for a in shots:
+            a.limb = replace(a.limb, k=tuple(float(v) for v in ks))
+    return shots, float(gamma or np.median([g for _, g in out]))
+
+
+def _brighter(st: Stack, by: np.ndarray) -> Stack:
+    black = np.asarray(st.black, np.float32)
+    f = np.asarray(by, np.float32) if st.image.ndim == 3 else np.float32(np.mean(by))
+    return replace(st, **{n: (getattr(st, n) - black) * f + black for n in ("image", "half_a", "half_b")})
+
+
+def _find_north(shots: list[Shot], shelf: Shelf) -> list[str]:
+    """From one picture alone the pole may be at either end of the axis, and nobody said whether it is mirrored. The way the
+    detail moves between the first and the last tells both."""
+    from ..geometry.fit import find_orientation
+    from ..model import Meta
+    ref = shots[0].view.outline
+    for sh in shots[1:]:  # first all the same way round
+        o = sh.view.outline
+        if o.mirrored == ref.mirrored and math.cos(math.radians(o.pole_deg - ref.pole_deg)) < 0:
+            sh.view = sh.view.with_outline(replace(o, pole_deg=(o.pole_deg + 180.0) % 360.0))
+    if not shots[0].turns:
+        return []
+
+    def as_stack(sh: Shot) -> Stack:
+        img = shelf.get(sh.key)
+        m = Meta()
+        m.put("object", sh.view.body.key, "measured")
+        return Stack(img, img, img, np.ones(sh.shape, np.float32), time=sh.time, outline=sh.view.outline, meta=m)
+    speed = abs(shots[0].view.bv.rotation_deg_day) / 86400
+    # not too far for a good comparison
+    last = max((sh for sh in shots if (sh.time - shots[0].time) * speed < 30), key=lambda sh: sh.time)
+    if last is shots[0]:
+        last = shots[1]
+    pair = [as_stack(shots[0]), as_stack(last)]
+    found = find_orientation(pair, apply=False)
+    if not found.sure:
+        return [found.sentence + " Should the planet turn the wrong way, say in the Derotate tab where north is."]
+    for sh in shots:
+        o = sh.view.outline
+        sh.view = sh.view.with_outline(replace(o, pole_deg=(o.pole_deg + found.pole_deg_turn) % 360.0, mirrored=found.mirrored))
+    return [found.sentence]
+
+
+def _even_sharpness(shots: list[Shot], shelf: Shelf) -> None:
+    """The better pictures are softened towards the middle one, never the other way round."""
+    import cv2
+
+    from ..geometry.limb import luminance
+    sigmas = np.array([0.0, 0.4, 0.6, 0.8, 1.0, 1.3, 1.6, 2.0])
+
+    def details(sh: Shot) -> np.ndarray:
+        lum = luminance(shelf.get(sh.key)).astype(np.float32)
+        if sh.view is not None:
+            xs, ys = np.arange(sh.shape[1])[None, :], np.arange(sh.shape[0])[:, None]
+            mask = sh.view.body_points(xs, ys)[2] < 0.75
+        else:
+            mask = lum > 0.25 * np.percentile(lum, 98)
+        out = []
+        for g in sigmas:
+            b = cv2.GaussianBlur(lum, (0, 0), g) if g else lum
+            out.append(float((b - cv2.GaussianBlur(b, (0, 0), 2.5))[mask].std() / lum[mask].mean()))
+        return np.array(out)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        d = list(pool.map(details, shots))
+    aim = float(np.median([x[0] for x in d]))
+    for sh, x in zip(shots, d):
+        sh.numbers["fine_detail"] = float(x[0])
+        if x[0] > aim * 1.02:
+            sh.soften = float(np.interp(aim, x[::-1], sigmas[::-1]))
+
+
+# --- where it is drawn --------------------------------------------------------------------------------------------------------
+
+
+def _canvas(shots: list[Shot], s: AnimationSettings, body: str | None) -> Canvas:
+    """The part of the sky that every recording shows, around the planet; or as much as `crop` asks for."""
+    mid = shots[len(shots) // 2]
+    if mid.view is None:
+        lo, hi = np.array([-1e9, -1e9]), np.array([1e9, 1e9])
+        for sh in shots:  # the corners of each picture on the common one
+            a = sh.place
+            inv = np.linalg.inv(a[:, :2])
+            h, w = sh.shape
+            c = (np.array([[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) - a[:, 2]) @ inv.T
+            c = np.sort(c, axis=0)
+            lo, hi = np.maximum(lo, c[1]), np.minimum(hi, c[2])
+        if (hi - lo).min() < 32:
+            raise ValueError("The pictures do not show the same part of the surface")
+        size, k = _canvas_size((hi[0] - lo[0] + 1) / 2, (hi[1] - lo[1] + 1) / 2, 0.0, s, body)
+        m = (lo + hi) / 2
+        place = np.array([[1 / k, 0, m[0] - (size[0] - 1) / 2 / k], [0, 1 / k, m[1] - (size[1] - 1) / 2 / k]])
+        return Canvas(size, None, place)
+    # the finest scale there is
+    largest = max(sh.view.outline.radius * mid.view.bv.radius_arcsec / sh.view.bv.radius_arcsec for sh in shots)
+    o = mid.view.outline
+    if s.up == "recorded":
+        pole, mirrored = o.pole_deg, o.mirrored
+    else:
+        pole, mirrored = (0.0 if s.up == "pole" else pole_deg_for(mid.view.bv, 0.0, False)), False
+    # how far to the sides, and up and down, every recording reaches from the planet's centre. (When it is turned against the
+    # canvas the corners stay empty: black, as the sky is.)
+    reach = np.array([np.inf, np.inf])
+    for sh in shots:
+        a = sh.to_canvas(Canvas((100, 100), mid.view.with_outline(Outline(0.0, 0.0, largest, o.ratio, pole, mirrored))))[:, :2]
+        v = sh.view.outline
+        room = np.array([min(v.cx, sh.shape[1] - 1 - v.cx), min(v.cy, sh.shape[0] - 1 - v.cy)])
+        reach = np.minimum(reach, (room[:, None] / np.maximum(np.abs(a), 1e-9)).min(axis=0))
+    reach = np.maximum(reach, 1.04 * largest)
+    size, k = _canvas_size(reach[0], reach[1], largest, s, body)
+    out = Outline((size[0] - 1) / 2, (size[1] - 1) / 2, largest * k, o.ratio, pole % 360.0, mirrored)
+    return Canvas(size, mid.view.with_outline(out))
+
+
+def _words(canvas: Canvas, s: AnimationSettings, who: str, timed: bool):
+    """The function that says what is written on the picture of a moment."""
+    want = set(s.text)
+
+    def words(t: float) -> text.Words:
+        w = text.Words()
+        view = canvas.view_at(t) if canvas.view is not None else None
+        if s.line:
+            w.lines.append(s.line)
+        if "time" in want and timed:
+            w.lines.append(text.time_text(t, s.clock))
+        if "meridian" in want and view is not None and view.body.key in TURNS:
+            w.lines.append(text.meridian_text(view.central_meridians()))
+        if "telescope" in want and who:
+            w.lines.append(who)
+        if view is not None:
+            if "scale" in want:
+                w.bar = text.bar_for(min(canvas.size), view.scale)
+            if "moons" in want:
+                from ..geometry.moons import moons_at
+                r = view.outline.radius
+                for m in moons_at(view):
+                    there = 0 <= m.x < canvas.size[0] and 0 <= m.y < canvas.size[1]
+                    if m.kind == "moon" and m.visible and not m.on_disk and there:
+                        w.names.append((m.x, m.y + m.radius + 0.03 * r + 3, m.name))
+        return w
+    return words
+
+
+def _about(firsts: list[_First], why: list[str], shots: list[Shot], done: Steadied, plan: Plan, best: int, used: list[_First],
+           body: str | None, gamma: float, turns: bool) -> dict:
+    in_use = iter(shots)
+    recs = []
+    for f, w in zip(firsts, why):
+        m = f.measured
+        d = {"name": f.item.name, "light": round(m.light, 5), "detail": round(m.detail, 5), "noise": round(m.noise, 5)}
+        if w:
+            d["left_out"] = w
+        else:
+            sh = next(in_use)
+            d |= {"quality": round(sh.quality, 3), "gain": [round(float(g), 4) for g in sh.gain[:sh.colours]],
+                  "softened_px": round(sh.soften, 2)}
+        recs.append(d)
+    return {"object": body, "in_between": "turned" if turns else "faded", "look_from": used[best].item.name, "gamma": gamma,
+            "filled_in": sum(plan.filled), "steadied": done.to_json(), "recordings": recs}
+
+
+# --- from files to a file -----------------------------------------------------------------------------------------------------
+
+
+def animate_projects(files: Sequence[str | Path], settings: AnimationSettings | None = None, out_dir: str | Path | None = None,
+                     job: Job | None = None) -> Path:
+    """The animation of these .stacker files (pictures made earlier). Recordings may be among them: a long one is cut into
+    overlapping pieces, which are stacked first. Returns the file; what each picture was made of is in the .json beside it."""
+    from ..pipeline import PROJECT
+    from .pieces import VIDEOS, stack_pieces
+    s, job = settings or AnimationSettings(), job or Job()
+    s.check()
+    files = [Path(f) for f in files]
+    videos = [f for f in files if f.suffix.lower() in VIDEOS]
+    for f in files:
+        if f.suffix.lower() not in (*VIDEOS, PROJECT):
+            raise ValueError(f"{f.name}: an animation is made from {PROJECT} files or recordings")
+    given: list = [f for f in files if f not in videos]
+    share = 0.75 if videos else 0.0
+    look = None
+    with tempfile.TemporaryDirectory(prefix="pieces") as pieces:
+        if videos:
+            stacks, look = stack_pieces(videos, s, Path(pieces), job.part(0.0, share))
+            given += stacks
+        with make_frames(given, s, job.part(share, share + 0.4 * (1 - share)), look) as frames:
+            folder = Path(out_dir) if out_dir else _beside(files[0])
+            path = frames.save(folder / _name(frames, files), job.part(share + 0.4 * (1 - share), 1.0))
+    job.step(1.0, "Done")
+    return path
+
+
+def _beside(f: Path) -> Path:
+    from ..pipeline import results_folder
+    return f.parent if f.parent.name == results_folder(f).name else results_folder(f)
+
+
+def _name(frames: Frames, files: list[Path]) -> str:
+    """2026-12-26-Jupiter-animation, by the first picture's date; without times, after the first file."""
+    body = (frames.info["object"] or "").capitalize()
+    if frames.times[0] > 1e8:
+        when = datetime.fromtimestamp(frames.times[0], timezone.utc).strftime("%Y-%m-%d-%H%M")
+        return "-".join(p for p in (when, body, "animation") if p)
+    return re.sub(r"[^\w\-. ]+", "_", files[0].stem) + "-animation"

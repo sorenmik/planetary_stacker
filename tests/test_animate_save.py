@@ -1,0 +1,152 @@
+"""Animations as files: right times, right order, right colours, nothing overwritten, nothing half written."""
+from __future__ import annotations
+
+import json
+import tracemalloc
+
+import cv2
+import numpy as np
+import pytest
+
+from planetary_stacker.animate import save
+from planetary_stacker.jobs import Job, Stopped
+
+W, H, N = 121, 90, 5
+
+
+def pictures(n: int = N, colour: bool = True) -> list[np.ndarray]:
+    y, x = np.mgrid[:H, :W]
+    out = []
+    for i in range(n):
+        r = np.hypot(x - 45 - 6 * i, y - 45) / 30
+        g = np.clip(1.2 - r**2, 0, 1)
+        img = np.stack([g * 230, g * 180, g * 120], -1) if colour else g * 230
+        out.append((img + 0.5).astype(np.uint8))
+    return out
+
+
+PLAY = [(0, 0.5), (1, 1 / 24), (2, 1 / 24), (3, 1 / 24), (4, 0.75), (3, 1 / 24), (2, 1 / 24), (1, 1 / 24)]
+
+
+@pytest.mark.parametrize("kind, quality, least", [("webp", 90, 38), ("webp", 100, 200), ("apng", 90, 200), ("gif", 90, 34)])
+def test_read_back(tmp_path, kind, quality, least):
+    pics = pictures()
+    path = save.save_animation(tmp_path / "a", pics, PLAY, kind, quality, loops=3 if kind == "webp" else 0)
+    assert path.suffix == save.FORMATS[kind].ending
+    ok, a = cv2.imreadanimation(str(path))
+    assert ok and len(a.frames) == len(PLAY) and a.loop_count == (3 if kind == "webp" else 0)
+    assert abs(sum(int(d) for d in a.durations) - 1000 * sum(s for _, s in PLAY)) <= 10
+    assert int(a.durations[0]) == 500 and int(a.durations[4]) in (740, 750, 760)
+    for img, (i, _) in zip(a.frames, PLAY):
+        assert cv2.PSNR(np.asarray(img)[..., :3], np.ascontiguousarray(pics[i][..., ::-1])) > least
+
+
+def test_every_picture_is_packed_once(tmp_path):
+    asked = []
+
+    class Lazy(list):
+        def __getitem__(self, i):
+            asked.append(i)
+            return super().__getitem__(i)
+    save.save_animation(tmp_path / "a.webp", Lazy(pictures()), PLAY)
+    assert sorted(asked) == [0, 1, 2, 3, 4]
+
+
+@pytest.mark.skipif(not save.can_write_video(), reason="this OpenCV has no VP9")
+@pytest.mark.parametrize("kind", ["mp4", "webm"])
+def test_video(tmp_path, kind):
+    pics = pictures()
+    path = save.save_animation(tmp_path / "Jüpiter ø", pics, PLAY, kind)
+    v = cv2.VideoCapture(str(path))
+    assert abs(v.get(cv2.CAP_PROP_FPS) - 24) < 0.01
+    got = []
+    while True:
+        ok, img = v.read()
+        if not ok:
+            break
+        got.append(img)
+    v.release()
+    assert len(got) == 12 + 3 + 18 + 3
+    assert got[0].shape == (H, W - 1, 3)
+    assert cv2.PSNR(got[0], np.ascontiguousarray(pics[0][:, :W - 1, ::-1])) > 34
+    assert cv2.PSNR(got[20], np.ascontiguousarray(pics[4][:, :W - 1, ::-1])) > 34
+    data = path.read_bytes()
+    k = data.find(b"\x49\x83\x42")
+    assert k > 0 and data[k + 3] >> 5 == 1  # the colours' rule (BT.601) is written down
+    assert not list(tmp_path.glob("*part*"))
+
+
+def test_single_pictures(tmp_path):
+    deep = [p.astype(np.float32) / 255 for p in pictures(3)]
+    path = save.save_animation(tmp_path / "night", pictures(3), [(0, 1), (1, 1), (2, 1), (1, 1)], "png", deep=lambda i: deep[i])
+    files = sorted(path.iterdir())
+    assert [f.name for f in files] == ["night-0001.png", "night-0002.png", "night-0003.png"]
+    img = cv2.imread(str(files[1]), cv2.IMREAD_UNCHANGED)
+    assert img.dtype == np.uint16
+    np.testing.assert_allclose(img[..., ::-1] / 65535, deep[1], atol=1e-5)
+
+
+def test_grey(tmp_path):
+    pics = pictures(2, colour=False)
+    path = save.save_animation(tmp_path / "a.png", pics, [(0, 0.1), (1, 0.1)])
+    ok, a = cv2.imreadanimation(str(path))
+    assert ok and np.array_equal(np.asarray(a.frames[1])[..., 0], pics[1])
+
+
+def test_nothing_is_overwritten_and_info_is_beside(tmp_path):
+    a = save.save_animation(tmp_path / "a.webp", pictures(2), [(0, 0.1), (1, 0.1)], info={"x": np.float32(0.5)})
+    b = save.save_animation(tmp_path / "a.webp", pictures(2), [(0, 0.1), (1, 0.1)])
+    assert (a.name, b.name) == ("a.webp", "a_2.webp")
+    assert json.loads((tmp_path / "a.webp.json").read_text(encoding="utf-8")) == {"x": 0.5}
+
+
+def test_stopped_or_failed_leaves_nothing(tmp_path):
+    job = Job()
+
+    def pics():
+        class Stop(list):
+            def __getitem__(self, i):
+                if i == 2:
+                    job.stop()
+                return super().__getitem__(i)
+        return Stop(pictures())
+    for kind in ("webp", "gif", "png"):
+        job.__init__()
+        with pytest.raises(Stopped):
+            save.save_animation(tmp_path / "a", pics(), [(i % 5, 0.1) for i in range(40)], kind, job=job, workers=1)
+        assert not list(tmp_path.iterdir()), kind
+    with pytest.raises(ValueError, match="one size"):
+        two = [np.zeros((20, 20), np.uint8), np.zeros((20, 21), np.uint8)]
+        save.save_animation(tmp_path / "a.webp", two, [(0, 0.1), (1, 0.1)])
+    assert not list(tmp_path.iterdir())
+    with pytest.raises(ValueError, match="saved as"):
+        save.save_animation(tmp_path / "a.mkv", pictures(), PLAY)
+
+
+def test_rounding_does_not_add_up():
+    t = save.ticks([1 / 24] * 240, 0.01, 2)
+    assert sum(t) == 1000 and set(t) == {4, 5}
+    assert save.ticks([0.001] * 5, 0.01, 2) == [2] * 5
+
+
+def test_memory_does_not_grow_with_the_number(tmp_path):
+    class Many:
+        def __getitem__(self, i):
+            return np.full((400, 400, 3), i % 200, np.uint8)
+    tracemalloc.start()
+    save.save_animation(tmp_path / "a.webp", Many(), [(i, 0.04) for i in range(120)])
+    top = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert top < 30 * 400 * 400 * 3  # 120 pictures, but only a few at a time
+
+
+def test_palette_mixes_steadily():
+    y, x = np.mgrid[:64, :256]
+    ramp = np.dstack([x * 0.5, x * 0.6, x * 0.8]).astype(np.uint8)
+    p = save.Palette(ramp.reshape(-1, 3))
+    a, b = p.reduce(ramp), p.reduce(ramp)
+    assert np.array_equal(a, b) and len(p.colours) <= 256
+    soft = lambda v: cv2.blur(v.astype(np.float32), (16, 16))[8:-8, 8:-8]  # noqa: E731
+    assert np.abs(soft(a) - soft(ramp)).max() < 3  # no bands: on average the colour is right
+    black = np.zeros((16, 16, 3), np.uint8)
+    assert not p.reduce(black).any()
