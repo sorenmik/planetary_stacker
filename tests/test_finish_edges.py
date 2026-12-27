@@ -1,0 +1,300 @@
+"""The finishing where it is hard: haze, the sky beside a limb, disks lit from the side, a polar cap, settings changed there and
+back, working by hand, stopping, places without a number. Drawn planets with a known truth, as in test_finish.py."""
+from __future__ import annotations
+
+import math
+import warnings
+from dataclasses import replace
+from datetime import datetime, timezone
+
+import cv2
+import numpy as np
+import pytest
+
+from planetary_stacker.finish import disk, trial
+from planetary_stacker.finish.blur import Blur
+from planetary_stacker.finish.finish import Finisher
+from planetary_stacker.finish.which import finisher_for
+from planetary_stacker.jobs import Job, Stopped
+from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
+
+WINGS = Blur(4.0, 1.1)  # what stacks have: wider wings than one exposure's blur
+ONES = [[1.0, 0.0]] * 6
+
+
+def _stack(key: str = "jupiter", radius: float = 80, blur: Blur = WINGS, noise: float = 0.003, when: tuple = (2026, 12, 20),
+           outline: bool = True, **more) -> tuple[np.ndarray, Outline, Stack]:
+    size = int(2 * radius + 110)
+    truth, o, scale = trial.planet(key, radius, (size, size + 10), datetime(*when, 21, tzinfo=timezone.utc))
+    meta = Meta()
+    for k, v in {"object": key, **more}.items():
+        meta.put(k, v, "file")
+    return truth, o, trial.observed(truth, blur, noise, outline=o if outline else None, scale=scale, meta=meta)
+
+
+@pytest.fixture(scope="module")
+def jupiter():
+    truth, o, stack = _stack()
+    return truth, o, stack, Finisher(stack)
+
+
+def _all(stack: Stack, change) -> Stack:
+    """The same change made to the picture and to both halves."""
+    return replace(stack, image=change(stack.image), half_a=change(stack.half_a), half_b=change(stack.half_b))
+
+
+def _hazed(stack: Stack, part: float, width: float, wings: str) -> Stack:
+    """`part` of the light spread wide, as thin cloud, dew or dust does it."""
+    pad = 160
+    h, w = stack.image.shape[:2]
+    k = np.hypot(np.fft.fftfreq(h + 2 * pad)[:, None], np.fft.rfftfreq(w + 2 * pad)[None, :])
+    wide = np.exp(-2 * np.pi * k * width) if wings == "lorentz" else np.exp(-2 * (np.pi * k * width) ** 2)
+    black = float(np.mean(stack.black))
+
+    def change(v: np.ndarray) -> np.ndarray:
+        out = np.empty_like(v)
+        for c in range(v.shape[2]):
+            big = cv2.copyMakeBorder(v[..., c] - black, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+            out[..., c] = np.fft.irfft2(np.fft.rfft2(big) * (1 - part + part * wide), s=big.shape)[pad:-pad, pad:-pad] + black
+        return out
+    return _all(stack, change)
+
+
+def _error(f: Finisher, truth: np.ndarray, soft: float = 1.0) -> float:
+    """How far the finished picture (linear) is from the truth, as a part of it."""
+    lin, used, _ = f.linear(FinishSettings())
+    t = cv2.GaussianBlur(truth * np.array(used.balance, np.float32), (0, 0), soft)
+    k = float((lin * t).sum() / (lin ** 2).sum())
+    return float(np.sqrt(((lin * k - t) ** 2).mean() / (t ** 2).mean()))
+
+
+def _rise(image: np.ndarray, o: Outline, start: float = 1.0) -> float:
+    """The largest rise of the brightness anywhere on a way outwards from the limb, of 255: 0 when the light only falls."""
+    x = np.arange(start, 25.0, 1.0)
+    chans = image[..., None] if image.ndim == 2 else image
+    most = 0.0
+    for c in range(chans.shape[2]):
+        rays = disk.unwrap(np.ascontiguousarray(chans[..., c]), o, x) * 255
+        most = max(most, float((rays - np.minimum.accumulate(rays, axis=1)).max()))
+    return most
+
+
+# ---------------------------------------------------------------- the blur, haze and the sky
+@pytest.mark.parametrize("blur", [Blur(3.0, 1.0), Blur(4.0, 1.2), Blur(4.0, 5 / 3)])
+def test_the_blur_is_read_from_the_limb_although_its_wings_reach_into_the_sky(blur):
+    truth, o, stack = _stack(blur=blur)
+    p = Finisher(stack).prepared()
+    assert p["limb"] is not None and p["blurs"][1].fwhm(1) == pytest.approx(blur.fwhm(), rel=0.15)
+
+
+@pytest.mark.parametrize("part, width, wings",
+                         [(0.05, 10, "gauss"), (0.2, 10, "gauss"), (0.2, 25, "gauss"), (0.1, 8, "lorentz"),
+                          (0.2, 20, "lorentz")])
+def test_haze_around_a_planet_does_not_pass_for_blur(jupiter, part, width, wings):
+    truth, o, stack, clear = jupiter
+    f = Finisher(_hazed(stack, part, width, wings))
+    found, usual = (g.linear(FinishSettings())[2]["blur_px"] for g in (f, clear))
+    assert 0.8 * usual < found < 1.3 * usual
+    assert _error(f, truth) < 1.4 * _error(clear, truth)
+    # and the haze does not become streaks in the sky
+    image = f.finish(FinishSettings()).image
+    assert _rise(image, o) < 2.0 and image[trial.inside(o, image.shape, 1.2, 9.0)].max() * 255 < 3.0
+
+
+def test_the_border_with_few_frames_has_no_streaks(jupiter):
+    """Haze that drifts through leaves another sky level where only some of the frames lie."""
+    truth, o, stack, _ = jupiter
+    h, w = stack.image.shape[:2]
+    few = np.zeros((h, w), bool)
+    few[:9] = few[:, -7:] = True
+    # a few frames each on top of the others: steps along the border
+    level = (0.012 * few * (1 + 0.5 * np.sin(np.arange(w) / 3.0))).astype(np.float32)[..., None]
+    s = replace(_all(stack, lambda v: v + level), weight=np.where(few, 250, 1000).astype(np.float32))
+    assert float(Finisher(s).finish(FinishSettings()).image[few].max()) * 255 < 2.0
+
+
+@pytest.mark.parametrize("key, colours", [("jupiter", True), ("mars", True), ("mars", False)])
+def test_the_sky_beside_a_limb_falls_to_black_without_dots(key, colours):
+    blur = Blur(3.0, 1.2, (0.22, 0.26, 0.30), 0.3) if colours else Blur(4.0, 1.2)
+    truth, o, stack = _stack(key, blur=blur, noise=0.006)
+    if not colours:
+        stack = replace(_all(stack, lambda v: v[..., 0]), black=float(np.mean(stack.black)))
+    image = finisher_for(stack).finish(FinishSettings()).image
+    assert _rise(image, o) < 1.5
+
+
+# ---------------------------------------------------------------- disks that are not plain
+@pytest.mark.parametrize("key, when, most", [("mars", (2026, 11, 15), 0.065), ("venus", (2026, 6, 1), 0.030),
+                                             ("moon", (2026, 12, 18), 0.035)])
+def test_a_disk_lit_from_the_side_ends_in_the_dark(key, when, most):
+    truth, o, stack = _stack(key, 70, Blur(4.0, 5 / 3), when=when, outline=key != "moon")
+    f = finisher_for(stack)
+    assert _error(f, truth) < most
+    image = f.finish(FinishSettings()).image
+    night = cv2.dilate((truth.mean(axis=2) > 0.01).astype(np.uint8), np.ones((9, 9))) == 0
+    assert image[night].max() * 255 < 3.0  # no light where there is none
+
+
+def test_a_bright_polar_cap_does_not_bend_the_limb():
+    truth, o, _ = _stack("mars", 60, when=(2027, 2, 19))
+    h, w = truth.shape[:2]
+    y, x = np.mgrid[:h, :w].astype(np.float32)
+    cap = trial.inside(o, truth.shape, 0, 1.0) & (np.hypot(x - o.cx, y - (o.cy - 0.97 * o.radius)) < 0.45 * o.radius)
+    truth = np.where(cap[..., None], np.float32(0.6), 0.5 * truth)
+    f = Finisher(trial.observed(truth, WINGS, 0.002, outline=o, meta=Meta()))
+    found = f.prepared()["limb"]  # (none at all with the old measure of a steep edge: the cap's own)
+    assert found is not None and found.blur.fwhm(1) == pytest.approx(WINGS.fwhm(), rel=0.2)
+    assert math.hypot(found.outline.cx - o.cx, found.outline.cy - o.cy) < 1.0 and np.abs(found.shift).max() < 1.0
+
+
+# ---------------------------------------------------------------- settings
+def test_settings_changed_there_and_back_give_what_a_fresh_start_gives():
+    truth, o, stack = _stack(radius=45)
+    # low in the sky: the stacker took a colour shift out, so each colour is smeared too, and that switch does something
+    stack = replace(stack, info={"colour_shift_px": {"red": (0.0, -2.0), "blue": (0.0, 3.0)}})
+    assert any(math.hypot(*v) > 0.1 for v in Finisher(stack).prepared()["smear"])
+    hand = [[2.0, 0.4], [1.8, 0.2], [1.2, 0.0], [1.0, 0.0], [1.0, 0.0], [1.0, 0.0]]
+    base = FinishSettings()
+    changes = [{"smear": False}, {"align_colours": False}, {"denoise": 0.0}, {"strength": 0.5}, {"linked": True},
+               {"auto": False, "layers": hand}, {"auto": False, "layers": hand, "denoise": 2.0},
+               {"auto": False, "layers": hand, "linked": True}, {"clean_limb": False}, {"psf_fwhm": 0.5}, {"method": "none"},
+               {"balance": [1.2, 1.0, 0.8]}]
+    fresh = [Finisher(stack).finish(replace(base, **c)) for c in changes]
+    first = Finisher(stack).finish(base)
+    f = Finisher(stack)
+    for order in (range(len(changes)), reversed(range(len(changes)))):
+        for i in order:
+            got = f.finish(replace(base, **changes[i]))
+            assert np.array_equal(got.image, fresh[i].image), changes[i]
+            assert got.settings == fresh[i].settings, changes[i]
+        assert np.array_equal(f.finish(base).image, first.image)
+
+
+def test_by_hand_begins_with_the_picture_of_auto(jupiter):
+    truth, o, stack, f = jupiter
+    auto = f.finish(FinishSettings())
+    begin = replace(FinishSettings(), auto=False, layers=[list(v) for v in auto.settings.layers])
+    assert np.array_equal(f.finish(begin).image, auto.image)
+    assert np.array_equal(f.finish(FinishSettings(auto=False)).image, auto.image)  # (no layers given yet)
+    # a small step of one slider is a small step of the picture, and the way to "all layers at 1" ends at the plain stack
+    one = replace(begin, layers=[[begin.layers[0][0] + 0.05, begin.layers[0][1]], *begin.layers[1:]])
+    lit = f.prepared()["lit"]
+    assert 0 < np.abs(f.finish(one).image - auto.image)[lit].mean() * 255 < 0.5
+    plain = f.linear(FinishSettings(auto=False, layers=ONES, clean_limb=False))[0]
+    unsharp = f.linear(FinishSettings(method="none", clean_limb=False, denoise=0.0))[0]
+    assert np.allclose(plain, unsharp, atol=1e-5)
+
+
+def test_noise_out_for_all_layers_counts_by_hand_too(jupiter):
+    truth, o, stack, f = jupiter
+    six = [[2.5, 0.6], [2.5, 0.6], [1.5, 0.3], [1.0, 0.0], [1.0, 0.0], [1.0, 0.0]]
+    hand = FinishSettings(auto=False, clean_limb=False, layers=six)
+    where = trial.inside(o, truth.shape, 0, 0.9)
+    fine = [float(np.std(trial.bands(f.linear(replace(hand, denoise=v))[0], 2)[0][where])) for v in (0.0, 1.0, 2.0)]
+    assert fine[0] > 1.03 * fine[1] > 1.03 * fine[2]
+
+
+def test_the_picture_before_is_the_same_by_hand(jupiter):
+    truth, o, stack, f = jupiter
+    auto = f.finish(FinishSettings())
+    hand = f.finish(FinishSettings(auto=False, white=auto.settings.white, layers=[[3.0, 0.2]] * 3 + [[1.0, 0.0]] * 3))
+    assert np.array_equal(f.before(hand.settings), f.before(auto.settings))
+
+
+def test_the_blur_that_was_found_typed_in_changes_nothing(jupiter):
+    truth, o, stack, f = jupiter
+    auto = f.finish(FinishSettings())
+    typed = f.finish(FinishSettings(psf_fwhm=auto.settings.psf_fwhm))
+    assert np.abs(typed.image - auto.image).max() * 255 < 0.1
+    assert np.abs(f.finish(auto.settings).image - auto.image).max() * 255 < 0.1  # and so for all settings as used
+
+
+# ---------------------------------------------------------------- stopping, and pictures with holes
+def test_stopped_in_the_middle_and_begun_again():
+    stack = _stack(radius=45)[2]
+    stack = replace(_all(stack, lambda v: v[..., 1]), black=0.02)
+    s = FinishSettings(method="richardson-lucy")
+    want = Finisher(stack).finish(s)
+    steps: list[float] = []
+    Finisher(stack).finish(s, Job(lambda done, _text: steps.append(done)))
+    assert steps == sorted(steps) and len(steps) > want.info["richardson_lucy_rounds"]  # (each round listens to Stop)
+    g = Finisher(stack)
+    for after in (1, 4, len(steps) // 2):  # (what was done before a stop is kept: the next run has fewer steps)
+        left, job = [after], Job()
+
+        def count(_done, _text, left=left, job=job):
+            left[0] -= 1
+            if left[0] == 0:
+                job.stop()
+        job._on = count
+        with pytest.raises(Stopped):
+            g.finish(s, job)
+    assert np.array_equal(g.finish(s).image, want.image)
+
+
+def test_a_place_without_a_number_is_an_empty_place(jupiter):
+    truth, o, stack, f = jupiter
+    hole = (slice(4, 6), slice(30, 33))
+    bad = _all(stack, np.copy)
+    bad.image[hole], bad.half_a[hole], bad.half_b[4, 31] = np.nan, np.inf, np.nan
+    pic = finisher_for(bad).finish(FinishSettings())
+    assert np.isfinite(pic.image).all() and not pic.image[hole].any()
+    lit = f.prepared()["lit"]
+    assert np.abs(pic.image - f.finish(FinishSettings()).image)[lit].max() * 255 < 1.0
+    assert np.isnan(bad.image[4, 31]).all()  # (the stack itself is left as it is)
+
+
+@pytest.mark.parametrize("name", ["", "jupiter", "sun"])
+def test_a_black_stack_and_a_white_one(name):
+    meta = Meta()
+    if name:
+        meta.put("object", name, "file")
+    for level in (0.0, 1.0):
+        v = np.full((80, 90, 3), level, np.float32)
+        s = Stack(v, v.copy(), v.copy(), np.ones(v.shape[:2], np.float32), black=0.0, meta=meta)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            for auto in (True, False):
+                image = finisher_for(s).finish(FinishSettings(auto=auto)).image
+                assert np.isfinite(image).all() and 0.0 <= image.min() and image.max() <= 1.0
+
+
+@pytest.mark.parametrize("cut, given, most", [("touching", True, 1), ("half", True, 5), ("half", False, 9),
+                                              ("both sides", False, 9)])
+def test_a_planet_cut_off_by_the_frame_is_finished_as_in_the_whole_picture(jupiter, cut, given, most):
+    # half a disk was finished with a blur of 5.9 px for 3.5 and a white level 42 % too high, and a bright line ran along the
+    # frame; without an outline (it is not found on half a disk) the sky was full of dots
+    _, o, stack, whole = jupiter
+    h, w = stack.image.shape[:2]
+    y0, x0, x1 = {"touching": (int(o.cy - o.radius * o.ratio) - 1, 0, w), "half": (int(o.cy), 0, w),
+                  "both sides": (0, int(o.cx - 60), int(o.cx + 60))}[cut]
+
+    def cropped(a: np.ndarray) -> np.ndarray:
+        return a[y0:h, x0:x1].copy()
+    part = replace(_all(stack, cropped), weight=cropped(stack.weight),
+                   outline=replace(o, cx=o.cx - x0, cy=o.cy - y0) if given else None)
+    got, full = Finisher(part).finish(FinishSettings()), whole.finish(FinishSettings())
+    ref = cropped(full.image)
+    by, bx = np.indices(ref.shape[:2])
+    line = np.minimum.reduce([by, by[::-1], bx, bx[:, ::-1]])
+    lit = ref.mean(axis=2) > 0.3
+    off = np.abs(got.image - ref).mean(axis=2) * 255
+    assert off[lit].mean() < most and (off[lit & (line < 3)] > 35).sum() < 5
+    away = np.hypot(bx + x0 - o.cx, by + y0 - o.cy) > o.radius + 8
+    assert (got.image[away].max(axis=1) * 255 > 3).mean() < 0.002
+
+
+@pytest.mark.parametrize("margin", [30, 16, 10])
+def test_little_sky_around_a_hazy_planet_is_enough(jupiter, margin):
+    # rays that left the picture repeated its last pixel as if it were sky: the blur went from 3.8 px with 50 px of sky to 5.9
+    truth, o, stack, _ = jupiter
+    hazy = _hazed(stack, 0.2, 20.0, "lorentz")
+    usual = Finisher(hazy).linear(FinishSettings())[2]["blur_px"]
+    y0, y1 = int(o.cy - o.radius * o.ratio) - margin, int(o.cy + o.radius * o.ratio) + margin
+    x0, x1 = int(o.cx - o.radius) - margin, int(o.cx + o.radius) + margin
+
+    def cropped(a: np.ndarray) -> np.ndarray:
+        return a[y0:y1, x0:x1].copy()
+    f = Finisher(replace(_all(hazy, cropped), weight=cropped(stack.weight), outline=replace(o, cx=o.cx - x0, cy=o.cy - y0)))
+    assert f.linear(FinishSettings())[2]["blur_px"] == pytest.approx(usual, rel=0.08)
+    assert _error(f, cropped(truth)) < 0.024

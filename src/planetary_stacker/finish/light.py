@@ -11,12 +11,18 @@ GAMMA = 1.6
 GAMMA_SURFACE = 1.6
 
 
-def sky_level(img: np.ndarray, lit: np.ndarray) -> np.ndarray | None:
-    """The sky's level for each colour: the median well away from the object. None when the picture has no sky (a surface)."""
+def sky_area(lit: np.ndarray) -> np.ndarray | None:
+    """Where the sky's level is measured (a mask): well away from the object. None when the picture has no sky (a surface)."""
     h, w = lit.shape
     far = max(6, int(0.04 * max(h, w)))
     sky = cv2.distanceTransform(1 - lit.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE) > far  # (px from the object)
-    if sky.sum() < max(200, 0.02 * sky.size):
+    return None if sky.sum() < max(200, 0.02 * sky.size) else sky
+
+
+def sky_level(img: np.ndarray, lit: np.ndarray) -> np.ndarray | None:
+    """The sky's level for each colour: the median well away from the object. None when the picture has no sky (a surface)."""
+    sky = sky_area(lit)
+    if sky is None:
         return None
     chans = img[..., None] if img.ndim == 2 else img
     return np.array([float(np.median(chans[..., c][sky])) for c in range(chans.shape[2])], np.float32)

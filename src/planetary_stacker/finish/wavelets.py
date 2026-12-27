@@ -107,7 +107,7 @@ class Closest:
         x = np.ones(LAYERS)
         for _ in range(300):  # one amount at a time, each kept between 0 and MOST, until nothing moves
             before = x.copy()
-            for i in range(LAYERS):
+            for i in np.flatnonzero(np.diag(a) > 0):  # (a black picture has nothing in any layer)
                 x[i] = np.clip((b[i] - a[i] @ x + a[i, i] * x[i]) / a[i, i], 0.0, MOST)
             if np.abs(x - before).max() < 1e-5:
                 break

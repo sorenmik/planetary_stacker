@@ -69,6 +69,8 @@ class Blur:
     cutoff: tuple[float, ...] | None = None
     obstruction: float = 0.0
     source: str = "assumed"  # "limb" | "detail" | "seeing" | "telescope" | "typed in" | "assumed"
+    halo: float = 0.0  # so much of the light is spread wide (thin cloud, dew, dust), 0..1
+    halo_px: float = 10.0  # over so many px (the sigma of a Gaussian)
 
     def otf(self, k: np.ndarray, channel: int = 0) -> np.ndarray:
         """How much contrast is left at |k| cycles per pixel."""
@@ -78,6 +80,8 @@ class Blur:
             out = np.exp(-np.power(k / k0, self.shape)).astype(np.float32)
         if self.cutoff:
             out = out * aperture_otf(k / self.cutoff[min(channel, len(self.cutoff) - 1)], self.obstruction)
+        if self.halo > 0:
+            out = out * ((1 - self.halo) + self.halo * np.exp(-2 * (math.pi * self.halo_px * k) ** 2)).astype(np.float32)
         return out
 
     def with_seeing(self, seeing: float) -> Blur:
@@ -155,8 +159,8 @@ def from_telescope(aperture_mm: float | None, obstruction: float | None, scale_a
 
 
 STACKED = 0.42  # the air's blur left in a stack, of the seeing of its frames, when the telescope is not known
-STACKED_PER = 0.135  # the same for each time that the seeing is wider than the telescope's own blur
-STACKED_SHAPE = 1.2
+STACKED_PER = 0.09  # the same for each time that the seeing is wider than the telescope's own blur
+STACKED_SHAPE = 1.0
 
 
 def from_frames(base: Blur, seeing_arcsec: float | None, scale_arcsec: float | None) -> Blur | None:
@@ -167,9 +171,11 @@ def from_frames(base: Blur, seeing_arcsec: float | None, scale_arcsec: float | N
     moves the picture: a sharp core is left, with wide wings. How much is left depends on how many times wider the seeing
     is than the telescope's own blur (Fried 1966: with a small telescope most of the seeing is movement). For where
     there is no limb to measure (surfaces, Saturn with open rings): there the detail alone cannot say how wide the blur is.
-    The numbers are set on the test bench's recordings against the truth: the Sun with 150 mm (seeing 1.8 times the
-    telescope's blur: a quarter of it left), the Moon and Saturn with 280 mm (3 times: 0.4 left). That is three recordings,
-    and one way of making them: a rule of thumb. (At 3 times, 0.5 costs the Moon and Saturn 4 points of 100, 0.6 ten.)"""
+    The numbers are set on the test bench's recordings against the truth: the true pictures, blurred until they are the
+    stacks, say wings of 0.9 to 1.0 (`shape`) for the Moon and Saturn with 280 mm, and a quarter of the seeing left (it is 3
+    times the telescope's blur there); the Sun with 150 mm (1.8 times) has a fifth left. That is three recordings, and one
+    way of making them: a rule of thumb. (A quarter more than that costs the Moon and Saturn 1 to 4 points of 100, half
+    more 6 to 12.)"""
     if not seeing_arcsec or not scale_arcsec:
         return None
     seeing = float(seeing_arcsec) / float(scale_arcsec)

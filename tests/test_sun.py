@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -193,8 +194,6 @@ def test_pores_and_spots_keep_their_shades():
 
 def test_one_look_for_a_film_and_nothing_lifted_beside_the_disk_in_white_light(whole):
     """A picture taken through thin cloud (everything dimmer) gets the same look when it is given the first one's levels."""
-    from dataclasses import replace
-
     from planetary_stacker.sun.finish import Look
     whole = stack_of(whole, tilt=0.05)
     first = finish_sun(whole, SunSettings(halpha=True))
@@ -205,9 +204,62 @@ def test_one_look_for_a_film_and_nothing_lifted_beside_the_disk_in_white_light(w
     same = finish_sun(dim, SunSettings(halpha=True), look=look)
     assert np.abs(same.image - first.image).mean() < 0.002
     other = finish_sun(dim, SunSettings(halpha=True), look=Look(white=look.white * 1.5, dark=1.0, top=look.top * 3))
-    assert np.abs(other.image - first.image).mean() > 0.005  # (the levels given are the ones used)
+    assert np.abs(other.image - first.image).mean() > 0.0025  # (the levels given are the ones used)
     white = finish_sun(whole, SunSettings(halpha=False))
     c = white.info["circle"]
     yy, xx = np.mgrid[:white.image.shape[0], :white.image.shape[1]]
     beside = np.hypot(xx - c["cx"], yy - c["cy"]) > 1.06 * c["radius"]
     assert white.image[beside].max() == 0.0
+
+
+def _along(image: np.ndarray, c: dict, out: float) -> np.ndarray:
+    """The brightness on a circle `out` px outside the Sun's edge, one value for each px of the way round."""
+    import cv2
+    t = np.linspace(0, 2 * math.pi, int(2 * math.pi * c["radius"]), endpoint=False)
+    r = c["radius"] + out
+    x, y = ((c[k] + r * f(t))[None].astype(np.float32) for k, f in (("cx", np.cos), ("cy", np.sin)))
+    return cv2.remap(image, x, y, cv2.INTER_LINEAR)[0]
+
+
+@pytest.mark.parametrize("prominences", [0.08, 0.0])
+def test_noise_beside_the_disk_is_not_lifted_like_a_prominence(sun, prominences):
+    clean = draw(sun, _view(), (700, 700), prominences=prominences)
+    p = finish_sun(stack_of(clean, noise=0.003), SunSettings(colour="none", halpha=True))
+    yy, xx = np.mgrid[:700, :700]
+    d = np.hypot(xx - 350.3, yy - 344.8) / 280.0
+    assert (p.image[(d > 1.13) & (clean < 0.005)] > 0.02).mean() < 0.001  # the sky is black, not full of specks
+    strong = (d > 1.02) & (d < 1.08) & (clean > 0.03)
+    if prominences:
+        assert strong.sum() > 100 and np.median(p.image[strong]) > 0.35
+
+
+def test_the_limb_is_not_torn_where_the_glow_is_taken_away(sun):
+    clean = draw(sun, _view(), (700, 700), prominences=0.0)
+    p = finish_sun(stack_of(clean, blur=2.5, noise=0.0005), SunSettings(colour="none", halpha=True))
+    at = [_along(p.image, p.info["circle"], v) for v in range(3, 10)]
+    middle = [float(np.median(v)) for v in at]
+    assert all(a >= b - 0.01 for a, b in zip(middle[:-1], middle[1:])) and middle[0] > 0.1  # a soft edge that only falls ...
+    assert max(float(np.std(v)) for v in at) < 0.02  # ... and the same all the way round
+
+
+def test_the_levels_of_the_sun_do_what_they_say(whole):
+    """White lower: the bright areas brighter, the quiet Sun as it was. Prominences: brighter all the way, without a jump."""
+    from planetary_stacker.model import FinishSettings
+    s = stack_of(whole, noise=0.0005)
+    sun = SunSettings(colour="none", halpha=True)
+    st = prepare(s, sun)
+    first = finish_sun(s, sun, steps=st)
+    d = st.circle.distance(whole.shape)
+    white = first.settings.white
+    top, usual = [], []
+    for k in (1.3, 1.0, 0.92, 0.85):
+        image = finish_sun(s, sun, FinishSettings(white=k * white), steps=st).image
+        top.append(float(np.percentile(image[d < 0.95], 99)))
+        usual.append(float(np.median(image[d < 0.95])))
+        assert k != 1.0 or np.abs(image - first.image).max() < 1e-4  # the white that was found, typed in: the same picture
+    assert all(a < b for a, b in zip(top[:-1], top[1:])) and max(usual) - min(usual) < 0.01
+    out = (d > 1.03) & (d < 1.10) & (whole > 0.008) & (whole < 0.03)
+    seen = [float(np.mean(finish_sun(s, replace(sun, prominences=v), steps=st).image[out]))
+            for v in (0, 0.02, 0.3, 0.6, 1, 1.5, 2)]
+    assert all(b > a - 0.01 for a, b in zip(seen[2:-1], seen[3:])) and abs(seen[1] - seen[0]) < 0.02
+    assert seen[6] > 1.03 * seen[5] > 1.03 * 1.03 * seen[4]

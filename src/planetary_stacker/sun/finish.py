@@ -30,6 +30,10 @@ COLOURS = {
     "yellow": ((0, 0, 0), (0.32, 0.22, 0.05), (0.62, 0.48, 0.17), (0.90, 0.76, 0.42), (1.0, 0.98, 0.86)),
 }
 COLOUR_NAMES = ("auto", "none", *COLOURS)
+EDGE_KEPT = 4.0  # widths of the limb: over so much the disk's own soft edge fades away outside, in H-alpha
+LEAST = 0.25  # of the prominences' slider: up to here the glow around the disk fades out
+LOCAL = 2.0  # px: light beside the disk is judged over so much
+SURE = (3.5, 7.0)  # times the empty sky's own unrest: below, light beside the disk is taken for noise; above, for a prominence
 SLOPE = 1.7  # how fast the power of the Sun's real detail falls with its fineness
 _HALPHA = re.compile(r"h[\s_-]?(alpha|α)|\bha\b|\blunt\b|\bquark\b|coronado|solarmax|\bpst\b|daystar|656", re.I)
 
@@ -193,7 +197,7 @@ def prepare(stack: Stack, settings: SunSettings | None = None, finish: FinishSet
     outside = None
     if c is not None and (d[seen] > 1.02).any():
         job.step(0.8, "Looking for prominences")
-        outside = _outside(sharp, c, d, seen)
+        outside = _outside(sharp, c, d, seen, img, 0.5 * (a - b))
     job.step(1.0)
     return Steps(c, p, even, found, sharp, blur_px, detail_px, d, outside, black)
 
@@ -279,12 +283,18 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
             o = replace(o, top=look.top * quiet, noise=(look.noise if look.noise is not None else o.noise / quiet) * quiet)
         got.top, got.noise = o.top / quiet, o.noise / quiet
         # in white light there is nothing to see beside the disk: lifting it would only show the noise
-        outside = _prominences(x, o, s.prominences) if halpha else np.zeros_like(screen)
+        outside = np.zeros_like(screen)
+        if halpha:
+            # (right beside the disk its own soft edge stays as it is. It goes away with the glow otherwise, and what is left
+            # there is torn: a limb with notches in it)
+            beside = np.clip((d - 1) * c.radius / (EDGE_KEPT * max(1.5, c.width)), 0, 1)
+            beside = 1 - beside * beside * (3 - 2 * beside)
+            outside = np.maximum(_prominences(x, o, s.prominences), beside * _prominences(x, o, 0.0))
         soft = max(1.5, c.width) / c.radius
         t = np.clip((d - 1) / soft, 0, 1)
         t = t * t * (3 - 2 * t)
         screen = screen * (1 - t) + outside * t
-        info["prominences_top"] = o.top / o.middle  # against the middle of the disk
+        info["prominences_top"] = o.top / max(o.middle, 1e-9)  # against the middle of the disk
     info["look"] = {**got.to_json(), "quiet": quiet}
     screen = np.where(seen, np.clip(screen, 0, 1), 0).astype(np.float32)
     colour = s.colour if s.colour != "auto" else ("gold" if halpha else "yellow")
@@ -305,40 +315,44 @@ def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bo
     level, the quiet Sun's brightness and the dark end of the curve (below the quiet Sun, as a part of it)."""
     v = disk[inner]
     v = v[:: max(1, v.size // 400000)]
-    quiet = float(np.median(v))
-    lo, hi = np.percentile(v, [0.05, 99.95])
+    quiet = max(float(np.median(v)) if v.size else 0.0, 1e-9)  # (0: a black stack)
+    lo, hi = np.percentile(v, [0.05, 99.95]) if v.size else (0.0, 0.0)
     mid = 0.56 if halpha else 0.70
-    q = disk / max(quiet, 1e-9) - 1
-    up, dn = max(0.03, hi / quiet - 1), max(0.03, 1 - lo / quiet)
+    q = disk / quiet - 1
+    # steep around the quiet Sun, bending toward the brightest and the darkest places
+    slope = contrast * (1.6 if halpha else 1.1)
+    top, low = 0.97 - mid, mid - 0.02
+    # (white is never below where this slope gets there by itself: a disk without bright areas is not stretched until its noise
+    # shows. Only a white that is typed in makes the curve steeper)
+    up, dn = max(top / slope, hi / quiet - 1), max(0.03, 1 - lo / quiet)
     if fs.white:
         up = max(0.01, float(fs.white) / quiet - 1)
     if look is not None and look.white is not None:
         up = max(0.01, float(look.white) - 1)
     if look is not None and look.dark is not None:
         dn = max(0.03, float(look.dark))
-    # steep around the quiet Sun, bending toward the brightest and the darkest places
-    slope = contrast * (1.6 if halpha else 1.1)
-    top, low = 0.97 - mid, mid - 0.02
 
-    def bend(z, room, reach):  # from 0 with the slope wanted to `room` at `reach`
+    def bend(z, room, reach, slope):  # from 0 with the slope wanted to `room` at `reach`
         k = max(1e-3, slope / room - 1 / reach)
         return room * z * (1 + k * reach) / (reach * (1 + k * z)) if slope * reach > room else slope * z
+
     def held(v, room):
         # the last part of the way to black or white is never reached: the middle of a pore or a spot, and what the
         # sharpening made darker than it was, keeps its shades and soft edges and is not cut off flat
         start = 0.8 * room
         return np.where(v > start, start + (room - start) * (1 - np.exp(-(v - start) / (room - start))), v)
 
-    out = np.where(q >= 0, mid + held(bend(np.minimum(np.maximum(q, 0), 3 * up), top, up), top),
-                   mid - held(bend(np.minimum(np.maximum(-q, 0), 1.5), low, max(dn, 0.35)), low))
+    out = np.where(q >= 0, mid + held(bend(np.minimum(np.maximum(q, 0), 3 * up), top, up, max(slope, top / up)), top),
+                   mid - held(bend(np.minimum(np.maximum(-q, 0), 1.5), low, max(dn, 0.35), slope), low))
     if fs.gamma:
         out = np.power(np.clip(out, 0, 1), 2.2 / float(fs.gamma))
     return np.clip(out, 0, 1).astype(np.float32), quiet * (1 + up), quiet, dn
 
 
-def _outside(x: np.ndarray, c: Circle, d: np.ndarray, seen: np.ndarray) -> Outside:
+def _outside(x: np.ndarray, c: Circle, d: np.ndarray, seen: np.ndarray, plain: np.ndarray, unsure: np.ndarray) -> Outside:
     """The glow around the disk is taken out (the lower part of the brightness at each distance, in wide sectors, so that a
-    prominence does not count as glow)."""
+    prominence does not count as glow). plain: the picture before the sharpening; unsure: half the difference of its two
+    halves, which is its noise."""
     h, w = x.shape
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     a = np.arctan2(yy - np.float32(c.cy), xx - np.float32(c.cx))
@@ -377,15 +391,34 @@ def _outside(x: np.ndarray, c: Circle, d: np.ndarray, seen: np.ndarray) -> Outsi
     vals = cv2.GaussianBlur(p, (0, 0), 1.0)[ring]
     top = float(np.percentile(vals, 99.8)) if vals.size else 0.0
     noise = 1.4826 * float(np.median(np.abs(vals - np.median(vals)))) if vals.size else 0.0
-    return Outside(p, max(top, 12 * noise, 0.01 * middle), noise, middle)
+    return Outside(p * _plainly_there(plain - bg, unsure, ring, seen), max(top, 12 * noise, 0.01 * middle), noise, middle)
+
+
+def _plainly_there(left: np.ndarray, unsure: np.ndarray, ring: np.ndarray, seen: np.ndarray) -> np.ndarray:
+    """How sure the light beside the disk is, place by place, 0..1: a prominence is brighter than the sky over some px in each
+    direction, noise is not. Without this the curve that brings up the faint prominences fills the sky with specks. left: what
+    is left without the glow, unsure: its noise; ring: where to look what the empty sky is like."""
+    if not ring.any():
+        return np.ones_like(left)
+    local = cv2.GaussianBlur(np.where(seen, left, 0).astype(np.float32), (0, 0), LOCAL)
+    noise = cv2.GaussianBlur(np.where(seen, unsure, 0).astype(np.float32), (0, 0), LOCAL)
+    level = float(np.median(local[ring]))
+    spread = 1.4826 * float(np.median(np.abs(noise[ring] - np.median(noise[ring]))))
+    if spread <= 1e-6 * max(float(np.max(local)), 1e-12):  # (one frame, or a picture from elsewhere: there are no two halves)
+        spread = 1.4826 * float(np.median(np.abs(local[ring] - level)))
+    t = np.clip(((local - level) / max(spread, 1e-12) - SURE[0]) / (SURE[1] - SURE[0]), 0, 1)
+    return (t * t * (3 - 2 * t)).astype(np.float32)
 
 
 def _prominences(x: np.ndarray, o: Outside, amount: float) -> np.ndarray:
-    """Prominences for the screen. amount 0: as faint as they are beside the disk."""
-    if amount <= 0:
-        return np.clip(np.power(np.maximum(x, 0) / o.middle, 1 / 2.2) * 0.75, 0, 1).astype(np.float32)
+    """Prominences for the screen. amount 0: as faint as they are beside the disk, with the glow around it."""
+    if amount < LEAST:  # (from there on the glow is gone: on the way it fades, so that the slider does not jump)
+        faint = np.clip(np.power(np.maximum(x, 0) / max(o.middle, 1e-9), 1 / 2.2) * 0.75, 0, 1).astype(np.float32)
+        t = max(amount, 0.0) / LEAST
+        return faint if t == 0 else (1 - t) * faint + t * _prominences(x, o, LEAST)
     # below the noise it stays dark; the exponent brings up the faint outer parts, and what is brighter than usual is bent, not
     # cut
-    y = np.power(np.minimum(np.maximum(o.light - o.noise, 0) / max(o.top - o.noise, 1e-9), 4.0), 0.62)
-    y = 0.80 * min(1.3, 0.35 + 0.65 * amount) * y / (1 + 0.72 * np.maximum(y - 1, 0))
+    more = float(np.clip(amount - 1, 0, 1))
+    y = np.power(np.minimum(np.maximum(o.light - o.noise, 0) / max(o.top - o.noise, 1e-9), 4.0), 0.62 - 0.05 * more)
+    y = 0.80 * (0.35 + 0.65 * min(amount, 1.0) + 0.45 * more) * y / (1 + 0.72 * np.maximum(y - 1, 0))
     return np.clip(y, 0, 1).astype(np.float32)

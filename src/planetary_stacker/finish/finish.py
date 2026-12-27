@@ -46,6 +46,7 @@ STRENGTH_BASE = 16.0  # strength +1: the noise counted as 16 times weaker than m
 PAD = 32
 TABLE = 4097
 LAYER_SIZES = (1, 2, 4, 8, 16, 32)  # px: the detail each of the six layers holds
+MARGIN = 2.0  # blurs: how far inside a fitted limb the halves are compared (nearer, its misfit is taken for detail)
 SKY_LEAST = 2e-3  # of the object's brightness: what is fainter in the sky far from the object is taken for sky
 
 
@@ -135,7 +136,7 @@ class Finisher:
         lum0 = img.mean(axis=2)
         lit0, _ = disk.lit_mask(lum0 - float(np.percentile(lum0, 0.5)))
         alone = not st.surface  # an object in the sky: what lies apart from it (a moon, a date burnt in) is not counted
-        sky = light.sky_level(img, lit0)
+        sky, sky_at = light.sky_level(img, lit0), light.sky_area(lit0)
         given = (np.broadcast_to(np.asarray(st.black, np.float32).ravel(), (nc,)) if np.ndim(st.black) <= 1
                  else np.zeros(nc, np.float32))
         black = sky if sky is not None else given.copy()
@@ -189,10 +190,10 @@ class Finisher:
             outline, limb = (None if surface else st.outline), None
             if outline is not None:
                 free = disk.free_limb(lum, outline, level)
-                limb = disk.fit_limb(img, outline, base, use=free) if free.mean() > 0.6 else None
+                limb = disk.fit_limb(img, outline, base, use=free, sky=sky_at) if free.mean() > 0.6 else None
         else:
             outline = None if surface else disk.find_outline(lum, st.outline)
-            limb = disk.fit_limb(img, outline, base) if outline is not None else None
+            limb = disk.fit_disk(img, outline, base, sky_at) if outline is not None else None
         job.step(0.5)
         p["ringed"] = ringed
         p["outline"], p["limb"], p["surface"] = (limb.outline if limb else st.outline if ringed else outline), limb, surface
@@ -203,7 +204,7 @@ class Finisher:
         else:
             guess = base.fwhm(min(1, nc - 1))
         # the halves compared inside the lit part, well away from its edge
-        margin = float(np.clip(1.5 * guess, 3.0, 0.2 * math.sqrt(max(lit.sum(), 1.0))))
+        margin = float(np.clip((MARGIN if limb is not None else 1.5) * guess, 3.0, 0.2 * math.sqrt(max(lit.sum(), 1.0))))
         window = disk.soft_window(lit, margin, 2 * margin)
         if window.sum() < 150:
             window = disk.soft_window(lit, 1.0, 3.0)
@@ -254,6 +255,8 @@ class Finisher:
         for c, dc in enumerate(p["detail_c"]):
             if dc is not d:
                 dc.trust(blurs[c].otf(ring_k[:len(dc.freq)], c))
+        few = np.asarray(st.weight) < 0.7 * float(np.median(st.weight))
+        p["few"] = few if few.any() else None
         p["img"], p["a"], p["b"] = img, a, b
         p["certainty"] = detail_.certainty(ra.mean(axis=2), rb.mean(axis=2), window, d.detail_px)
         p["means"] = np.array([float(img[..., c][lit].sum()) for c in range(nc)])
@@ -291,14 +294,17 @@ class Finisher:
         return value
 
     # ------------------------------------------------------------------ step 2: sharpening
-    def cross_validation(self, align_colours: bool = True) -> dict:
+    def cross_validation(self, align_colours: bool = True, smear: bool = True) -> dict:
         """The check of the automatic strength: one half is filtered with each strength and compared with the other half's
         data, inside the disk. {"strength": [...], "error": [...], "best": strength with the smallest error}. The error is
         the mean square difference between the filtered half, seen through the blur again, and the other half."""
-        p = self.prepared(align_colours)
-        return self._step("cv", (align_colours,), lambda: _cross_validation(p["detail"]))
+        p = self.prepared(align_colours, None, smear)
+        return self._step("cv", (align_colours, smear), lambda: _cross_validation(p["detail"]))
 
-    def _sharpen(self, p: dict, s: FinishSettings) -> dict:
+    def _sharpen(self, p: dict, s: FinishSettings, layers: list[tuple[float, float]] | None = None,
+                 job: Job | None = None) -> dict:
+        """Everything up to the sky and the noise. layers: these six and nothing else (None: by the method of `s`)."""
+        job = job or Job()
         blurs = self._blurs(p, s)
         img, a, b, nc = p["img"], p["a"], p["b"], p["nc"]
         d = p["detail"]
@@ -306,18 +312,18 @@ class Finisher:
         # the rings are then sharpened as they are); for Saturn with open rings, for a Moon or a crescent against the sky and
         # wherever no disk was found: the model of plain edges
         by_limb = p.get("model_sharp") is not None
-        edges = None
-        if s.clean_limb and not by_limb and p["has_sky"] and not (s.auto and s.method == "none"):
-            edges = self._step("edges", (s.align_colours, s.psf_fwhm), lambda: _edge_model(p, blurs))
-        use_model = s.clean_limb and (by_limb or edges is not None) and not (s.auto and s.method == "none")
+        edges, plain = None, layers is None and s.method == "none"
+        measured = (s.align_colours, s.smear)
+        if s.clean_limb and not by_limb and p["has_sky"] and not plain:
+            edges = self._step("edges", (*measured, s.psf_fwhm), lambda: _edge_model(p, blurs))
+        use_model = s.clean_limb and (by_limb or edges is not None) and not plain
         if use_model:
             model_sharp = p["model_sharp"] if by_limb else edges[0]
-            if not by_limb:
-                model_blur = edges[1]
-            else:
-                model_blur = p["model_blur"] if s.psf_fwhm is None else p["limb"].through(model_sharp, blurs)
+            # (the disk as it is in the stack: through the blur measured on it, also when another blur is typed in for the
+            # detail. Through a wrong one it would leave a ring)
+            model_blur = p["model_blur"] if by_limb else edges[1]
             # the clean edge: as soft as the finest detail that is real, and never sharper than the pixels can show
-            soft = float(np.clip(d.detail_px / 2.27, 1.0, 6.0)) / 2.355
+            soft = _clean_edge(d)
             model_clean = cv2.GaussianBlur(model_sharp, (0, 0), soft)
             if model_clean.ndim == 2:
                 model_clean = model_clean[..., None]
@@ -328,8 +334,9 @@ class Finisher:
         out: dict = {"blurs": blurs, "past": False}
         shape = _padded_shape(img.shape[:2])
         mid = min(1, nc - 1)
-        if not s.auto or s.method == "none":
-            layers = _six(s.layers) if not s.auto else [(1.0, 0.0)] * wavelets.LAYERS
+        res_key = (*measured, use_model, by_limb, s.psf_fwhm if use_model and not by_limb else None)  # what `res` hangs on
+        if layers is not None or s.method == "none":
+            layers = layers or [(1.0, 0.0)] * wavelets.LAYERS
             if all(v == (1.0, 0.0) for v in layers):
                 sharp, nz = res.copy(), noise
             else:
@@ -337,7 +344,7 @@ class Finisher:
             out["layers"] = layers
             out["past"] = False
         else:
-            cv = self.cross_validation(s.align_colours)
+            cv = self.cross_validation(*measured)
             strength = float(s.strength) + float(np.clip(cv["best"], -0.5, 0.5))
             # the filter depends on the detail size alone: worked out for 4097 sizes and looked up for every place
             table_k = np.linspace(0.0, 0.7072, TABLE, dtype=np.float32)
@@ -345,7 +352,7 @@ class Finisher:
             index = self._step("index", (shape,), lambda: np.minimum(freq_grid(shape) * ((TABLE - 1) / 0.7072) + 0.5,
                                                                     TABLE - 1).astype(np.uint16))
             # the transforms of the pictures do not change with the strength: kept
-            fwd = self._step("transforms", (s.align_colours, use_model, by_limb, s.psf_fwhm if use_model else None),
+            fwd = self._step("transforms", res_key,
                              lambda: _pairs(_together([
                                  lambda v=v, c=c: np.fft.rfft2(_padded(np.ascontiguousarray(v[..., c]))[0])
                                  for c in range(nc) for v in (res, noise)])))
@@ -363,24 +370,24 @@ class Finisher:
             _together([lambda c=c: back(c, 1, nz) for c in range(nc)]
                       + ([] if s.method == "richardson-lucy" else [lambda c=c: back(c, 0, sharp) for c in range(nc)]))
             if s.method == "richardson-lucy":
-                rounds = self._step("rl_rounds", (s.align_colours, s.psf_fwhm, use_model, by_limb),
-                                    lambda: _rl_rounds(p, blurs[mid], mid, model_clean, res))
+                rounds = self._step("rl_rounds", (res_key, s.psf_fwhm),
+                                    lambda: _rl_rounds(p, blurs[mid], mid, model_clean, res, job.part(0.0, 0.4)))
                 n = int(np.clip(round(max(rounds["best"], 1) * 1.5 * 3.0 ** s.strength), 1, 120))
                 for c in range(nc):
                     start = np.maximum((model_clean[..., c] if use_model else 0.0) + res[..., c], 1e-6)
-                    x = richardson_lucy(np.maximum(img[..., c], 0.0), blurs[c], c, start, n)
+                    x = richardson_lucy(np.maximum(img[..., c], 0.0), blurs[c], c, start, n,
+                                        lambda i, _seen, c=c: job.step(0.4 + 0.6 * (c + i / n) / nc))
                     sharp[..., c] = x - (model_clean[..., c] if use_model else 0.0)
                 out["rounds"], out["rounds_found"] = n, rounds
-            fit = self._step("closest", (s.align_colours, use_model, by_limb, s.psf_fwhm if use_model else None),
+            fit = self._step("closest", res_key,
                              lambda: wavelets.Closest([f[0].real ** 2 + f[0].imag ** 2 for f in fwd]))
             some = index[::fit.step, ::fit.step]
             wants = [g[some] for g in gains]
-            amounts = fit.amounts(wants, bool(s.linked), self._cache.get("linked_start"))
-            if s.linked:
-                self._cache["linked_start"] = amounts
-            out["layers"] = [
-                (round(v, 3), round(0.5 * float(s.denoise) * NOISE_BY_LAYER[j], 3) if j < len(NOISE_BY_LAYER) else 0.0)
-                for j, v in enumerate(amounts)]
+            amounts = fit.amounts(wants)
+            if s.linked:  # (searched from the plain ones: the answer hangs on the start a little, so it is always the same)
+                amounts = fit.amounts(wants, True, amounts)
+            out["layers"] = [(round(v, 3), round(0.5 * NOISE_BY_LAYER[j], 3) if j < len(NOISE_BY_LAYER) else 0.0)
+                             for j, v in enumerate(amounts)]
             out["past"] = s.strength > 0.05
             out["strength_used"] = strength
             # (who asks for more than the data allow gets it; and not on a surface: craters and shadows are strong edges
@@ -395,28 +402,46 @@ class Finisher:
             # what runs along the limb in the rest is the model's small misfit: it stays as it was, unsharpened
             sharp = sharp - p["limb"].along_limb(sharp - res, min(2.5 * width, 0.3 * radius), min(8.0 * width, 0.6 * radius))
             sharp = sharp + model_clean
-        out["sharp"], out["noise"] = sharp, nz
+        out["sharp"], out["noise"], out["model"] = sharp, nz, model_clean
         inside = p["window"] > 0.5
         out["noise_rms"] = float(np.sqrt(np.mean(nz[inside] ** 2))) if inside.any() else 0.0
         out["clean"] = ("disk" if by_limb else "edges") if use_model else "none"
+        out["mask"] = edges[2] if use_model and not by_limb else None
         return out
 
     # ------------------------------------------------------------------ step 3: noise, place by place
     @staticmethod
-    def _sky_emptied(x: np.ndarray, n: np.ndarray, sh: dict, p: dict) -> np.ndarray:
+    def _sky_emptied(x: np.ndarray, n: np.ndarray, sh: dict, bal: np.ndarray, p: dict) -> tuple[np.ndarray, np.ndarray | None]:
+        """The sharpened picture (balanced; n: its noise) with the sky empty beside the object, and how much of it was kept
+        at each place, 0..1 (None: all of it). Where a model of the object's edge was taken out before sharpening, the light
+        falls off as the model's clean edge does, and only what the sharpening made of the rest is faded out: cut off itself,
+        the edge would end in a row of specks."""
         if not p["has_sky"] or p["surface"]:  # on a surface the dark side is no empty sky: the terminator fades into it
-            return x
+            return x, None
         mid = min(1, p["nc"] - 1)
-        obj = None
-        if sh.get("clean") == "disk":
-            # the fitted disk and the foot of its clean edge: cut along the outline, not along a level of brightness (that
-            # lies further in where a dark belt meets the limb, and the limb would look many-sided)
+        model, blur_px = sh.get("model"), sh["blurs"][mid].fwhm(mid)
+        if model is None:
+            kept = _sky_kept(_mean(x), _mean(n), p["level"], blur_px, few=p["few"])
+            return x * kept, kept
+        lost = 0.0
+        if sh["clean"] == "disk":  # (along the outline, not along a level of brightness: that lies further in where a dark
+            # belt meets the limb, and the limb would look many-sided. Each colour's disk has its own size)
             limb = p["limb"]
-            o = limb.outline
-            soft = float(np.clip(p["detail"].detail_px / 2.27, 1.0, 6.0)) / 2.355
-            most = max(limb._size(c) for c in range(p["nc"]))
-            obj = limb._grid(x.shape[:2], 1)[0] < most * (1.0 + (1.0 * soft + 0.5) / (o.radius * math.sqrt(o.ratio)))
-        return x * _sky_kept(_mean(x), _mean(n), p["level"], sh["blurs"][mid].fwhm(mid), obj)[..., None]
+            beyond = np.dstack([limb.beyond(x.shape[:2], c) for c in range(p["nc"])])
+            outside = beyond > 0
+            if limb.lit is not None:  # the dark side of the disk is as empty as the sky
+                day = cv2.GaussianBlur(_mean(x), (0, 0), 1.0) > 0.06 * p["level"]
+                beyond = np.maximum(beyond, _away(day & ~outside.all(axis=2))[..., None])
+            lost = float(np.max(limb.lost)) if limb.lost else 0.0
+        else:
+            beyond = _away(sh["mask"])[..., None] - 0.5
+            outside = beyond > 0
+        rest = _mean(x - model * bal)
+        if sh["clean"] == "edges":  # (the disk model knows how far the blur's light reaches; here it is measured)
+            rest = rest - _glow(rest, beyond[..., 0])
+        kept = _sky_kept(rest, _mean(n), p["level"], blur_px, beyond, max(1.5, 2.5 * _clean_edge(p["detail"])),
+                         2.0 * lost, p["few"])
+        return x * kept + model * bal * ((1.0 - kept) * outside), kept
 
     @staticmethod
     def _plain_rim(x: np.ndarray, sh: dict, p: dict) -> np.ndarray:
@@ -441,6 +466,8 @@ class Finisher:
         t = np.clip((rho - (start - 0.5 * depth)) / (0.5 * depth), 0, 1)
         u = np.clip((rho - (1.0 + 2.0 * depth)) / depth, 0, 1)
         w = (t * t * (3 - 2 * t)) * (1 - u * u * (3 - 2 * u))
+        if limb.lit is not None:
+            w = w * limb.lit_at(x.shape[:2])
         if not (w > 0).any():
             return x
         # the same direction, three quarters of a depth inside the rim's start
@@ -457,12 +484,14 @@ class Finisher:
 
     def _layers_for_noise(self, sh: dict, bal: np.ndarray, p: dict) -> dict:
         n = sh["noise"] * bal
-        x = self._plain_rim(self._sky_emptied(sh["sharp"] * bal, n, sh, p), sh, p)
+        x, sky = self._sky_emptied(sh["sharp"] * bal, n, sh, bal, p)
+        x = self._plain_rim(x, sh, p)
+        n = n if sky is None else n * sky
         count = len(NOISE_BY_LAYER)
         if x.shape[2] == 1:
             lay, rest = wavelets.split(x[..., 0], count)
             nlay, _ = wavelets.split(n[..., 0], count)
-            return {"x": x, "lum": (lay, rest, [wavelets.local_power(v, j) for j, v in enumerate(lay)],
+            return {"x": x, "sky": sky, "lum": (lay, rest, [wavelets.local_power(v, j) for j, v in enumerate(lay)],
                                     [wavelets.local_power(v, j) for j, v in enumerate(nlay)])}
         lum, nlum = _mean(x), _mean(n)
 
@@ -474,7 +503,7 @@ class Finisher:
         (lay, rest, power), npower, (clay, crest, cpower), cnpower = _together([
             lambda: layers(lum, True), lambda: layers(nlum, False),
             lambda: layers(x - lum[..., None], True), lambda: layers(n - nlum[..., None], False)])
-        return {"x": x, "lum": (lay, rest, power, npower), "chroma": (clay, crest, cpower, cnpower)}
+        return {"x": x, "sky": sky, "lum": (lay, rest, power, npower), "chroma": (clay, crest, cpower, cnpower)}
 
     @staticmethod
     def _denoised(parts: dict, amount: float) -> np.ndarray:
@@ -489,25 +518,28 @@ class Finisher:
             return out
 
         if "chroma" not in parts:
-            return kept(parts["lum"], 1.0)[..., None]
-        # colour noise shows as blotches long before brightness noise does: taken out more firmly
-        lum, chroma = _together([lambda: kept(parts["lum"], 1.0), lambda: kept(parts["chroma"], 1.6)])
-        chroma += lum[..., None]
-        return chroma
+            out = kept(parts["lum"], 1.0)[..., None]
+        else:
+            # colour noise shows as blotches long before brightness noise does: taken out more firmly
+            lum, out = _together([lambda: kept(parts["lum"], 1.0), lambda: kept(parts["chroma"], 1.6)])
+            out += lum[..., None]
+        if parts["sky"] is None:
+            return out
+        # (the emptied sky has no noise left; layers taken out beside the limb would leave a glow there)
+        return parts["x"] + (out - parts["x"]) * parts["sky"]
 
     # ------------------------------------------------------------------ all of it
     def linear(self, settings: FinishSettings | None = None, job: Job | None = None) -> tuple[np.ndarray, FinishSettings, dict]:
         """The picture sharpened, noise taken out and balanced, still linear and with the sky at 0 (the shape of the stack's
         image); the settings as used; and the notes. For the bench and for parts that go on working with it."""
+        return self._linear(settings, job)[:3]
+
+    def _linear(self, settings: FinishSettings | None, job: Job | None) -> tuple[np.ndarray, FinishSettings, dict, tuple]:
+        """`linear`, and a key that says which picture it is."""
         s = settings or FinishSettings()
         job = job or Job()
         p = self.prepared(s.align_colours, job.part(0.0, 0.6), s.smear)
         job.step(0.6, "Sharpening")
-        layers_key = tuple(map(tuple, _six(s.layers))) if not s.auto else None
-        key1 = (s.align_colours, s.smear, s.auto, round(float(s.strength), 4), s.psf_fwhm, s.method, s.clean_limb, layers_key,
-                bool(s.linked))
-        sh = self._step("sharpen", key1, lambda: self._sharpen(p, s))
-        job.step(0.8, "Taking out noise")
         nc = p["nc"]
         if nc == 3:
             if s.balance is not None:
@@ -517,20 +549,35 @@ class Finisher:
         else:
             bal, bal_from = [1.0], "one colour"
         balv = np.array(bal, np.float32)
-        key2 = key1 + (tuple(round(v, 5) for v in bal),)
-        if s.auto and s.method != "none":
-            parts = self._step("noise_layers", key2, lambda: self._layers_for_noise(sh, balv, p))
-            x = self._step("denoised", key2 + (round(float(s.denoise), 4),), lambda: self._denoised(parts, float(s.denoise)))
+        if s.auto or s.method != "none":
+            x, sh, key = self._found(p, s, balv, job)
+        layers, past = _six(s.layers), False
+        if s.auto:
+            layers, past = sh["layers"], sh["past"]
+        elif s.method == "none":
+            x, sh, key = self._by_layers("sharpen", p, s, layers, balv)
         else:
-            # (by hand the sky is emptied with "clean limb" only: without it the layers are all that is done; and not at all
-            # for the unsharpened picture, where there is nothing to clean)
-            x = self._step("by_hand", key2,
-                           lambda: self._plain_rim(self._sky_emptied(sh["sharp"] * balv, sh["noise"] * balv, sh, p), sh, p)
-                           if s.clean_limb and not s.auto else sh["sharp"] * balv)
+            # By hand begins where Auto ends. Six numbers cannot follow Auto's filter at every size of detail, so what the
+            # six that come closest leave of Auto's picture is added: all of it at the start, less the nearer the amounts
+            # are to 1 (nothing sharpened), and none there. Without it the picture would jump when Auto is switched off
+            job.step(0.9)
+            begin = sh["layers"]
+            if s.layers is None:
+                layers = begin
+            if layers == begin:
+                past = sh["past"]
+            else:
+                a0, a1 = (np.array([v[0] for v in w]) - 1.0 for w in (begin, layers))
+                part = float(np.clip((a0 @ a1) / max(float(a0 @ a0), 1e-9), 0, 1))
+                found = x
+                x, _, hand_key = self._by_layers("hand", p, s, layers, balv)
+                if part > 0:
+                    x = x + part * (found - self._by_layers("hand_begin", p, s, begin, balv)[0])
+                key = (key, hand_key)
         d = p["detail"]
         blur_mid = sh["blurs"][min(1, nc - 1)]
         fwhm_px = blur_mid.fwhm(min(1, nc - 1))
-        used = replace(s, psf_fwhm=fwhm_px * (p["scale"] or 1.0), layers=[list(v) for v in sh["layers"]],
+        used = replace(s, psf_fwhm=fwhm_px * (p["scale"] or 1.0), layers=[list(v) for v in layers],
                        balance=bal if nc == 3 else None)
         info = {
             "blur_px": fwhm_px, "blur_from": blur_mid.source, "blur_shape": blur_mid.shape,
@@ -542,21 +589,48 @@ class Finisher:
             "limb_model": p["limb"] is not None, "clean_edges": sh["clean"], "surface": p["surface"], "halves": p["halves"],
             "colour_shift_px": [list(map(float, v)) for v in p["shifts"]], "balance_from": bal_from,
             "smear_px": [list(map(float, v)) for v in p["smear"]],
-            "black": [float(v) for v in p["black"]], "past_agreement": bool(sh["past"]),
+            "black": [float(v) for v in p["black"]], "past_agreement": bool(past),
             "noise": sh["noise_rms"],
         }
         if "rounds" in sh:
             info["richardson_lucy_rounds"] = sh["rounds"]
         if "strength_used" in sh:
-            info["cross_validation"] = self.cross_validation(s.align_colours)
+            info["cross_validation"] = self.cross_validation(s.align_colours, s.smear)
         out = x[..., 0] if nc == 1 else x
-        return out, used, info
+        return out, used, info, key
+
+    def _found(self, p: dict, s: FinishSettings, bal: np.ndarray, job: Job) -> tuple[np.ndarray, dict, tuple]:
+        """The picture as Auto makes it: (balanced and without noise, what `_sharpen` gave, its key)."""
+        key = (s.align_colours, s.smear, round(float(s.strength), 4), s.psf_fwhm, s.method, s.clean_limb, bool(s.linked))
+        sh = self._step("sharpen", key, lambda: self._sharpen(p, s, job=job.part(0.6, 0.8)))
+        job.step(0.8, "Taking out noise")
+        key = (*key, *(round(float(v), 5) for v in bal))
+        if s.method == "none":  # (nothing was sharpened: there is nothing to clean)
+            return sh["sharp"] * bal, sh, key
+        parts = self._step("noise_layers", key, lambda: self._layers_for_noise(sh, bal, p))
+        key = (*key, round(float(s.denoise), 4))
+        return self._step("denoised", key, lambda: self._denoised(parts, float(s.denoise))), sh, key
+
+    def _by_layers(self, name: str, p: dict, s: FinishSettings, layers: list[tuple[float, float]],
+                   bal: np.ndarray) -> tuple[np.ndarray, dict, tuple]:
+        """The same made with six layers and nothing else. `denoise` lessens or strengthens the noise removal of all six."""
+        six = [(a, d * float(s.denoise)) for a, d in layers]
+        key = ("layers", s.align_colours, s.smear, s.psf_fwhm, s.clean_limb, bool(s.linked), *six)
+        sh = self._step(name, key, lambda: self._sharpen(p, s, six))
+        key = (*key, *(round(float(v), 5) for v in bal))
+
+        def make() -> np.ndarray:
+            if not s.clean_limb:  # the sky is emptied with "clean limb" only: without it the layers are all that is done
+                return sh["sharp"] * bal
+            return self._plain_rim(self._sky_emptied(sh["sharp"] * bal, sh["noise"] * bal, sh, bal, p)[0], sh, p)
+
+        return self._step(name + "_done", key, make), sh, key
 
     def finish(self, settings: FinishSettings | None = None, job: Job | None = None) -> Picture:
         """The finished picture for these settings."""
         s = settings or FinishSettings()
         job = job or Job()
-        x, used, info = self.linear(s, job.part(0.0, 0.85))
+        x, used, info, key = self._linear(s, job.part(0.0, 0.85))
         job.step(0.85, "Colour and light")
         p = self.prepared(s.align_colours, None, s.smear)
         lit, limb = p["lit"], p["limb"]
@@ -566,7 +640,7 @@ class Finisher:
             dark = np.dstack([limb.darkening(lit.shape, c) for c in range(p["nc"])])
             x = x / np.power(dark if x.ndim == 3 else dark[..., 0], float(s.even_limb))
         x = colour_.saturate(x, float(s.saturation)) if x.ndim == 3 else x
-        key = (self._cache.get("denoised", self._cache.get("by_hand", (None,)))[0], s.black, s.even_limb, s.saturation)
+        key = (key, s.black, s.even_limb, s.saturation)
         white = float(s.white) if s.white else self._step("white", key, lambda: light.white_level(x, lit))
         gamma = float(s.gamma) if s.gamma else (light.GAMMA_SURFACE if p["surface"] else light.GAMMA)
         screen = light.tone(x, white, gamma)
@@ -588,14 +662,13 @@ class Finisher:
     def before(self, used: FinishSettings) -> np.ndarray:
         """The picture without sharpening, 0..1, with the light and colour of a finished picture. used: that picture's
         `settings` (its black, white, gamma and colour balance are in them)."""
-        return self.finish(replace(used, method="none", denoise=0.0)).image
+        return self.finish(replace(used, auto=True, method="none", denoise=0.0)).image
 
     def by_hand(self, settings: FinishSettings | None = None) -> tuple[FinishSettings, float]:
-        """For switching Auto off without a jump: (the settings with `auto` off and the six layers that come closest to
-        what Auto does with these settings, how far the two pictures are apart). The distance is the root mean square
-        difference of the finished pictures on the object, as a part of the root mean square of what the sharpening changed
-        there (0: the same picture, 1: as far from Auto as the unsharpened picture is). Six numbers cannot follow the
-        automatic filter at every detail size, so it is not 0. `linked` of the settings is kept."""
+        """For switching Auto off: (the settings with `auto` off and the six layers that come closest to what Auto does with
+        these settings, how far the two pictures are apart). The distance is the root mean square difference of the finished
+        pictures on the object, as a part of the root mean square of what the sharpening changed there: 0, the same picture
+        (1 would be as far from Auto as the unsharpened picture is). `linked` of the settings is kept."""
         s = replace(settings or FinishSettings(), auto=True)
         auto = self.finish(s)
         hand_s = replace(s, auto=False, layers=[list(v) for v in auto.settings.layers])
@@ -649,6 +722,34 @@ def finish(stack: Stack, settings: FinishSettings | None = None, job: Job | None
 
 
 # ---------------------------------------------------------------------- helpers
+def _clean_edge(d: detail_.Detail) -> float:
+    """How soft (sigma, px) a model's clean edge is made."""
+    return float(np.clip(d.detail_px / 2.27, 1.0, 6.0)) / 2.355
+
+
+def _away(obj: np.ndarray) -> np.ndarray:
+    """How far each place is from the object (a mask), px; 0 inside it."""
+    pad = np.ones((obj.shape[0] + 2, obj.shape[1] + 2), np.uint8)
+    pad[1:-1, 1:-1] = ~obj
+    return cv2.distanceTransform(pad, cv2.DIST_L2, 5)[1:-1, 1:-1]
+
+
+def _glow(lum: np.ndarray, beyond: np.ndarray, reach: int = 60) -> np.ndarray:
+    """The light of the blur's wings round an object, (h, w): the middle value at each distance from it, falling outwards. A
+    moon or a ring is only a small part of the places at its distance and does not count."""
+    y, x = np.nonzero((beyond > 0) & (beyond < reach))
+    if not len(y):
+        return np.zeros_like(lum)
+    at = beyond[y, x].astype(np.int32)
+    order = np.argsort(at, kind="stable")
+    ends = np.searchsorted(at[order], np.arange(reach + 1))
+    v = lum[y, x][order]
+    middle = np.array([np.median(v[a:b]) if b > a else np.nan for a, b in zip(ends[:-1], ends[1:])])
+    middle = np.where(np.isfinite(middle), middle, 0.0)
+    middle = np.append(np.minimum.accumulate(np.maximum(middle, 0.0)), 0.0)
+    return np.where(beyond > 0, np.interp(beyond, np.arange(reach + 1) + 0.5, middle), 0.0).astype(np.float32)
+
+
 def _edge_start(p: dict, blurs: list[Blur]) -> dict:
     """What the model of edges is made from: a first, plain sharpening, and the brightness just inside every place."""
     img, nc, d = p["img"], p["nc"], p["detail"]
@@ -677,20 +778,20 @@ def _edge_mask(e: dict, part: float = 0.5) -> np.ndarray | None:
     None when there is nothing to model."""
     mask = np.clip(0.5 + (e["lum"] - part * e["inside"]) / e["slope"], 0, 1)
     mask = np.where(e["inside"] > e["floor"], mask, 0.0).astype(np.float32)
-    # specks are no object: what the first sharpening left beside an edge
-    count, labels, stats, _ = cv2.connectedComponentsWithStats((mask > 0.5).astype(np.uint8), connectivity=8)
-    small = np.nonzero(stats[:, cv2.CC_STAT_AREA] < max(12.0, 2 * e["width"] ** 2))[0]
-    if len(small):
-        speck = np.isin(labels, small[small > 0])
-        mask[cv2.dilate(speck.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = 0.0
+    # specks are no object: what the first sharpening left beside an edge. Nor are places that are half an object and do not
+    # border on a whole one: they would come out as dots in the sky
+    _, labels, stats, _ = cv2.connectedComponentsWithStats((mask > 0.5).astype(np.uint8), connectivity=8)
+    large = stats[:, cv2.CC_STAT_AREA] >= max(12.0, 2 * e["width"] ** 2)
+    large[0] = False
+    mask[cv2.dilate(large[labels].astype(np.uint8), np.ones((5, 5), np.uint8)) == 0] = 0.0
     if mask.sum() < 30 or mask.mean() > 0.97:
         return None
     return mask
 
 
-def _edge_model(p: dict, blurs: list[Blur], part: float = 0.5) -> tuple[np.ndarray, np.ndarray] | None:
+def _edge_model(p: dict, blurs: list[Blur], part: float = 0.5) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """A model of the picture's sharp edges against the sky, for objects that are no plain disk: (sharp, seen through the
-    blur), each (h, w, colours). None when there is nothing to model.
+    blur), each (h, w, colours), and where the object is (h, w). None when there is nothing to model.
 
     The object is taken to be a shape with a sharp outline and a smooth brightness inside. The outline is found on a first,
     plain sharpening: where the brightness passes half of what it is just inside. The
@@ -710,7 +811,7 @@ def _edge_model(p: dict, blurs: list[Blur], part: float = 0.5) -> tuple[np.ndarr
     seen = np.empty_like(img)
     for c in range(nc):
         seen[..., c] = _filtered(np.ascontiguousarray(sharp[..., c]), blurs[c].otf(e["k"], c))
-    return sharp, seen
+    return sharp, seen, mask > 0.5
 
 
 HELD = 0.1  # how far past a strong edge's two sides the sharpened picture may go, of the step between them
@@ -742,34 +843,55 @@ def _held(sharp: np.ndarray, plain: np.ndarray, width: float, inside: np.ndarray
     return out
 
 
-def _sky_kept(lum: np.ndarray, noise: np.ndarray, level: float, blur_px: float, obj: np.ndarray | None = None) -> np.ndarray:
-    """How much of the sharpened picture to keep at each place, 0..1: all of the object; nothing in the sky right beside it
-    (there the sky is known to be empty, and sharpening leaves faint arcs along any bright edge: the limb, Saturn's rings, a
-    crescent); obj: where the object is, when that is known better than by its brightness. Further out only what stands
-    five times above the noise, and is neither fainter than a five-hundredth of the object nor lost in the unevenness of
-    the sky (moons stay, grain, a camera's pattern and the last glow go)."""
-    bright = cv2.GaussianBlur(lum, (0, 0), 1.0) > 0.06 * level  # (with a fitted disk too: rings beside it stay)
-    obj = (bright if obj is None else obj | bright).astype(np.uint8)
-    pad = np.ones((obj.shape[0] + 2, obj.shape[1] + 2), np.uint8)
-    pad[1:-1, 1:-1] = 1 - obj
-    away = cv2.distanceTransform(pad, cv2.DIST_L2, 5)[1:-1, 1:-1]  # px from the object, 0 inside it
+def _sky_kept(lum: np.ndarray, noise: np.ndarray, level: float, blur_px: float,
+              beyond: np.ndarray | None = None, width: float = 2.0, least: float = 0.0,
+              few: np.ndarray | None = None) -> np.ndarray:
+    """How much of the sharpened picture to keep at each place and in each colour, 0..1 (h, w, colours or 1): all of the
+    object; nothing in the sky right beside it (there the sky is known to be empty, and sharpening leaves faint arcs along any
+    bright edge: the limb, Saturn's rings, a crescent). Further out only what stands five times above the noise, and is
+    neither fainter than a five-hundredth of the object nor lost in the unevenness of the sky (moons stay, grain, a camera's
+    pattern and the last glow go).
+
+    beyond: (h, w, colours or 1) how far each place is outside the object, px, where that is known better than by its
+    brightness; `width` px outside nothing of it is left. `lum` is then what the picture has besides that object (rings,
+    moons). least: what is fainter than this is sky. few: where only few frames lie on each other (the stack's border): the
+    sky has another level there when haze drifted through, and only what stands out from that is kept."""
+    soft = cv2.GaussianBlur(lum, (0, 0), 1.0)
+    border = np.float32(0.0)  # what is not above this there is the border's sky
+    if few is not None:
+        there = soft[few] if beyond is None else soft[few & (beyond.min(axis=2) > 2.0 * width)]
+        there = there[there < 0.3 * level]
+        if there.size > 50:
+            usual = float(np.median(there))
+            border = np.where(few, usual + 5.0 * 1.4826 * float(np.median(np.abs(there - usual))), 0.0).astype(np.float32)
+    bright = soft > np.maximum(0.06 * level, border)
+    if beyond is not None and bright.any():  # (what lies along the object's edge only is no thing of its own)
+        _, labels = cv2.connectedComponents(bright.astype(np.uint8), connectivity=8)
+        apart = np.bincount(labels.ravel(), weights=(beyond.min(axis=2) > 2.0 * width).ravel()) > 0
+        apart[0] = False
+        bright = apart[labels]
+    away = _away(bright)  # px from the object, 0 inside it
     t = np.clip((away - 0.5) / 2.0, 0, 1)
-    beside = t * t * (3 - 2 * t)
+    beside = (t * t * (3 - 2 * t))[..., None]
+    if beyond is not None:
+        t = np.clip(beyond / width, 0, 1)
+        beside = np.minimum(beside, t * t * (3 - 2 * t))
+        away = np.minimum(away, np.maximum(beyond.min(axis=2), 0))
     have = cv2.GaussianBlur(lum * lum, (0, 0), 2.5)
     chance = cv2.GaussianBlur(noise * noise, (0, 0), 8.0)
     sure = np.clip((have - 25.0 * chance) / np.maximum(have, 1e-30), 0, 1)
     # and a five-hundredth of the planet's brightness: the last of the planet's own glow is fainter, and would stay as a ring
     # of specks where the emptied sky beside the planet ends. And five times what the sky itself varies by from place to
     # place: a camera's pattern of columns is the same in both halves, so the halves do not call it noise
-    soft = cv2.GaussianBlur(lum, (0, 0), 1.0)
     reach = max(3.0, 2.5 * blur_px)
-    least = SKY_LEAST * level
+    least = max(least, SKY_LEAST * level, 1e-12)
     out = soft[away > 3.0 * reach]
     if out.size > 500:
         least = max(least, 5.0 * 1.4826 * float(np.median(np.abs(out - np.median(out)))))
+    least = np.maximum(least, border)
     sure = sure * np.clip((cv2.dilate(soft, np.ones((5, 5), np.uint8)) - least) / least, 0, 1)
     far = np.clip((away - reach) / max(reach / 2, 1.0), 0, 1)
-    return (1.0 - beside * (1.0 - sure * far)).astype(np.float32)
+    return (1.0 - beside * (1.0 - sure * far)[..., None]).astype(np.float32)
 
 
 def _six(layers: list | None) -> list[tuple[float, float]]:
@@ -823,7 +945,7 @@ def richardson_lucy(data: np.ndarray, blur: Blur, channel: int, start: np.ndarra
     return x[PAD:PAD + h, PAD:PAD + w].astype(np.float32)
 
 
-def _rl_rounds(p: dict, blur: Blur, channel: int, model_clean: np.ndarray | None, res: np.ndarray) -> dict:
+def _rl_rounds(p: dict, blur: Blur, channel: int, model_clean: np.ndarray | None, res: np.ndarray, job: Job) -> dict:
     """How many rounds of Richardson-Lucy: half A is sharpened round by round, and after each round compared, seen through the
     blur again, with half B inside the disk. The rounds stop where that error grows."""
     a, b, window = p["a"][..., channel], p["b"][..., channel], p["window"]
@@ -832,6 +954,7 @@ def _rl_rounds(p: dict, blur: Blur, channel: int, model_clean: np.ndarray | None
     errors: list[float] = []
 
     def watch(i: int, seen: np.ndarray) -> bool:
+        job.step(i / 60)
         errors.append(float(np.sum(window * (seen - b) ** 2) / max(float(window.sum()), 1e-9)))
         return len(errors) > 3 and errors[-1] > errors[-2] > errors[-3]
 

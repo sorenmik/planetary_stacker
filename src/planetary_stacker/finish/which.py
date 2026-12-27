@@ -23,9 +23,10 @@ USUAL = {True: 0.5, False: 0.2}  # the local contrast of the Sun's recipes in H-
 
 def finisher_for(stack: Stack):
     from ..mosaic.large import is_large
-    weight = np.asarray(stack.weight)
     if is_large(stack):
         return Large(stack)
+    stack = _numbers_only(stack)
+    weight = np.asarray(stack.weight)
     if stack.meta.get_value("object") == "sun":
         return Sun(stack)
     if weight.ndim == 2 and (weight > 0).any() and not (weight > 0).all():
@@ -33,12 +34,25 @@ def finisher_for(stack: Stack):
     return Finisher(stack)
 
 
+def _numbers_only(stack: Stack) -> Stack:
+    """Places that hold no number (a picture from another program can have them, at its borders mostly) become empty places:
+    one of them alone would make the whole result black."""
+    parts = {k: np.asarray(getattr(stack, k)) for k in ("image", "half_a", "half_b")}
+    if all(np.isfinite(np.sum(v, dtype=np.float64)) for v in parts.values()):
+        return stack
+    good = np.ones(parts["image"].shape[:2], bool)
+    for v in parts.values():
+        good &= np.isfinite(v) if v.ndim == 2 else np.isfinite(v).all(axis=2)
+    parts = {k: np.where(good if v.ndim == 2 else good[..., None], v, 0).astype(np.float32) for k, v in parts.items()}
+    return replace(stack, **parts, weight=np.where(good, stack.weight, 0).astype(np.float32))
+
+
 class _ByEye:
     versions = Finisher.versions  # (it only needs `finish`)
 
     def before(self, used: FinishSettings) -> np.ndarray:
         """The picture without sharpening, 0..1."""
-        return self.finish(replace(used, method="none", denoise=0.0)).image
+        return self.finish(replace(used, auto=True, method="none", denoise=0.0)).image
 
 
 class WithGaps(Finisher):
