@@ -115,8 +115,6 @@ class StackSettings:
     derotate: str = "off"  # "off" | "frames" (each frame turned to the stack's time while stacking)
     use_flat: bool = True
     use_dark: bool = True
-    method: str = "patches"  # "patches" | "flow" | "maximum" (experiments that must prove themselves on the bench)
-    device: str = "auto"  # "auto" | "cpu" | "gpu"
 
     def to_json(self) -> dict:
         return asdict(self)

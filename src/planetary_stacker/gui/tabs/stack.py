@@ -64,13 +64,7 @@ class StackTab(Tab):
         c.add(self.notes)
         self.go = button("▶ Stack it now", "Stack and sharpen this recording with these settings.\nKey: R", self.win.run_this,
                          main=True)
-        self.device = combo((("Graphics card if it helps", "auto"), ("Processor only", "cpu"), ("Graphics card", "gpu")),
-                            "What does the work. The result is the same.", self._device)
-        c.add(self.go, self.device, stretch=(0, 1))
-
-    def _device(self, v: str) -> None:
-        self.settings.device = v
-        self.session.change("Graphics card", stack={"device": v})
+        c.add(self.go, None)
 
     def refresh(self) -> None:
         s, p = self.stacking, self.piece
@@ -80,7 +74,6 @@ class StackTab(Tab):
         tick(self.turn, s.derotate == "frames")
         tick(self.flat, s.use_flat)
         tick(self.dark, s.use_dark)
-        pick(self.device, s.device)
         limit = backend.rotation_limit_s(p.meta, p.object, p.time) if p is not None else None
         length = getattr(p.info, "seconds", None) if p is not None else None
         if limit and length:

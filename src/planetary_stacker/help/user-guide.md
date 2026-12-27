@@ -157,8 +157,7 @@ The air bends the picture, each place differently. So the picture is aligned in 
   in a folder called `flats`, `darks` or `calibration` there, and in the folders of the days before and after. They are used
   only when they fit: the same camera, gain, binning and place on the sensor, and for a dark the same exposure. The card says
   what was used, or why not.
-* **This stack**: **▶ Stack it now** does the same as **▶ This one**. The list beside it is for a graphics card. This version
-  does all work on the processor, whatever you choose there.
+* **This stack**: **▶ Stack it now** does the same as **▶ This one**.
 
 ### Derotate
 
@@ -268,7 +267,8 @@ browsers and VLC play it, some phone apps do not.
 
 ### Save
 
-* **The finished picture**: **PNG, 16 bit**; **TIFF, 16 bit**; **JPEG**; **FITS, 32 bit**; for the Moon **Also with names, grid
+* **The finished picture**: **PNG, 16 bit**; **TIFF, 16 bit**; **JPEG**; **FITS, 32 bit** (this one holds the stack, not sharpened,
+  for astronomy programs); for the Moon **Also with names, grid
   and scale (PNG)**.
 * **To go on later**: **Everything needed to change it (.stacker)** holds the stack and all settings. Open it later and change
   what you like, without the recording. **The stack, not sharpened (TIFF, 16 bit)** is for other programs.
@@ -469,7 +469,7 @@ In the menu behind **⚙**:
 * **This is …** and **The time it was recorded…** correct what the files say.
 * **Settings…** opens the program's own settings: **Measure a recording as soon as it is chosen**, **Save the files after
   stacking**, **Open the last night at the start**, **A sound when long work is done**, **Look for a newer version once a day**,
-  **Done by** (this version always uses the processor), and **Show how high the planet stood** with **Latitude** and
+  and **Show how high the planet stood** with **Latitude** and
   **Longitude**. The place stays on your computer. It is never written into a picture.
 
 ## 10. The command line

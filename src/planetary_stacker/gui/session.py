@@ -189,7 +189,6 @@ class Session(QObject):
         if r is not None:
             p.stack_settings, p.finish_settings, p.recipe_name = replace(r.stack), replace(r.finish), ""
             p.given = r.finish
-        p.stack_settings = replace(p.stack_settings, device=self.settings.device)
         return p
 
     def recipe_of(self, p: Piece):
@@ -394,7 +393,7 @@ class Session(QObject):
             _say(p)
             r = self.recipe_of(p)
             if r is not None and p.stack is None:
-                p.stack_settings, p.finish_settings = replace(r.stack, device=self.settings.device), replace(r.finish)
+                p.stack_settings, p.finish_settings = replace(r.stack), replace(r.finish)
         if self.object not in ("", key):
             self.object = ""
         self._fill_order()

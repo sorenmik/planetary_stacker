@@ -44,7 +44,6 @@ class Settings:
     update_latest_url: str = ""
     update_skip: str = ""
     # the work
-    device: str = "auto"  # "auto" | "cpu" | "gpu"
     recipe: str = ""  # the last one used
     # where the telescope stood, for the planet's height (only kept on this computer)
     site_known: bool = False

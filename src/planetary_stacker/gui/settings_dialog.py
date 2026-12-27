@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
 
-from .widgets import Card, PointSpinBox, check, combo, copy_tips_to_labels, note, pick, tip
+from .widgets import Card, PointSpinBox, check, copy_tips_to_labels, note, tip
 
 
 class SettingsDialog(QDialog):
@@ -28,12 +28,6 @@ class SettingsDialog(QDialog):
                  "Asks GitHub which version is the newest. Nothing else is sent.")):
             self.boxes[name] = check(text, t, getattr(settings, name))
             c.add(self.boxes[name])
-        lay.addWidget(c)
-        c = Card("THE WORK")
-        self.device = combo((("Graphics card if it helps", "auto"), ("Processor only", "cpu"), ("Graphics card", "gpu")),
-                            "What does the work. The result is the same.")
-        pick(self.device, settings.device)
-        c.field("Done by", self.device)
         lay.addWidget(c)
         c = Card("WHERE THE TELESCOPE STANDS")
         self.site = check("Show how high the planet stood",
@@ -65,6 +59,5 @@ class SettingsDialog(QDialog):
         s = self.settings
         for name, w in self.boxes.items():
             setattr(s, name, w.isChecked())
-        s.device = self.device.currentData()
         s.site_known, s.latitude, s.longitude = self.site.isChecked(), self.lat.value(), self.lon.value()
         super().accept()

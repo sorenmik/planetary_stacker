@@ -565,10 +565,7 @@ class MainWindow(QMainWindow):
     def _like(p: Piece, r) -> bool:
         if p.kind != "recording":  # (made from others: only its look can be set)
             return p.finish_settings == r.finish
-        a, b = dict(p.stack_settings.__dict__), dict(r.stack.__dict__)
-        a.pop("device")
-        b.pop("device")
-        return a == b and p.finish_settings == r.finish
+        return p.stack_settings == r.stack and p.finish_settings == r.finish
 
     def _recipe_picked(self, d) -> None:
         p = self.session.current
@@ -578,7 +575,7 @@ class MainWindow(QMainWindow):
              next((s for s in backend.built_in_recipes(p.object) if s.name == d[1]), None))
         if r is not None:
             # (of what is made already only the look can be set)
-            stack = {**r.stack.__dict__, "device": self.settings.device} if p.kind == "recording" else None
+            stack = dict(r.stack.__dict__) if p.kind == "recording" else None
             p.given = r.finish
             self.session.change("Recipe", stack=stack, finish=dict(r.finish.__dict__), recipe_name=d[1])
 
@@ -675,8 +672,6 @@ class MainWindow(QMainWindow):
     def show_settings(self) -> None:
         d = SettingsDialog(self, self.settings)
         if d.exec():
-            for p in self.session.pieces.values():
-                p.stack_settings.device = self.settings.device
             self.settings.save()
             if self.session.opened:
                 self.refresh_night()
@@ -1189,9 +1184,6 @@ class MainWindow(QMainWindow):
                 parts.append(f"{scale:.4f}″/px")
             if p.time is not None:
                 parts.append(f"{datetime.fromtimestamp(p.time, timezone.utc):%H:%M:%S} UT")
-            device = st.info.get("device") if st is not None else None
-            if device:
-                parts.append(f"{'graphics card' if device == 'gpu' else 'processor'}")
         self.facts.setText(" · ".join(parts))
 
     # -- night mode, help, report ----------------------------------------------------------------------------------

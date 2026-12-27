@@ -174,11 +174,11 @@ def test_the_numbers_are_those_of_the_code():
 
 
 def test_what_the_documents_say_has_no_effect_has_none():
-    """The graphics card. When it works, this fails: then say so in the user guide (Stack, settings). And the methods of
+    """The graphics card. When it works, this fails: then say so in “Known limits”, and give the user the choice. And the methods of
     aligning that lost on the bench: when one comes back, the Align tab needs a choice again, and the guide a sentence."""
     work = [f for folder in ("core", "geometry", "finish") for f in (PACKAGE / folder).glob("*.py")] + [PACKAGE / "pipeline.py"]
     code = {f.name: f.read_text(encoding="utf-8") for f in work}
-    for name in ("settings.device", "s.device", "GPU", "cv2.UMat"):
+    for name in ("GPU", "cv2.UMat"):
         assert not [f for f, c in code.items() if name in c], f"{name}: a graphics card is used now"
     stacking = "".join(c for f, c in code.items() if (PACKAGE / "core" / f).exists() or f == "pipeline.py")
     assert not re.search(r"\b(s|settings|stack)\.method\b", stacking), "there are several methods of aligning now"

@@ -392,7 +392,9 @@ def strip(truth: Truth, e: Entry, frame: np.ndarray | None = None, size: int = 3
         panels.append(shown(e.stack.aligned, f"stack {e.stack.number:.0f}" if e.stack.number is not None else "stack"))
     if e.picture is not None and e.picture.aligned is not None:
         a = e.picture.aligned
-        panels.append(shown(a, f"finished {e.picture.number:.0f}" if e.picture.number is not None else "finished"))
+        # (it is laid on the truth by the disk's brightness, which lifts or lowers the sky)
+        sky = 0.0 if truth.surface else np.float32(np.percentile(a[::4, ::4], 1))
+        panels.append(shown(a - sky, f"finished {e.picture.number:.0f}" if e.picture.number is not None else "finished"))
         t = truth.perfect if a.ndim == truth.perfect.ndim else truth.perfect.mean(axis=2)
         d = a - t
         d = d.mean(axis=2) if d.ndim == 3 else d

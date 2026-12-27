@@ -966,9 +966,6 @@ def _made_by_hand(plan) -> None:
     from ..night.plan import recipe_of
     from ..pipeline import read_project_head
 
-    def stacking(d: dict) -> dict:
-        return {k: v for k, v in d.items() if k != "device"}  # (the result is the same)
-
     for p in (p for r in plan.rows for p in r.pieces if p.what == "picture" and p.on and not p.ended):
         i = p.sources[0]
         try:
@@ -976,7 +973,7 @@ def _made_by_hand(plan) -> None:
             kinds = [k for k, on in (("flat", want.use_flat), ("dark", want.use_dark)) if on and k in i.uses]
             if project.stat().st_mtime < max(f.stat().st_mtime for f in (i.path, *(i.uses[k] for k in kinds))):
                 continue
-            if stacking(read_project_head(project)["recipe"]["stack"]) != stacking(want.to_json()):
+            if StackSettings.from_json(read_project_head(project)["recipe"]["stack"]) != want:
                 continue
         except (IndexError, KeyError, OSError, ValueError, zipfile.BadZipFile):
             continue

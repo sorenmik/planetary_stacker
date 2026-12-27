@@ -46,7 +46,7 @@ Sharp frames count more than less sharp ones, so there is no hard border between
 ## 3. Laying the frames on each other
 
 First the whole frame is moved to its place. Then it is divided into small squares, the patches, and each is compared with a
-comparison picture (the reference). Between the patches the picture is bent smoothly. The reference is made from the first good
+comparison picture (the reference). Between the patches the picture is bent smoothly. The reference is made from the sharpest
 frames, and then again from the better stack.
 
 The comparison is the common one of lucky imaging: normalised correlation, to a small part of a pixel. Patches come in three
@@ -125,7 +125,8 @@ measurements. The program sets red, green and blue so that the whole disk has th
 a few per cent. Your taste may differ, and **By hand** is there for it.
 
 The air also spreads the colours: blue stands a little higher than red. The three colours are laid on each other by the detail
-they show. Inside each colour the spread stays.
+they show. Inside each colour the spread is a small blur in one direction. With a colour camera the program takes out a part of
+it.
 
 ## 8. Derotation
 
@@ -233,7 +234,7 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 * Mono recordings through red, green and blue filters, and mosaics with the imager's list of tiles, were tried on simulated
   recordings only.
 * The results have not been compared with those of WinJUPOS yet.
-* The two experiments under **Method** on the **Align** tab, and the choice of a graphics card, have no effect in this version.
+* All work is done by the processor. A graphics card brings nothing in this version.
 
 If you find a recording that goes wrong, press **Report a problem** at the bottom of the window.
 
