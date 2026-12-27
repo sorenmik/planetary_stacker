@@ -145,3 +145,17 @@ def test_what_stacking_noticed_is_told(monkeypatch, tmp_path):
     _, notes = pipeline._stack(tmp_path / "a.ser", SimpleNamespace(notes=["short"]), StackSettings(use_flat=False, use_dark=False),
                                Job(), None)
     assert notes == ["short", "two objects", "no outline"]
+
+
+def test_a_large_sun_is_still_finished_as_the_sun(monkeypatch):
+    """A mosaic of the Sun above the size for blocks lost its colour and its prominences."""
+    from planetary_stacker.finish import which
+    from planetary_stacker.model import Meta, Stack
+    from planetary_stacker.mosaic import large
+    monkeypatch.setattr(large, "is_large", lambda _: True)
+    flat, meta = np.full((40, 40), 0.5, np.float32), Meta()
+    meta.put("object", "sun", "file")
+    sun = Stack(flat, flat, flat, np.ones((40, 40), np.float32), black=0.0, surface=True, scale=0.5, meta=meta)
+    assert isinstance(which.finisher_for(sun), which.Sun)
+    monkeypatch.setattr(which, "SUN_IN_ONE", 1000)
+    assert isinstance(which.finisher_for(sun), which.Large)

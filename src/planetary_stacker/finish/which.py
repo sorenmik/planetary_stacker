@@ -20,14 +20,17 @@ from .finish import Finisher
 
 USUAL = {True: 0.5, False: 0.2}  # the local contrast of the Sun's recipes in H-alpha and in white light
 
+SUN_IN_ONE = 60_000_000  # px: up to here the Sun is finished in its own way (36 million: 30 s and 5 GB); larger ones in blocks, grey
+
 
 def finisher_for(stack: Stack):
     from ..mosaic.large import is_large
-    if is_large(stack):
+    sun = stack.meta.get_value("object") == "sun"
+    if is_large(stack) and not (sun and np.size(stack.weight) <= SUN_IN_ONE):
         return Large(stack)
     stack = _numbers_only(stack)
     weight = np.asarray(stack.weight)
-    if stack.meta.get_value("object") == "sun":
+    if sun:
         return Sun(stack)
     if weight.ndim == 2 and (weight > 0).any() and not (weight > 0).all():
         return WithGaps(stack)
