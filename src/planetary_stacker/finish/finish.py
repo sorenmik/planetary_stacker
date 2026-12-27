@@ -194,6 +194,7 @@ class Finisher:
             outline = None if surface else disk.find_outline(lum, st.outline)
             limb = disk.fit_limb(img, outline, base) if outline is not None else None
         job.step(0.5)
+        p["ringed"] = ringed
         p["outline"], p["limb"], p["surface"] = (limb.outline if limb else st.outline if ringed else outline), limb, surface
         if limb is not None:
             sharp = limb.sharp(lum.shape)
@@ -301,9 +302,10 @@ class Finisher:
         blurs = self._blurs(p, s)
         img, a, b, nc = p["img"], p["a"], p["b"], p["nc"]
         d = p["detail"]
-        # the disk model where a disk was fitted; for Saturn (its rings have edges too), for a Moon or a crescent against the
-        # sky and wherever no disk was found: the model of plain edges
-        by_limb = p.get("model_sharp") is not None and self.stack.meta.get_value("object") != "saturn"
+        # the disk model where a disk was fitted (Saturn's globe too, when its limb is free of the rings most of the way round:
+        # the rings are then sharpened as they are); for Saturn with open rings, for a Moon or a crescent against the sky and
+        # wherever no disk was found: the model of plain edges
+        by_limb = p.get("model_sharp") is not None
         edges = None
         if s.clean_limb and not by_limb and p["has_sky"] and not (s.auto and s.method == "none"):
             edges = self._step("edges", (s.align_colours, s.psf_fwhm), lambda: _edge_model(p, blurs))
@@ -381,6 +383,10 @@ class Finisher:
                 for j, v in enumerate(amounts)]
             out["past"] = s.strength > 0.05
             out["strength_used"] = strength
+            # (who asks for more than the data allow gets it; and not on a surface: craters and shadows are strong edges
+            # all over, and holding them costs the bench's Moon 5 to 7 points of 100)
+            if s.strength <= 0.05 and not p["surface"]:
+                sharp = _held(sharp, res, max(2.0, blurs[mid].fwhm(mid)), p["window"] > 0.5)
         if use_model and not by_limb:
             sharp = sharp + model_clean
         if use_model and by_limb:
@@ -412,9 +418,46 @@ class Finisher:
             obj = limb._grid(x.shape[:2], 1)[0] < most * (1.0 + (1.0 * soft + 0.5) / (o.radius * math.sqrt(o.ratio)))
         return x * _sky_kept(_mean(x), _mean(n), p["level"], sh["blurs"][mid].fwhm(mid), obj)[..., None]
 
+    @staticmethod
+    def _plain_rim(x: np.ndarray, sh: dict, p: dict) -> np.ndarray:
+        """The rim of a disk in the colour of the disk just inside it: brightness only.
+
+        One colour's disk is often more blurred than the others' (or a little larger, or not quite on them); sharpening
+        then ends each colour's edge at another place and leaves a coloured rim, which no planet has. From about one width
+        of the blur inside the limb outwards, every place takes its colour from the same direction a little further in, and
+        the brightness that two of the three colours agree on. Where the colours agree this changes nothing. Not for
+        Saturn (rings cross the rim) and not
+        where no disk was fitted; a terminator keeps its shading, as that is brightness."""
+        if x.shape[2] != 3 or sh.get("clean") != "disk" or p["limb"] is None:
+            return x
+        if p.get("ringed"):
+            return x
+        limb = p["limb"]
+        o = limb.outline
+        mid_r = o.radius * math.sqrt(o.ratio)
+        depth = float(np.clip(sh["blurs"][1].fwhm(1) / mid_r, 0.03, 0.12))  # of the radius
+        rho = limb._grid(x.shape[:2], 1)[0]
+        start = 1.0 - depth
+        t = np.clip((rho - (start - 0.5 * depth)) / (0.5 * depth), 0, 1)
+        u = np.clip((rho - (1.0 + 2.0 * depth)) / depth, 0, 1)
+        w = (t * t * (3 - 2 * t)) * (1 - u * u * (3 - 2 * u))
+        if not (w > 0).any():
+            return x
+        # the same direction, three quarters of a depth inside the rim's start
+        to = (start - 0.75 * depth) / np.maximum(rho, 1e-3)
+        yy, xx = np.mgrid[0:x.shape[0], 0:x.shape[1]].astype(np.float32)
+        mx, my = (o.cx + (xx - o.cx) * to).astype(np.float32), (o.cy + (yy - o.cy) * to).astype(np.float32)
+        ref = cv2.remap(cv2.GaussianBlur(x, (0, 0), max(1.0, 0.35 * depth * mid_r)), mx, my, cv2.INTER_LINEAR,
+                        borderMode=cv2.BORDER_REPLICATE)
+        part = np.clip(ref / np.maximum(ref.mean(axis=2, keepdims=True), 1e-3 * p["level"]), 0.05, 3.0)
+        # the brightness that each colour by itself says the place has, and of the three the middle one: the colour whose
+        # edge lies elsewhere is outvoted, so the rim ends where the other two end
+        plain = np.median(x / part, axis=2, keepdims=True) * part
+        return (x + w[..., None] * (plain - x)).astype(np.float32)
+
     def _layers_for_noise(self, sh: dict, bal: np.ndarray, p: dict) -> dict:
         n = sh["noise"] * bal
-        x = self._sky_emptied(sh["sharp"] * bal, n, sh, p)
+        x = self._plain_rim(self._sky_emptied(sh["sharp"] * bal, n, sh, p), sh, p)
         count = len(NOISE_BY_LAYER)
         if x.shape[2] == 1:
             lay, rest = wavelets.split(x[..., 0], count)
@@ -481,7 +524,8 @@ class Finisher:
         else:
             # (by hand the sky is emptied with "clean limb" only: without it the layers are all that is done; and not at all
             # for the unsharpened picture, where there is nothing to clean)
-            x = self._step("by_hand", key2, lambda: self._sky_emptied(sh["sharp"] * balv, sh["noise"] * balv, sh, p)
+            x = self._step("by_hand", key2,
+                           lambda: self._plain_rim(self._sky_emptied(sh["sharp"] * balv, sh["noise"] * balv, sh, p), sh, p)
                            if s.clean_limb and not s.auto else sh["sharp"] * balv)
         d = p["detail"]
         blur_mid = sh["blurs"][min(1, nc - 1)]
@@ -667,6 +711,35 @@ def _edge_model(p: dict, blurs: list[Blur], part: float = 0.5) -> tuple[np.ndarr
     for c in range(nc):
         seen[..., c] = _filtered(np.ascontiguousarray(sharp[..., c]), blurs[c].otf(e["k"], c))
     return sharp, seen
+
+
+HELD = 0.1  # how far past a strong edge's two sides the sharpened picture may go, of the step between them
+
+
+def _held(sharp: np.ndarray, plain: np.ndarray, width: float, inside: np.ndarray) -> np.ndarray:
+    """The sharpened picture without the bright and dark lines that sharpening draws along a very strong edge inside the
+    object (a polar cap, a shadow): the overshoot.
+
+    plain: the same picture before sharpening; width: of the blur, px. Around each place the unsharpened picture has a
+    darkest and a brightest value within one width. Ordinary detail goes well past them when it is sharpened, and may: by
+    three times what the sharpening changes on average, or twice the usual step between darkest and brightest, whichever
+    is more. Beside a strong edge that allowance is small against the step,
+    and what goes further past the edge's own two sides than that and a tenth of the step is bent back (softly: nothing
+    is cut off flat)."""
+    out = np.empty_like(sharp)
+    r = int(max(2, round(width)))
+    box = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    for c in range(sharp.shape[2]):
+        v, was = sharp[..., c], cv2.GaussianBlur(np.ascontiguousarray(plain[..., c]), (0, 0), 0.8)
+        top, low = cv2.dilate(was, box), cv2.erode(was, box)
+        where = inside if inside.any() else np.ones(inside.shape, bool)
+        # (on a surface that is all edges, craters and shadows, these are the ordinary detail: twice their usual step)
+        usual = max(3.0 * 1.4826 * float(np.median(np.abs(v - plain[..., c])[where])),
+                    2.0 * float(np.median((top - low)[where]))) + 1e-12
+        room = usual + HELD * (top - low)
+        over, under = np.maximum(v - top - room, 0), np.maximum(low - room - v, 0)
+        out[..., c] = v - (over - over / (1 + over / room)) + (under - under / (1 + under / room))
+    return out
 
 
 def _sky_kept(lum: np.ndarray, noise: np.ndarray, level: float, blur_px: float, obj: np.ndarray | None = None) -> np.ndarray:

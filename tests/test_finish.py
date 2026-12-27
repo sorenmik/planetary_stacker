@@ -455,3 +455,37 @@ def test_before_is_the_stack_with_the_same_light_and_colour(jupiter):
     assert before[lit].mean(axis=0) == pytest.approx(pic.image[lit].mean(axis=0), rel=0.05)  # as bright, the same colour
     fine = lambda a: float(np.std((a - cv2.GaussianBlur(a, (0, 0), 2.0))[lit]))
     assert fine(before) < 0.5 * fine(pic.image)  # and not sharpened
+
+
+def test_no_coloured_rim_when_one_colour_is_more_blurred(jupiter):
+    truth, outline, stack, f = jupiter
+    soft = lambda a: np.dstack([cv2.GaussianBlur(np.ascontiguousarray(a[..., 0]), (0, 0), 2.5), a[..., 1], a[..., 2]])
+    other = Finisher(replace(stack, image=soft(stack.image), half_a=soft(stack.half_a), half_b=soft(stack.half_b)))
+    lin, used, _ = other.linear(FinishSettings())
+    o = other.prepared()["outline"]
+    yy, xx = np.mgrid[:lin.shape[0], :lin.shape[1]]
+    r = np.hypot(xx - o.cx, (yy - o.cy) / o.ratio) / o.radius
+
+    def red_share(im, lo, hi):
+        v = im[(r >= lo) & (r < hi)].sum(axis=0)
+        return v[0] / v.sum()
+
+    inside = red_share(lin, 0.8, 0.9)
+    assert red_share(lin, 0.97, 1.03) == pytest.approx(inside, rel=0.04)
+    bare = other.prepared()["img"] * np.array(used.balance, np.float32)
+    assert red_share(bare, 1.0, 1.03) > 1.1 * red_share(bare, 0.8, 0.9)  # (the stack itself has the red rim)
+
+
+def test_no_dark_line_beside_a_very_bright_patch(jupiter):
+    from planetary_stacker.finish.finish import _held
+    rng = np.random.default_rng(2)
+    plain = (0.3 + 0.004 * cv2.GaussianBlur(rng.standard_normal((120, 120)), (0, 0), 2.0) * 4).astype(np.float32)
+    plain[40:80, 40:80] += 0.5
+    plain = cv2.GaussianBlur(plain, (0, 0), 2.0)
+    sharp = plain + 2.0 * (plain - cv2.GaussianBlur(plain, (0, 0), 3.0))  # an unsharp mask: overshoots at the patch's edge
+    held = _held(sharp[..., None], plain[..., None], 4.0, np.ones(plain.shape, bool))[..., 0]
+    assert sharp.min() < 0.2 and sharp.max() > 0.98  # the lines are there before
+    assert held.min() > 0.22 and held.max() < 0.9  # and are less than half as strong after
+    away = np.ones(plain.shape, bool)
+    away[25:95, 25:95] = False
+    assert np.abs(held - sharp)[away].max() < 1e-3  # ordinary detail is not touched
