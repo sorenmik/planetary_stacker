@@ -301,6 +301,17 @@ def test_one_colour_alone(app, view):
     assert c.red() == c.green() == c.blue() == pytest.approx(90, abs=4)
 
 
+def test_a_slider_can_reach_further(app):
+    from planetary_stacker.gui.widgets import Slider
+    s, told = Slider(0, 5, 1, "Amount", 0.05), []
+    s.moved.connect(told.append)
+    s.set_end(20)
+    s.set(11.1)
+    assert s.get() == pytest.approx(11.1) and not told
+    s.set_end(5)
+    assert s.get() == 5 and not told
+
+
 def test_marks_are_drawn_and_can_be_clicked(app, view):
     from planetary_stacker.gui.picture import Marks, Tile
     view.set_picture(np.zeros((300, 400, 3), np.uint8))
@@ -310,7 +321,7 @@ def test_marks_are_drawn_and_can_be_clicked(app, view):
     square = np.array([[100, 100], [200, 100], [200, 200], [100, 200]], float)
     view.set_marks(Marks(outline=Outline(200, 150, 80, 0.94, 20), axis=True,
                          tiles=[Tile(square, "7", key="seven", text="Tile 7")],
-                         names=[(50, 50, "Tycho")], km_px=0.4, seams=[square]))
+                         km_px=0.4, seams=[square]))
     assert view.grab().toImage() != plain_
     QTest.mouseClick(view, LEFT, NO, view.to_widget(150, 150).toPoint())
     assert pump(app, 1, lambda: hit == ["seven"])

@@ -315,6 +315,13 @@ class Slider(QSlider):
         self.valueChanged.connect(self._changed)
         self.sliderReleased.connect(lambda: self.let_go.emit(self.get()))
 
+    def set_end(self, hi: float) -> None:
+        """Another right end."""
+        if not self.isSliderDown() and round((hi - self.lo) / self.step) != self.maximum():
+            self.blockSignals(True)
+            self.setMaximum(round((hi - self.lo) / self.step))
+            self.blockSignals(False)
+
     def get(self) -> float:
         return self.lo + self.value() * self.step
 

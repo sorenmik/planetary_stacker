@@ -67,9 +67,9 @@ def small_night(folder: Path, recordings: int = 5, frames: int = 80, step_s: flo
 
 def small_mosaic(folder: Path, size: int = 900, tile: tuple[int, int] = (420, 320), frames: int = 24,
                  again: tuple[int, ...] = (1,),
-                 seed: int = 1) -> list[Path]:
+                 seed: int = 1, moon: tuple[np.ndarray, object, float] | None = None) -> list[Path]:
     """A mosaic of the simulator's Moon as the imager records it: a recording for each tile, and its list (tiles.json). again:
-    tiles that were behind clouds and were recorded a second time."""
+    tiles that were behind clouds and were recorded a second time. moon: from `real_moon`, instead of the made-up one."""
     from planetary_imager.capture.naming import winjupos_stem, write_sidecar
     from planetary_imager.imaging.ser import SerWriter
 
@@ -77,7 +77,11 @@ def small_mosaic(folder: Path, size: int = 900, tile: tuple[int, int] = (420, 32
 
     folder.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
-    trial = make_trial(moon_picture(size), *tile, off_px=5, clouded=again, again=again, noise=0.0, scale=2.0, time0=T0 - 9000)
+    truth, view, scale = moon or (moon_picture(size), None, 2.0)
+    light = {} if view is None else {"phase": view.illuminated, "limb_pa_deg": view.bright_limb_pa}
+    north = {} if view is None else {"NorthFrom": "plate solve", "NorthAtStart_deg": 0.0, "NorthAtEnd_deg": 0.0,
+                                     "Mirrored": "False"}
+    trial = make_trial(truth, *tile, off_px=5, clouded=again, again=again, noise=0.0, scale=scale, time0=T0 - 9000, **light)
     out, w, h = [], *tile
     for k, st in enumerate(trial.tiles):
         t, true = T0 - 9000 + 60 * k, trial.true[k]
@@ -93,10 +97,29 @@ def small_mosaic(folder: Path, size: int = 900, tile: tuple[int, int] = (420, 32
             "Mid_UTC": iso(t + 10),
             "End_UTC": iso(t + 20), "Exposure_ms": 4.0, "Gain": 100, "Sensor": "mono", "Bayer": "-", "Telescope": "C11",
             "Aperture_mm": 280,
-            "ImageScale_arcsec_px": 2.0, "MosaicTile": f"{true.index + 1}/{len(trial.hints['tiles'])}",
+            "ImageScale_arcsec_px": scale, **north, "MosaicTile": f"{true.index + 1}/{len(trial.hints['tiles'])}",
             "Software": "Planetary Imager 0.2.0"})
         trial.hints["tiles"][true.index]["file"] = str(path)  # (a tile recorded again: the later one)
         out.append(path)
     name = f"mosaic-{datetime.fromtimestamp(T0 - 9030, timezone.utc):%Y%m%d-%H%M%S}-tiles.json"
     (folder / name).write_text(json.dumps(trial.hints), encoding="utf-8")
     return out
+
+
+def real_moon(size: int = 1500) -> tuple[np.ndarray, object, float] | None:
+    """The Moon as it stood that evening, drawn from NASA's maps: (picture, its MoonView, arcsec per px). None: the maps are not
+    on this computer."""
+    from planetary_imager.lunar.ephemeris import moon_view
+    from planetary_imager.lunar.frame import MoonFrame
+    from planetary_imager.lunar.render import render
+
+    from ..mosaic.moonmap import moon_maps
+
+    maps = moon_maps()
+    if maps is None:
+        return None
+    view = moon_view(datetime.fromtimestamp(T0 - 9000, timezone.utc))
+    scale = 2 * view.radius_arcsec * 1.04 / size
+    frame = MoonFrame(view, np.array([[-scale, 0], [0, -scale]]), ((size - 1) / 2, (size - 1) / 2))
+    moon = render(view, maps, frame.px_to_sky, frame.centre, (size, size))
+    return (moon * 0.8 / np.percentile(moon[moon > 0], 99.5)).astype(np.float32), view, scale

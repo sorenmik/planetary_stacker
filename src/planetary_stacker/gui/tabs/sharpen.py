@@ -66,7 +66,7 @@ class SharpenTab(Tab):
         self.about = note("", muted=False)
         c.add(self.about)
 
-        c = self._card(v, "What is real detail")
+        self.detail_card = c = self._card(v, "What is real detail")
         self.detail = DetailGraph()
         c.add(self.detail)
         self.key = note(KEY)
@@ -88,10 +88,11 @@ class SharpenTab(Tab):
                             "Deconvolution takes out the blur of telescope and air as exactly as the noise allows. The layers "
                             "then lift detail of each size. In steps: gentler at the bright edge, and slower.",
                             lambda x: self.session.change("Method", finish={"method": x}))
-        c.field("Method", self.method)
+        self.method_label = c.field("Method", self.method)
 
-        c = self._card(v, "Layers")
-        g = QGridLayout()
+        self.layers_card = c = self._card(v, "Layers")
+        self.six = style(QWidget(), "six", "background: transparent;")
+        g = QGridLayout(self.six)
         g.setContentsMargins(0, 0, 0, 0)
         g.setHorizontalSpacing(10)
         g.setVerticalSpacing(7)
@@ -109,20 +110,26 @@ class SharpenTab(Tab):
             lab = QLabel("")
             a = Slider(0, 5, 1, "How much detail of this size is lifted. At 1 it stays as it is.", 0.05)
             d = Slider(0, 2, 0, "How much noise of this size is taken out.", 0.05)
-            a.moved.connect(lambda _x: self._layers())
-            d.moved.connect(lambda _x: self._layers())
+            a.moved.connect(lambda x, k=k: self._layer(k, 0, x))
+            d.moved.connect(lambda x, k=k: self._layer(k, 1, x))
             for col, w in enumerate((lab, a, d)):
                 g.addWidget(w, k + 1, col, Qt.AlignmentFlag.AlignVCenter)
             self.sizes.append(lab)
             self.amounts.append(a)
             self.quiets.append(d)
-        c.add(g)
+        c.add(self.six)
+        self.linked = check("Linked",
+                            "Each layer works on what the finer layers have made already, as “linked wavelets” in other "
+                            "programs: a little more fine detail then lifts the coarser detail too. Off: every layer works on the stack "
+                            "itself. With Auto the picture stays the same, only the numbers of the layers change.", False,
+                            lambda on: self.session.change("Linked layers", finish={"linked": on}))
+        c.add(self.linked)
         self.denoise = Slider(0, 2, 1, "How much of the noise is taken out in all layers. The middle: as much as was measured.",
                               0.05)
         self.denoise.moved.connect(lambda x: self.session.change("Noise", finish={"denoise": round(x, 2)}))
-        c.field("Noise out, all", self.denoise)
+        self.denoise_label = c.field("Noise out, all", self.denoise)
 
-        self.edge_card = c = self._card(v, "The edge of the planet")
+        self.edge_card = c = self._card(v, "The edge")
         self.limb = check("No bright or dark ring at the limb",
                           "Sharpening makes a false ring where the bright planet meets the black sky. This keeps "
                           "it away.", True, lambda on: self.session.change("Ring at the limb", finish={"clean_limb": on}))
@@ -175,9 +182,11 @@ class SharpenTab(Tab):
         known = self.used.layers or self.finishing.layers
         return [[float(a), float(d)] for a, d in known] if known else [[1.0, 0.0]] * LAYERS
 
-    def _layers(self) -> None:
-        self.session.change("Layers", finish={"auto": False, "layers": [[round(a.get(), 2), round(d.get(), 2)]
-                                                                        for a, d in zip(self.amounts, self.quiets)]})
+    def _layer(self, k: int, which: int, x: float) -> None:
+        """One slider was moved: the other layers stay exactly as they are."""
+        layers = self._layers_now()
+        layers[k][which] = round(x, 2)
+        self.session.change("Layers", finish={"auto": False, "layers": layers})
 
     def step(self, d: float) -> None:
         self.session.change("Sharpness", finish={"strength": round(min(1.0, max(-1.0, self.finishing.strength + d)), 2)})
@@ -189,8 +198,9 @@ class SharpenTab(Tab):
             self.win.say("Choose by eye: stack the recording first")
             return
         self.choosing, self._rounds, self._spread, self._around = True, [], 1.0, self.finishing
-        self.what.button("colour").setVisible(p.stack.colour)  # a grey picture has none to choose
-        if not p.stack.colour and self.what.value() == "colour":
+        colour = p.picture.image.ndim == 3 if p.picture is not None else p.stack.colour
+        self.what.button("colour").setVisible(colour)  # a grey picture has none to choose
+        if not colour and self.what.value() == "colour":
             self.what.set("sharpness")
         self._set_page()
         self._make_six(-1)
@@ -322,13 +332,16 @@ class SharpenTab(Tab):
             graph.set_curve(pic.curve if pic is not None else None, scale, detail)
         self.blur.box.setSuffix("″" if scale or pic is None else " px")
         found = used.psf_fwhm if pic is not None else None
+        if found is None and pic is not None and pic.info.get("blur_px"):  # (the Sun)
+            found = pic.info["blur_px"] * (scale or 1.0)
         self.blur.set(s.psf_fwhm, found, _blur_from(pic) if s.psf_fwhm is None else "", recipe=self.from_recipe("psf_fwhm"))
         pick(self.method, s.method)
         self._show_layers(p, scale)
+        tick(self.linked, s.linked)
+        self._only_what_works(p, pic)
         self.denoise.set(s.denoise)
         tick(self.limb, s.clean_limb)
         self.sure.setEnabled(pic is not None and pic.certainty is not None)
-        self.edge_card.setVisible(p is None or p.stack is None or not p.stack.surface)
         n = len(self.session.same_object())
         self.night_b.setEnabled(p is not None and n > 1)
         self.recipe_b.setEnabled(p is not None)
@@ -336,10 +349,26 @@ class SharpenTab(Tab):
         self.eye_night.setVisible(n > 1)
         self.eye_recipe.setText(f"Remember it for {name or 'such recordings'} with this telescope and camera")
 
+    def _only_what_works(self, p, pic) -> None:
+        """The Sun is finished in its own way: without the six layers, and without a graph."""
+        sun = p is not None and p.object == "sun"
+        for w in (self.how, self.method, self.method_label, self.six, self.linked):
+            w.setVisible(not sun)
+        self.layers_card.setTitle("NOISE" if sun else "LAYERS")
+        self.denoise_label.setText("Noise out" if sun else "Noise out, all")
+        graph = not sun or pic is not None and bool(pic.curve)
+        self.detail_card.setVisible(graph)
+        # (no edge in the picture: nothing to keep clean)
+        self.edge_card.setVisible(not sun and not (self.finishing.clean_limb and pic is not None
+                                                   and pic.info.get("clean_edges") == "none"))
+        self.eye_detail.setVisible(graph)
+
     def _show_layers(self, p, scale: float | None) -> None:
         sizes = backend.layer_sizes(p.stack) if p is not None and p.stack is not None else [2.0 * 2 ** k for k in range(LAYERS)]
         layers = self._layers_now()
+        most = max(a for a, _d in layers)  # (what the program found can lie beyond the usual 5)
         for k in range(LAYERS):
+            self.amounts[k].set_end(next((e for e in (5, 10, 20) if most <= e), most))
             there = k < len(layers) and k < len(sizes)
             for w in (self.sizes[k], self.amounts[k], self.quiets[k]):
                 w.setVisible(there)
@@ -367,7 +396,7 @@ class SharpenTab(Tab):
         legend = [("dot", FOUND, f"Limb found: {2 * o.radius:.0f} px across")] if o is not None else []
         if self._certainty() is not None:
             legend.append(("dot", QColor("#d04040"), "Red: noise, or not compared"))
-        return Marks(legend=legend)
+        return Marks(legend=legend, **self.win.on_moon.marks())
 
 
 def _remark(name: str, pic, middle: bool) -> tuple[str, str, bool]:

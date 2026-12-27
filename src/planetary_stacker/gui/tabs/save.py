@@ -6,8 +6,7 @@ import html
 from PySide6.QtWidgets import QLineEdit
 
 from .. import backend
-from ..picture import Marks
-from ..widgets import button, check, combo, note, pick, row, small, tip
+from ..widgets import button, check, combo, note, pick, row, small, tick, tip
 from .base import Shown, Tab
 
 FORMATS = (("png16", "PNG, 16 bit", "Nothing lost; most programs open it."),
@@ -28,6 +27,10 @@ class SaveTab(Tab):
             if key in backend.picture_formats():
                 w = self.formats[key] = check(text, t, key in s.formats, lambda _on: self._formats())
                 c.add(w)
+        self.named = check("Also with names, grid and scale (PNG)",
+                           "A second picture of the Moon, with what is chosen on the Colour tab written into it: names of "
+                           "craters, latitude and longitude, the scale in km.", s.save_named, self._named)
+        c.add(self.named)
         c = self.card("To go on later")
         self.keep_project = check("Everything needed to change it (.stacker)",
                                   "The stack, its two halves and all settings in one file. Open it here again and change what "
@@ -65,6 +68,14 @@ class SaveTab(Tab):
     def _formats(self) -> None:
         self.settings.formats = [k for k, w in self.formats.items() if w.isChecked()]
         self.refresh()
+
+    def _named(self, on: bool) -> None:
+        s = self.settings
+        s.save_named = on
+        if on and not self.win.on_moon.wanted():
+            s.moon_names = s.moon_km = True
+        self.refresh()
+        self.win.refresh_marks()
 
     def _where(self, v: str) -> None:
         if v == "folder":
@@ -112,10 +123,15 @@ class SaveTab(Tab):
         p, s = self.piece, self.settings
         if p is not None and self._for != p.key:
             self._for = p.key
-            self.name.setText(p.path.stem if p.path is not None else p.title.replace(":", "").replace(" ", "-"))
+            self.name.setText(p.file_name)
         elif p is None:
             self._for = ""
             self.name.clear()
+        moon = p is not None and p.object == "moon"
+        self.named.setVisible(moon)
+        tick(self.named, s.save_named)
+        if moon and s.save_named:
+            self.session.find_on_moon()
         pick(self.where, s.results)
         folder = self._folder()
         self.folder.setText(str(folder) if folder is not None else "")
@@ -140,5 +156,3 @@ class SaveTab(Tab):
         s.before = None
         return s
 
-    def marks(self) -> Marks:
-        return Marks()

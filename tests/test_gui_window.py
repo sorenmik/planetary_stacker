@@ -104,7 +104,7 @@ def test_files_and_folders_can_be_dropped(app, night):
     from PySide6.QtGui import QDropEvent
     w = make(app, measure_at_once=False)
     try:
-        assert w.stage.currentWidget() is w.start
+        assert w.stage.currentWidget() is w.start_page
         mime = QMimeData()
         mime.setUrls([QUrl.fromLocalFile(str(p)) for p in sorted(night.glob("*.ser"))[:2]])
         w.dropEvent(QDropEvent(QPointF(200, 200), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
@@ -377,6 +377,10 @@ def test_the_whole_night(app, window, night):
     first = {f.name for f in (night / "stacked").iterdir()}
     w.refresh_night()
     assert ready(app, w)
+    said = w.session.pieces[w.session.order[1]]
+    w.set_time([said], "2026-12-26 21:43:50")
+    w.session.set_known([said], "north_deg", 12.0)
+    assert ready(app, w)
     w.show_tab(w.batch)
     assert pump(app, 1, lambda: w.session.plan is not None and w.batch_view.table.rowCount() == 1)
     # what was made by hand with the same settings is not made again
@@ -385,6 +389,11 @@ def test_the_whole_night(app, window, night):
     assert pump(app, 1, lambda: not w.session.running and w.work.idle(), patience=100), w.log.toPlainText()
     made = {f.name for f in (night / "stacked").glob("*.stacker")}
     assert len(made) == 4 and w.session.plan.rows[0].progress()[0] >= 1
+    # what was typed in the window counts in the batch
+    from planetary_stacker.model import Stack
+    metas = [Stack.load(night / "stacked" / f).meta for f in made]
+    assert [(m.get_value("mid"), m.get_value("north_deg")) for m in metas if m.source("mid") == "typed in"] == \
+        [(pytest.approx(1798321430.0, abs=0.01), 12.0)]
     assert first <= {f.name for f in (night / "stacked").iterdir()} and w.batch.page.isVisible()
     assert [b.shown_state for b in w.timeline.blocks[:3]] == ["done"] * 3
     assert not w.grab().isNull()

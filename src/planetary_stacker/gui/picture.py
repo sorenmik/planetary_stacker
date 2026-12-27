@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -19,7 +20,11 @@ from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QToolButton, QT
 from ..model import Outline
 from .widgets import style, tip
 
+if TYPE_CHECKING:
+    from .moon import Written
+
 FOUND, LINES, AXIS = QColor("#6fe08a"), QColor("#7fd0ff"), QColor(theme.ORANGE)
+LETTERS = 15  # px on the screen: the height of a line of names on the Moon, with a little air
 BOX = QColor(27, 27, 29, 217)  # behind texts on the picture
 CHANNELS = (("Colour", None), ("Red", 0), ("Green", 1), ("Blue", 2))
 GRAB_PX = 9  # so near to the line between before and after a press takes hold of it
@@ -45,13 +50,13 @@ class Marks:
     axis: bool = False
     east: tuple[float, float] | None = None  # where the letter E stands
     tiles: list[Tile] = field(default_factory=list)
-    names: list[tuple[float, float, str]] = field(default_factory=list)
+    moon: Written | None = None  # names of craters, latitude and longitude
     seams: list[np.ndarray] = field(default_factory=list)  # where the tiles of a mosaic meet: each (n, 2)
     km_px: float | None = None  # with this, a scale bar in km is drawn
     legend: list[tuple[str, QColor, str]] = field(default_factory=list)  # (symbol, colour, text)
 
     def any(self) -> bool:
-        return bool(self.patches is not None or self.outline is not None or self.tiles or self.names or self.lines
+        return bool(self.patches is not None or self.outline is not None or self.tiles or self.moon or self.lines
                     or self.seams or self.km_px)
 
 
@@ -154,6 +159,10 @@ class PictureView(QWidget):
         self._click_timer = QTimer(self)
         self._click_timer.setSingleShot(True)
         self._click_timer.timeout.connect(self._emit_click)
+        self._names_soon = QTimer(self)
+        self._names_soon.setSingleShot(True)
+        self._names_soon.setInterval(120)
+        self._names_soon.timeout.connect(self._more_names)
         self.arcsec_per_px: float | None = None
         self.marks = Marks()
         self.show_marks = True
@@ -599,8 +608,6 @@ class PictureView(QWidget):
             p.setPen(QPen(self._ink(c), width))
             for line in lines:
                 p.drawPolyline(self._poly(line))
-        if m.km_px:
-            self._draw_km(p, m.km_px / s)
         if m.outline is not None:
             p.setPen(QPen(self._ink(FOUND), 1.6))
             p.drawPolyline(self._poly(ellipse(m.outline)))
@@ -621,20 +628,64 @@ class PictureView(QWidget):
                 corner = min(poly, key=lambda q: q.x() + q.y())
                 p.setPen(self._ink(c))
                 p.drawText(corner + QPointF(7, 7 + p.fontMetrics().ascent()), t.label)
-        for x, y, text in m.names:
-            q = self.to_widget(x, y)
-            p.setPen(QColor(0, 0, 0, 210))
-            for d in (QPointF(1, 1), QPointF(-1, -1)):
-                p.drawText(q + QPointF(8, 4) + d, text)
-            p.setPen(self._ink(theme.TEXT))
-            p.drawText(q + QPointF(8, 4), text)
+        if m.moon is not None:
+            self._draw_moon(p, m.moon, s)
+        if m.km_px:
+            self._draw_km(p, m.km_px / s)
 
-    def _draw_km(self, p: QPainter, km: float) -> None:
-        """A scale bar at the bottom. km: one pixel of the screen."""
+    def _draw_moon(self, p: QPainter, moon: Written, s: float) -> None:
+        """Names, rims and lines, with letters of the window's size at every zoom."""
+        size = LETTERS / s
+        o = moon.at(size, now=False)
+        if not moon.ready(size):  # (once the wheel rests)
+            self._names_soon.start()
+
+        def pen(kind: str, alpha: float, width: float = 1.0) -> QPen:
+            return QPen(self._ink(QColor.fromRgbF(*moon.ink[kind], alpha)), width)
+
+        h, w = self.shape()
+        s, ox, oy = self._geometry()
+        p.save()
+        p.setClipRect(QRectF(ox, oy, w * s, h * s), Qt.ClipOperation.IntersectClip)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(pen("grid", 0.5))
+        for line in o.lines:
+            p.drawPolyline(self._poly(line.points))
+        for c in o.circles:
+            p.setPen(pen(c.kind, 0.6))
+            p.drawPolygon(self._poly(c.points))
+        p.setFont(self.font())
+        fm, view = p.fontMetrics(), QRectF(self.rect())
+        bar = self._km_bar(self.marks.km_px / s)[1] if self.marks.km_px else QRectF()
+        for t in o.texts:
+            w = fm.horizontalAdvance(t.text) + 4
+            r = QRectF(0, 0, w, fm.height())
+            r.moveCenter(self.to_widget(t.x, t.y))
+            if not r.intersects(view) or r.intersects(bar):
+                continue
+            p.setPen(QColor(0, 0, 0, 210))
+            for d in ((1, 1), (-1, -1), (1, -1), (-1, 1)):
+                p.drawText(r.translated(*d), Qt.AlignmentFlag.AlignCenter, t.text)
+            p.setPen(pen(t.kind, 1.0))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, t.text)
+        p.restore()
+
+    def _more_names(self) -> None:
+        if self.marks.moon is not None:
+            self.marks.moon.at(LETTERS / self._geometry()[0])
+            self.update()
+
+    def _km_bar(self, km: float) -> tuple[float, QRectF]:
+        """The scale bar at the bottom: how many km, and where it is with its text. km: one pixel of the screen."""
         most = km * min(220, self.width() / 4)
         step = 10 ** math.floor(math.log10(most))
         length = max(k * step for k in (1, 2, 5) if k * step <= most)
-        w, y, x = length / km, self.height() - 16, self.width() / 2
+        w = length / km
+        return length, QRectF((self.width() - w) / 2, self.height() - 50, w, 38)
+
+    def _draw_km(self, p: QPainter, km: float) -> None:
+        length, r = self._km_bar(km)
+        w, y, x = r.width(), self.height() - 16, r.center().x()
         p.setPen(QPen(self._ink(theme.TEXT), 2))
         p.drawLine(QPointF(x - w / 2, y), QPointF(x + w / 2, y))
         for at in (x - w / 2, x + w / 2):

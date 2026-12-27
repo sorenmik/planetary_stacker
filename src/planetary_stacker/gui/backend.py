@@ -21,7 +21,7 @@ import numpy as np
 
 from ..io.recording import Recording, open_recording
 from ..jobs import Job
-from ..model import FinishSettings, Outline, Picture, Stack, StackSettings
+from ..model import FinishSettings, Meta, Outline, Picture, Stack, StackSettings
 from .work import PlainError
 
 log = logging.getLogger(__name__)
@@ -332,9 +332,8 @@ def stack(path: str | Path, settings: StackSettings, job: Job, analysis=None,
           known: dict | None = None) -> tuple[Stack, list[str]]:
     """known: what the user said or the folder tells about the recording: name -> (value, source)."""
     part("core.stacker", "Stacking")
-    st, notes = part("pipeline", "Stacking").stack_file(path, settings, job, analysis)
-    if know(st, known or {}):
-        notes = [*notes, *part("pipeline", "Stacking").place(st)]
+    st, notes = part("pipeline", "Stacking").stack_file(path, settings, job, analysis, known or {})
+    know(st, known or {})
     return st, notes
 
 
@@ -347,12 +346,15 @@ def know(st: Stack, known: dict) -> bool:
             _set_time(st, value, before, source)
         else:
             st.meta.put(name, value, source)
+            if name == "scale":
+                st.scale = float(value)
         changed |= st.meta.get_value(name) != before
     return changed
 
 
 def _set_time(st: Stack, mid: float, before: float | None, source: str) -> None:
     """The recording was made at another time than its file says: everything moves with its middle."""
+    st.meta.put("time_from", "typed in", source)
     if before is None:
         st.meta.put("mid", mid, source)
         st.time = mid if st.time is None else st.time
@@ -463,8 +465,18 @@ def clean(st: Stack) -> float | None:
     return float(np.median(light[on])) / noise if noise > 0 else None
 
 
+def in_balance(stack: Stack, picture: Picture | None) -> np.ndarray:
+    """The stack in the levels of the camera, its colours in balance: what `black` and `white` are applied to."""
+    img = np.asarray(stack.image, np.float32)
+    balance = picture.settings.balance if picture is not None else None
+    if balance is None or img.ndim == 2:
+        return img
+    sky = np.asarray(picture.info.get("black", stack.black), np.float32)
+    return (img - sky) * np.asarray(balance, np.float32) + np.float32(np.mean(sky))
+
+
 def light_of(stack: Stack, balance: Sequence[float] | None) -> np.ndarray:
-    """The stack as black and white are applied to it: the sky's level taken out, in balance."""
+    """The stack with the sky's level taken out, in balance."""
     img = np.asarray(stack.image, np.float32) - np.asarray(stack.black, np.float32)
     return img * np.asarray(balance, np.float32) if balance is not None and img.ndim == 3 else img
 
@@ -527,10 +539,19 @@ def results_folder(recording: Path, settings) -> Path:
 def open_stack(path: Path) -> tuple[Stack, Any, dict]:
     """(stack, recipe or None, what the project file says) of a picture made earlier."""
     if path.suffix == PROJECT:
-        return part("pipeline", "Opening a picture again").open_project(path)
+        pipe = part("pipeline", "Opening a picture again")
+        try:
+            stack, recipe, head = pipe.open_project(path)
+        except (KeyError, ValueError, OSError, zipfile.BadZipFile) as e:
+            if not path.is_file():
+                raise
+            raise PlainError(f"{path.name} is damaged, or not a file of this program") from e
+        if recipe is not None and recipe.object:
+            recipe.object = recipe.object.split("-")[0]  # ("sun-halpha" is a recipe's word)
+        return stack, recipe, head
     try:
         return Stack.load(path), None, {}
-    except (KeyError, ValueError) as e:
+    except (KeyError, ValueError, zipfile.BadZipFile) as e:
         raise PlainError(f"{path.name} is not a stack of this program") from e
 
 
@@ -551,14 +572,23 @@ def recipes():
 
 def recipe_key(object_key: str | None, meta, name: str = "") -> str | None:
     """The object as the recipes name it: "sun-halpha" for the Sun in H-alpha."""
-    return part("pipeline", "Recipes").object_key(meta, name) if object_key == "sun" else object_key
+    if object_key != "sun":
+        return object_key
+    meta = Meta(meta)
+    meta.put("object", "sun", "typed in")  # (perhaps only the user knows)
+    return part("pipeline", "Recipes").object_key(meta, name)
 
 
-def special_recipes(object_key: str | None) -> list:
-    """The program's own recipes for a special way of recording this object, to be picked by hand: the Sun in H-alpha."""
+def built_in(key: str) -> Any:
+    """The program's own recipe with this name of the object ("sun-halpha")."""
+    return part("finish.recipe", "Recipes").built_in(key)
+
+
+def built_in_recipes(object_key: str | None) -> list:
+    """The program's own recipes for this object. The Sun has two: in white light and in H-alpha."""
     if not object_key or not has("finish.recipe"):
         return []
-    return [r for r in part("finish.recipe", "Recipes").built_ins() if (r.object or "").startswith(f"{object_key}-")]
+    return [r for r in part("finish.recipe", "Recipes").built_ins() if (r.object or "").split("-")[0] == object_key]
 
 
 FORMATS = {"png16": ".png", "tif16": ".tif", "jpg": ".jpg", "fits32": ".fits"}
@@ -580,9 +610,9 @@ def winjupos_name(object_key: str | None, time: float | None, tag: str = "") -> 
 
 
 def save_results(stack: Stack, picture: Picture | None, recipe, sources: Sequence[Path], folder: Path, stem: str,
-                 keep: Sequence[str]) -> list[Path]:
+                 keep: Sequence[str], named: tuple[bool, bool, bool] | None = None) -> list[Path]:
     """keep: "project", "stack" and "picture", or a picture's kind of file (FORMATS). All get the same new name; nothing is
-    replaced."""
+    replaced. named: a second picture of the Moon with (the names of craters, the grid, the scale)."""
     pipe = part("pipeline", "Saving")
     keep = ["picture" if k == "png16" else k for k in keep]
     others = [k for k in keep if k in FORMATS]
@@ -600,6 +630,9 @@ def save_results(stack: Stack, picture: Picture | None, recipe, sources: Sequenc
             files.append(Path(save.save_linear(path, light_of(stack, None), stack.meta)))
         elif picture is not None:
             files.append(Path(save.save_picture(path, picture.image, 8 if k == "jpg" else 16, stack.meta)))
+    if named and picture is not None and (image := with_names(picture, stack, *named)) is not None:
+        path = pipe.free_stem(folder, f"{stem}-names")
+        files.append(Path(part("io.save", "Saving").save_picture(folder / f"{path}.png", image, 16, stack.meta)))
     return files
 
 
@@ -668,22 +701,60 @@ def seams_of(st: Stack) -> list[np.ndarray]:
     return [np.asarray(v, float) for v in st.info.get("mosaic", {}).get("seams", []) if len(v) > 1]
 
 
-def moon_on(st: Stack, names: bool, grid: bool) -> tuple[list[tuple[float, float, str]], list[np.ndarray], float | None]:
-    """(names of craters and seas with their places, lines of latitude and longitude, km per pixel) for a picture whose place
-    on the Moon is known; nothing for others."""
-    frame = part("mosaic.moonmap", "The Moon's map").moon_frame(st) if st.info.get("moon") else None
-    if frame is None:
-        return [], [], None
-    from planetary_imager.lunar import features
-    from planetary_imager.lunar import grid as grid_
+def find_on_moon(st: Stack, job: Job) -> str:
+    """Finds a single picture of the Moon on the Moon's map and remembers its place in the stack. Returns "", or why the place
+    is not known, in one sentence."""
+    if st.info.get("moon"):
+        return ""
+    moon, place_ = part("mosaic.moonmap", "The Moon's map"), part("mosaic.place", "The Moon's map")
+    maps = moon.moon_maps()
+    if maps is None:
+        return ("The maps of the Moon are not on this computer. Planetary Imager fetches them once, as soon as the Moon is "
+                "picked in it.")
+    if st.time is None:
+        return "When it was recorded is not known, and with it which side the Moon turns to us. Type the time in: ⚙ above."
+    h, w = np.asarray(st.weight).shape[:2]
+    alone = place_.Placing([place_.Place(np.array([[1.0, 0, 0], [0, 1, 0]]), (w, h))], 0, [], 0.0, ["craters"])
+    job.step(0.05, "Looking at the picture")
+    found = moon.straighten([st], [place_.look_at(st)], alone, maps, job.part(0.1, 1.0))
+    if found.frame is not None:
+        st.info["moon"] = moon.frame_to_json(found.frame)
+        if not st.scale or st.meta.source("scale") == "typed in":  # (the map knows it better)
+            st.scale = float(found.frame.arcsec_per_px)
+        return ""
+    if not (st.scale or st.meta.get_value("scale")):
+        return ("How large a pixel is on the sky is not known, and too little of the Moon's edge is in the picture to measure "
+                "it. Type it in here: 3 % off is near enough.")
+    guess = st.meta.get_value("time_from") == "file's date"
+    return "The place was not found on the Moon's map: " + (
+        "the time is only a guess from the file's date. Type it in: ⚙ above." if guess else
+        "too few craters could be recognised, or the pixel size is wrong.")
 
+
+def with_names(picture: Picture, st: Stack, names: bool, grid: bool, km: bool) -> np.ndarray | None:
+    """The finished picture with the names of craters, latitude and longitude, and a scale drawn into it."""
+    mod = part("mosaic.names", "Names on the Moon")
+    over = mod.moon_overlay(st, names=names, grid=grid, scale=km)
+    return None if over is None else mod.draw(picture.image, over)
+
+
+def moon_overlay(st: Stack, names: bool, grid: bool, size: float) -> Any:
+    """mosaic.names.Overlay for a picture whose place on the Moon is known: lines, circles and texts, in px of the picture.
+    size: the height of the letters in the same px; the smaller they are, the more names there are."""
     h, w = st.image.shape[:2]
-    side = max(h, w)
-    kinds = features.kinds_of(("maria", "craters", "mountains", "landing sites"))
-    words = [(b.x, b.y, b.feature.name) for b in features.labels(frame, w, h, side / 40, kinds)[:80]] if names else []
-    step = grid_.auto_step(frame.km_per_px, side / 12)
-    lines = [seg for g in grid_.lines(frame, w, h, step) for seg in g.segments] if grid else []
-    return words, lines, float(frame.km_per_px)
+    most = int(np.clip(w * h / (60 * size * size), 20, 400))
+    return part("mosaic.names", "Names on the Moon").moon_overlay(st, names=names, grid=grid, scale=False, size=size, most=most)
+
+
+def moon_ink() -> dict[str, tuple[float, float, float]]:
+    """The colours of what `with_names` writes into a picture: red, green and blue, 0..1, by what it is."""
+    return part("mosaic.names", "Names on the Moon").INK
+
+
+def km_per_px(st: Stack) -> float | None:
+    """How large a pixel is on the Moon, for a picture whose place on it is known."""
+    frame = part("mosaic.moonmap", "The Moon's map").moon_frame(st)
+    return float(frame.km_per_px) if frame is not None else None
 
 
 def tile_text(t) -> str:
@@ -760,14 +831,30 @@ def film_length(recordings: int, between: int) -> int:
 # -- the whole night -------------------------------------------------------------------------------------
 
 
-def make_plan(night, settings, span=None):
-    """night.plan's Plan with the window's settings, for one of the folder's nights (None: all)."""
+def night_options(settings, said: dict[Path, dict] | None = None, off: Sequence[str] = ()):
+    """The window's settings as night.plan's Options. said: what the user typed about recordings; off: rows not to make."""
     from dataclasses import asdict
 
+    options = part("night.plan", "The whole night").Options.from_json(asdict(settings))
+    options.off = list(off)
+    if hasattr(options, "said"):
+        options.said = dict(said or {})
+    return options
+
+
+def make_plan(night, settings, span=None, said: dict[Path, dict] | None = None, off: Sequence[str] = (),
+              tries: dict[str, int] | None = None):
+    """night.plan's Plan with the window's settings, for one of the folder's nights (None: all). tries: which recording of a
+    mosaic's tile the user wants, where there are several (the first one's path -> its number from 0)."""
     mod = part("night.plan", "The whole night")
+    if tries:
+        def chosen(t):
+            k = tries.get(str(t.items[0].path)) if t.items else None
+            return t if k is None else replace(t, best=t.items[k])
+        night = replace(night, mosaics=[replace(m, tiles=[chosen(t) for t in m.tiles]) for m in night.mosaics])
     if span is not None:
         night = replace(night, nights=[span])
-    plan = mod.make_plan(night, mod.Options.from_json(asdict(settings)), recipes())
+    plan = mod.make_plan(night, night_options(settings, said, off), recipes())
     _made_by_hand(plan)
     return plan
 
@@ -828,8 +915,6 @@ def _remember(pieces: list, plan) -> None:
             state.close()
 
 
-def watch(folder: Path, settings, on_text, job: Job) -> None:
-    from dataclasses import asdict
-
-    options = part("night.plan", "Watching a folder").Options.from_json(asdict(settings))
+def watch(folder: Path, options, on_text, job: Job) -> None:
+    """Go on with what is new in the folder. options: from `night_options`."""
     _call(part("night.watch", "Watching a folder").watch, folder, options, on_text=on_text, job=job, store=recipes())

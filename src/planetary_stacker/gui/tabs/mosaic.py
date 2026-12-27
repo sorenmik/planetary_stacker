@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import html
 
-from PySide6.QtWidgets import QGridLayout
+from planetary_imager.gui import theme
 
 from .. import backend
+from ..moon import MoonCard
 from ..picture import AXIS, FOUND, Marks, Tile
 from ..widgets import button, check, combo, note, pick, small
 from .base import Shown, Tab
@@ -20,7 +21,6 @@ class MosaicTab(Tab):
         return self.piece is None or self.piece.kind != "mosaic"  # (a mosaic has the room of the timeline too)
 
     def build(self) -> None:
-        self._moon: tuple = (None, ([], [], None))
         c = self.card("Tiles")
         self.which = combo((), "Which mosaic of this night.", lambda _: self.refresh())
         self.which_label = c.field("Mosaic", self.which)
@@ -32,6 +32,8 @@ class MosaicTab(Tab):
                                 lambda _: self.win.refresh_marks())
         c.add(self.show_them, self.show_seams, None)
         self.twice = note()
+        self.twice.linkActivated.connect(self._other_try)
+        self.twice.setToolTip("Which recording of a tile is used. Then press Make the mosaic.")
         c.add(self.twice)
 
         c = self.card("Join")
@@ -53,21 +55,8 @@ class MosaicTab(Tab):
                                        "mirrors it.", True)
         c.add(self.north)
 
-        c = self.card("On the picture")
-        self.names = check("Names of craters", "The names of seas, craters and mountains. They are only drawn over the "
-                                               "picture here.", False)
-        self.grid = check("Latitude and longitude", "Lines of latitude and longitude on the Moon.", False)
-        self.km = check("Scale in km", "A line that says how large things are on the Moon.", False)
-        for w in (self.names, self.grid, self.km):
-            w.toggled.connect(lambda _on: self.win.refresh_marks())
-        g = QGridLayout()
-        g.setContentsMargins(0, 0, 0, 0)
-        g.setVerticalSpacing(7)
-        for k, w in enumerate((self.names, self.grid, self.km)):
-            g.addWidget(w, k // 2, k % 2)
-        c.add(g)
-        self.map_note = note()
-        c.add(self.map_note)
+        self.moon = MoonCard(self.win)
+        self.lay.addWidget(self.moon)
 
         c = self.card("Flats and darks")
         self.flats = note()
@@ -119,16 +108,15 @@ class MosaicTab(Tab):
             self.twice.hide()
             self.go.setEnabled(len(chosen) > 1 and not busy)
         else:
-            there = [t for t in m.tiles if t.best is not None]
+            there = [t for t in m.tiles if self.session.try_of(t) >= 0]
             missing = [str(t.index + 1) for t in m.missing]
             text = f"<b>{len(there)} of {len(m.tiles)}</b>" + (", placed by the imager's list (tiles.json) and then exactly, "
                                                                "crater by crater." if m.file else "")
             if missing:
                 text += f'<br><span style="color:#ff9d9d">Missing: {", ".join(missing)}</span>'
             self.tiles.setText(text)
-            again = [t for t in m.tiles if len(t.items) > 1]
-            self.twice.setText("<br>".join(self._twice_text(t) for t in again))
-            self.twice.setVisible(bool(again))
+            self.twice.setText("<br>".join(self._twice_text(k, t) for k, t in enumerate(m.tiles) if len(t.items) > 1))
+            self.twice.setVisible(bool(self.twice.text()))
             self.go.setEnabled(len(there) > 1 and not busy)
         cal = [i.path.stem.split(".")[0] for i in getattr(self.session.night, "calibration", []) or []]
         self.flats.setText(f'<span style="color:#7ccf80">✓</span> In this folder: <b>{html.escape(", ".join(cal[:4]))}</b>. '
@@ -138,21 +126,27 @@ class MosaicTab(Tab):
         p = self.piece
         self.go_note.setText("" if backend.has("mosaic.make") else "not available yet in this version")
         self.go.setEnabled(self.go.isEnabled() and backend.has("mosaic.make"))
-        known = p is not None and p.stack is not None and bool(p.stack.info.get("moon"))
-        for w in (self.names, self.grid, self.km):
-            w.setEnabled(known)
-        self.map_note.setText("" if known else "This mosaic was not found on the Moon's map." if p is not None
-                              and p.kind == "mosaic" else
-                              "Once a mosaic is made and found on the Moon's map.")
-        self.map_note.setVisible(not known)
+        self.moon.refresh()
         self.result.setText("<br>".join(html.escape(n) for n in p.notes) if p is not None and p.kind == "mosaic" else "")
         self.result.setVisible(bool(self.result.text()))
 
-    @staticmethod
-    def _twice_text(t) -> str:
-        k = t.items.index(t.best) + 1 if t.best in t.items else len(t.items)
+    def _twice_text(self, at: int, t) -> str:
+        """Which recording of a tile is used, and links to use another one."""
+        k, best = self.session.try_of(t), t.items.index(t.best) if t.best in t.items else -1
         times = "twice" if len(t.items) == 2 else f"{len(t.items)} times"
-        return f"Tile {t.index + 1} was recorded {times}. Number {k} is used, the sharpest without clouds."
+        why = "none is good enough" if k < 0 else f"number {k + 1} is used, " + ("the sharpest without clouds" if k == best
+                                                                              else "as you chose")
+        links = [f'<a href="{at}:{i}" style="color:{theme.ORANGE_HI}">Use number {i + 1}</a>' for i in range(len(t.items))
+                 if i != k]
+        return f"Tile {t.index + 1} was recorded {times}, {why}. " + " · ".join(links)
+
+    def _other_try(self, link: str) -> None:
+        at, k = map(int, link.split(":"))
+        m = self._mosaic()
+        if m is not None and at < len(m.tiles):
+            t = m.tiles[at]
+            self.session.use_try(t, None if t.best in t.items and t.items.index(t.best) == k else k)
+            self.win.say(f"Tile {t.index + 1}: number {k + 1} is used in the next mosaic")
 
     def picture(self) -> Shown:
         s = super().picture()
@@ -161,25 +155,16 @@ class MosaicTab(Tab):
             s.before = None
         return s
 
-    def _on_moon(self) -> tuple:
-        """What is written on the Moon, worked out once for each choice."""
-        st = self.piece.stack
-        want = (id(st), self.names.isChecked(), self.grid.isChecked())
-        if self._moon[0] != want:
-            self._moon = want, backend.moon_on(st, *want[1:])
-        return self._moon[1]
-
     def marks(self) -> Marks:
         p = self.piece
         if p is None or p.stack is None:
             return Marks()
-        names, lines, km = self._on_moon()
-        km = km if self.km.isChecked() else None
+        moon = self.win.on_moon.marks()
         if p.kind != "mosaic" or not p.tiles:
-            return Marks(names=names, lines=lines, km_px=km)
+            return Marks(**moon)
         tiles: list[Tile] = p.tiles
         seams = backend.seams_of(p.stack) if self.show_seams.isChecked() else []
         legend = [("box", FOUND, "Tile, in its place")]
         if again := [t.label for t in tiles if t.kind == "again"]:
             legend.append(("box", AXIS, f"Tile {', '.join(again)}: taken again"))
-        return Marks(tiles=tiles, legend=legend, names=names, lines=lines, km_px=km, seams=seams)
+        return Marks(tiles=tiles, legend=legend, seams=seams, **moon)

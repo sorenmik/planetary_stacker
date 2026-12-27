@@ -48,7 +48,8 @@ class Piece:
     look: backend.Look | None = None
     picture: Picture | None = None
     peek: np.ndarray | None = None  # one frame, for the screen
-    typed: dict = field(default_factory=dict)  # what the user said about it: "north_deg", "mirrored", "object"
+    # what the user said: "mid" (UTC seconds), "object", "north_deg", "mirrored", "scale"
+    typed: dict = field(default_factory=dict)
     before: np.ndarray | None = None  # for the screen
     after: np.ndarray | None = None
     notes: list[str] = field(default_factory=list)
@@ -58,6 +59,13 @@ class Piece:
     last_used: float = 0.0
     stem: str = ""  # the name of its files; "": that of the recording
     tiles: list = field(default_factory=list)  # of a mosaic: picture.Tile
+    moon_note: str = ""  # why its place on the Moon is not known
+    moon_tried: bool = False
+
+    @property
+    def file_name(self) -> str:
+        """What its files are called, without the ending."""
+        return self.stem or (self.path.stem if self.path is not None else self.title.replace(":", "").replace(" ", "-"))
 
     @property
     def meta(self) -> Meta:
@@ -106,7 +114,7 @@ class Session(QObject):
     settings_changed = Signal()  # of the current one, by a control or by Undo
     states_changed = Signal()  # the colours on the timeline
     undo_changed = Signal()
-    said = Signal(str)  # one line for the message list
+    told = Signal(str)  # one line for the message list
     plan_changed = Signal()
     film_changed = Signal()
     _soon = Signal(object)  # a function to call on the window's thread
@@ -129,6 +137,7 @@ class Session(QObject):
         self._recipes = None
         self.plan = None  # night.plan.Plan of what is to be done
         self.running = False  # the whole night is being made
+        self.tries: dict[str, int] = {}  # tiles recorded more than once: the first try's path -> which one the user wants
         self.film: backend.Film | None = None
         self._soon.connect(self._call, Qt.ConnectionType.QueuedConnection)
 
@@ -151,7 +160,7 @@ class Session(QObject):
         same = list(opened) == self.opened
         self.night, self.opened = night, list(opened)
         if not same:
-            self.pieces, self.extras, self.chosen, self.current_key = {}, [], [], ""
+            self.pieces, self.extras, self.chosen, self.current_key, self.tries = {}, [], [], "", {}
             self.film = self.plan = None
             self._undo.clear()
             self._redo.clear()
@@ -160,6 +169,7 @@ class Session(QObject):
             key = str(i.path)
             if key in self.pieces:
                 self.pieces[key].info = i
+                _say(self.pieces[key])
             else:
                 self.pieces[key] = self._piece_of(i)
         self.span = min(self.span, max(0, len(night.nights) - 1))
@@ -359,20 +369,25 @@ class Session(QObject):
                 self._undo.append(_Step(p.key, now, now, "The same look for the night", 0.0, others))
             self._redo.clear()
             self.undo_changed.emit()
-            self.said.emit(f"{len(others)} other recording{'s' if len(others) > 1 else ''} of this night now "
+            self.told.emit(f"{len(others)} other recording{'s' if len(others) > 1 else ''} of this night now "
                            f"{'have' if len(others) > 1 else 'has'} the same sharpening and colours")
         elif tell:
-            self.said.emit("All recordings of this object have this look already")
+            self.told.emit("All recordings of this object have this look already")
 
     def set_object(self, pieces: Sequence[Piece], key: str) -> None:
         """The user says what was recorded."""
         for p in pieces:
-            p.object, p.typed["object"] = key, key
+            p.object, p.typed["object"], p.look = key, key, None  # (another object may be sharpened in another way)
+            _say(p)
             r = self.recipe_of(p)
             if r is not None and p.stack is None:
                 p.stack_settings, p.finish_settings = replace(r.stack, device=self.settings.device), replace(r.finish)
-        self._place_again(pieces)
+        if self.object not in ("", key):
+            self.object = ""
+        self._fill_order()
+        self._place_again(pieces, self.refinish)
         self.settings_changed.emit()
+        self.night_changed.emit()
 
     def set_time(self, pieces: Sequence[Piece], mid: float) -> None:
         """The user says when the first of these was recorded (UTC seconds, its middle). The others move with it."""
@@ -381,26 +396,30 @@ class Session(QObject):
             if p.info.mid is None and p is not pieces[0]:
                 continue
             p.typed["mid"] = mid if p.info.mid is None else p.info.mid + d
-            for name in ("start", "end"):
-                if (t := getattr(p.info, name)) is not None:
-                    setattr(p.info, name, t + d)
-            p.info.mid = p.typed["mid"]
-            backend.time_is_settled(p.info)
+            _say(p)
         self._fill_order()
         self._place_again(pieces)
         self.night_changed.emit()
 
-    def set_orientation(self, pieces: Sequence[Piece], name: str, value) -> None:
-        """Where north is ("north_deg"), or whether the picture is mirrored ("mirrored"). None: as the files say, or found
-        out."""
+    def set_known(self, pieces: Sequence[Piece], name: str, value) -> None:
+        """Where north is ("north_deg"), whether the picture is mirrored ("mirrored"), or how large a pixel is ("scale"). None:
+        as the files say, or found out."""
         for p in pieces:
             if value is None:
                 p.typed.pop(name, None)
             else:
                 p.typed[name] = value
-        self._place_again(pieces)
+            if name == "scale":
+                p.look = None
+        self._place_again(pieces, self.refinish if name == "scale" else None)
+        if name != "scale" and self.night is not None:
+            self.plan_again()
 
-    def _place_again(self, pieces: Sequence[Piece]) -> None:
+    def said(self) -> dict[Path, dict]:
+        """What the user typed about recordings, for the batch."""
+        return {p.path: dict(p.typed) for p in self.pieces.values() if p.typed and p.path is not None}
+
+    def _place_again(self, pieces: Sequence[Piece], then: Callable[[], None] | None = None) -> None:
         some = [(p, p.stack, _known(p), getattr(p.info, "meta", None) or Meta()) for p in pieces if p.stack is not None]
         if not some:
             return
@@ -408,16 +427,50 @@ class Session(QObject):
         def run(job: Job) -> None:
             for k, (_p, stack, known, from_file) in enumerate(some):
                 job.step(k / len(some))
-                for name in ("north_deg", "mirrored"):
+                for name in ("north_deg", "mirrored", "scale"):
                     if name not in known and stack.meta.source(name) == "typed in":
                         del stack.meta[name]
                         if name in from_file:
                             stack.meta[name] = from_file[name]
+                        if name == "scale":
+                            stack.scale = stack.meta.get_value("scale")
                 backend.know(stack, known)
+                stack.info.pop("moon", None)
                 backend.place(stack)
 
-        self.work.preview("place", run, lambda _: self.picture_changed.emit(), lambda text: self.said.emit("⚠ " + text),
-                          title="Finding the planet's outline")
+        def done(_) -> None:
+            for p, *_rest in some:
+                p.moon_tried = False
+            self.picture_changed.emit()
+            if then is not None:
+                then()
+
+        self.work.preview("place", run, done, lambda text: self.told.emit("⚠ " + text), title="Finding the planet's outline")
+
+    def find_on_moon(self) -> None:
+        """Look for the place of the current picture on the Moon's map, once for each stack: for the names of craters."""
+        p = self.current
+        if p is None or p.stack is None or p.moon_tried or p.stack.info.get("moon"):
+            return
+        stack, scale = p.stack, p.stack.scale
+        p.moon_tried, p.moon_note = True, "Looking for the place on the Moon's map …"
+
+        def done(why: str) -> None:
+            if p.stack is stack:
+                p.moon_note = why
+            size = "" if stack.scale == scale else f": a pixel is {stack.scale:.3f}″"
+            self.told.emit(f"{p.title}: found on the Moon's map{size}" if not why else f"{p.title}: {why}")
+            self.picture_changed.emit()
+            if size and p is self.current:  # (the detail and the blur are told in seconds of arc)
+                p.look = None
+                self.refinish()
+
+        def failed(text: str) -> None:
+            p.moon_note = text
+            self.picture_changed.emit()
+
+        self.work.start("Looking for the place on the Moon's map", lambda job: backend.find_on_moon(stack, job), done, failed,
+                        key="moon")
 
     # -- measuring the frames ------------------------------------------------------------------
     def measure(self, p: Piece | None = None, quiet: bool = False) -> None:
@@ -440,10 +493,10 @@ class Session(QObject):
         def done(m) -> None:
             n = int(np.isfinite(m.quality).sum())
             bad = len(m.quality) - n
-            self.said.emit(f"{p.title}: {len(m.quality):,} frames measured" + (f", {bad:,} left out" if bad else "")
+            self.told.emit(f"{p.title}: {len(m.quality):,} frames measured" + (f", {bad:,} left out" if bad else "")
                            + (f", {len(m.patches)} patches" if m.patches is not None else ""))
             for t in m.notes:
-                self.said.emit(f"{p.title}: {t}")
+                self.told.emit(f"{p.title}: {t}")
             if p is self.current:
                 self.measured_changed.emit()
 
@@ -452,7 +505,7 @@ class Session(QObject):
     def _failed(self, p: Piece, quiet: bool = False) -> Callable[[str], None]:
         def failed(text: str) -> None:
             p.error = text
-            self.said.emit(("" if quiet else "⚠ ") + text)
+            self.told.emit(("" if quiet else "⚠ ") + text)
             self.states_changed.emit()
         return failed
 
@@ -536,6 +589,7 @@ class Session(QObject):
         """A new stack for this piece, with its picture."""
         p.stack, p.look, p.picture, p.before, p.after = stack, look, picture, before, after
         p.made_with, p.notes, p.last_used, p.error = made_with, list(notes), time.monotonic(), ""
+        p.moon_tried, p.moon_note = False, ""
         self._forget_old()
         self.states_changed.emit()
         if p is self.current:
@@ -548,11 +602,11 @@ class Session(QObject):
         text = f"{p.title}: stacked from {s.frames_used:,} of {s.frames_total:,} frames"
         if size:
             text += f", detail to {size:.2f}″" if s.scale else f", detail to {size:.1f} px"
-        self.said.emit(text)
+        self.told.emit(text)
         for n in p.notes:
-            self.said.emit(f"{p.title}: {n}")
+            self.told.emit(f"{p.title}: {n}")
         if files:
-            self.said.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
+            self.told.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
 
     def keep(self) -> tuple[str, ...]:
         return ("project", "stack", "picture") if self.settings.keep == "stacks" else ("project", "picture")
@@ -584,7 +638,7 @@ class Session(QObject):
             if p is self.current:
                 self.picture_changed.emit()
 
-        self.work.preview("finish", run, done, lambda text: self.said.emit("⚠ " + text), title="Sharpening",
+        self.work.preview("finish", run, done, lambda text: self.told.emit("⚠ " + text), title="Sharpening",
                           patience_s=2.0)
 
     # -- opening a picture again --------------------------------------------------------------------
@@ -623,6 +677,8 @@ class Session(QObject):
                   recipe_name=recipe_name, tiles=list(tiles or []), last_used=time.monotonic(), stem=stem)
         r = self.recipe_of(p)
         p.given = r.finish if r is not None else None
+        if finish is None and r is not None:  # (a stack without its settings beside it)
+            p.finish_settings, p.recipe_name = replace(r.finish), getattr(r, "name", "")
         self.pieces[key] = p
         if key not in self.extras:
             self.extras.append(key)
@@ -655,10 +711,10 @@ class Session(QObject):
             p.unsaved = True
             self.took(p, stack, look, picture, before, after, p.made_with, notes)
             for n in notes:
-                self.said.emit(n)
+                self.told.emit(n)
             self._show_extra(p)
 
-        self.work.start(f"Derotating {len(pieces)} recordings", run, done, lambda text: self.said.emit("⚠ " + text),
+        self.work.start(f"Derotating {len(pieces)} recordings", run, done, lambda text: self.told.emit("⚠ " + text),
                         self.states_changed.emit,
                         key="derotate")
 
@@ -676,7 +732,7 @@ class Session(QObject):
     def make_mosaic(self, m, pieces: Sequence[Piece] = (), **how) -> None:
         """Join tiles. m: night.items.Mosaic, or None and the recordings themselves."""
         if m is not None:
-            pieces = [self.pieces[str(t.best.path)] for t in m.tiles if t.best is not None]
+            pieces = [self.pieces[str(t.items[k].path)] for t in m.tiles if (k := self.try_of(t)) >= 0]
         if len(pieces) < 2:
             return
         body, finish, sources = pieces[0].object, replace(self._lead(pieces).finish_settings), [p.path for p in pieces]
@@ -700,11 +756,25 @@ class Session(QObject):
             p.unsaved = True
             self.took(p, made.stack, look, picture, before, after, p.made_with, made.notes)
             for n in made.notes:
-                self.said.emit(n)
+                self.told.emit(n)
             self._show_extra(p)
 
-        self.work.start(f"Mosaic of {len(pieces)} tiles", run, done, lambda text: self.said.emit("⚠ " + text),
+        self.work.start(f"Mosaic of {len(pieces)} tiles", run, done, lambda text: self.told.emit("⚠ " + text),
                         self.states_changed.emit, key="mosaic")
+
+    def try_of(self, t) -> int:
+        """Which recording of a tile is used, by its place in t.items; -1: it is missing. The best one, or the user's choice."""
+        k = self.tries.get(str(t.items[0].path)) if t.items else None
+        return k if k is not None else t.items.index(t.best) if t.best in t.items else -1
+
+    def use_try(self, t, k: int | None) -> None:
+        """The user wants this recording of a tile. None: the best one again."""
+        key = str(t.items[0].path)
+        self.tries.pop(key, None)
+        if k is not None:
+            self.tries[key] = k
+        self.settings_changed.emit()
+        self.plan_again()
 
     def animate(self, pieces: Sequence[Piece]) -> None:
         """Make the pictures of a film from these recordings."""
@@ -730,12 +800,12 @@ class Session(QObject):
                                   if len(lost) > 1 else "One recording lost to clouds is filled in from its neighbours")
             old, self.film = self.film, film
             for n in film.notes:
-                self.said.emit(n)
+                self.told.emit(n)
             self.film_changed.emit()
             if old is not None:
                 old.of.close()
 
-        self.work.start(f"Animation of {len(pieces)} recordings", run, done, lambda text: self.said.emit("⚠ " + text),
+        self.work.start(f"Animation of {len(pieces)} recordings", run, done, lambda text: self.told.emit("⚠ " + text),
                         self.states_changed.emit,
                         key="animate")
 
@@ -752,48 +822,48 @@ class Session(QObject):
         folder, settings = backend.results_folder(film.sources[0], self.settings), replace(self.settings)
 
         def done(path: Path) -> None:
-            self.said.emit(f"Saved: {path} ({path.stat().st_size / 1e6:.1f} MB)" if path.is_file() else f"Saved in {path}")
+            self.told.emit(f"Saved: {path} ({path.stat().st_size / 1e6:.1f} MB)" if path.is_file() else f"Saved in {path}")
             self.film_changed.emit()
 
         self.work.start("Saving the animation", lambda job: backend.save_film(film, kind, settings, folder, job), done,
-                        lambda text: self.said.emit("⚠ " + text), self.film_changed.emit, key="save film")
+                        lambda text: self.told.emit("⚠ " + text), self.film_changed.emit, key="save film")
 
     # -- the whole night --------------------------------------------------------------------------------------
     def plan_again(self) -> None:
         """What will be made of the night, with the settings of now."""
         if self.night is None or self.running:
             return
-        night, settings = self.night, replace(self.settings)
+        night, settings, said, tries = self.night, replace(self.settings), self.said(), dict(self.tries)
         span = night.nights[self.span] if night.nights else None
+        off = self._rows_off()
 
         def done(plan) -> None:
             if not self.running:
                 self.plan = plan
                 self.plan_changed.emit()
 
-        self.work.preview("plan", lambda _job: backend.make_plan(night, settings, span), done,
-                          lambda text: self.said.emit("⚠ " + text))
+        self.work.preview("plan", lambda _job: backend.make_plan(night, settings, span, said, off, tries), done,
+                          lambda text: self.told.emit("⚠ " + text))
 
     def run_night(self, ended: Callable[[bool], None] | None = None) -> None:
         """Make everything in the plan. ended: told at the end whether it went through (not when it was stopped)."""
         if self.night is None or self.running:
             return
-        night, settings, old = self.night, replace(self.settings), self.plan
+        night, settings, said, off = self.night, replace(self.settings), self.said(), self._rows_off()
+        tries = dict(self.tries)
         span = night.nights[self.span] if night.nights else None
-        off = {r.id for r in old.rows if not r.on} if old is not None else set()
         well = [False]
 
         def on_event(e) -> None:
             self._soon.emit(lambda: self._night_event(e))
 
         def run(job: Job):
-            plan = backend.make_plan(night, settings, span)
-            for r in plan.rows:
-                r.on = r.id not in off
+            plan = backend.make_plan(night, settings, span, said, off, tries)
             self._soon.emit(lambda: self._take_plan(plan))
             report = backend.run_plan(plan, job, on_event)
             if settings.watch and not report.stopped and not report.halted:
-                backend.watch(night.folder, settings, lambda text: self._soon.emit(lambda: self.said.emit(text)), job)
+                backend.watch(night.folder, backend.night_options(settings, said, off),
+                              lambda text: self._soon.emit(lambda: self.told.emit(text)), job)
             return report
 
         def done(report) -> None:
@@ -808,8 +878,12 @@ class Session(QObject):
                 ended(well[0])
 
         self.running = True
-        self.work.start("Whole night", run, done, lambda text: self.said.emit("⚠ " + text), at_end, key="night")
+        self.work.start("Whole night", run, done, lambda text: self.told.emit("⚠ " + text), at_end, key="night")
         self.plan_changed.emit()
+
+    def _rows_off(self) -> list[str]:
+        """The rows of the plan that the user does not want."""
+        return [r.id for r in self.plan.rows if not r.on] if self.plan is not None else []
 
     def _take_plan(self, plan) -> None:
         self.plan = plan
@@ -831,7 +905,7 @@ class Session(QObject):
             self.states_changed.emit()
         if e.kind != "start":
             for line in str(e).splitlines():
-                self.said.emit(line if e.kind not in ("failed", "left out") else "⚠ " + line)
+                self.told.emit(line if e.kind not in ("failed", "left out") else "⚠ " + line)
         self.plan_changed.emit()
 
     # -- saving ------------------------------------------------------------------------------------------
@@ -844,23 +918,44 @@ class Session(QObject):
         stack, look = p.stack, p.look or backend.Look(p.stack)
         settings, finish = replace(p.stack_settings), replace(p.finish_settings)
         where = folder or backend.results_folder(p.sources[0] if p.sources else Path.cwd() / "x", self.settings)
-        stem = stem or p.stem or (p.path.stem if p.path is not None else p.title.replace(":", ""))
+        stem = stem or p.file_name
+        s = self.settings
+        named = (s.moon_names, s.moon_grid, s.moon_km) if s.save_named and p.object == "moon" else None
+        if named and not any(named):
+            named = None
 
         def run(job: Job):
-            job.step(0.1, "Sharpening")
+            if named and (why := backend.find_on_moon(stack, job.part(0.0, 0.5))):
+                self._soon.emit(lambda: self.told.emit(f"⚠ Saved without names. {why}"))
+            job.step(0.5, "Sharpening")
             picture = look.finish(finish)
-            job.step(0.6, "Saving")
+            job.step(0.8, "Saving")
             recipe = backend.make_recipe(p.object, settings, finish, p.recipe_name)
-            return backend.save_results(stack, picture, recipe, p.sources, where, stem, keep or self.keep())
+            return backend.save_results(stack, picture, recipe, p.sources, where, stem, keep or self.keep(), named)
 
         def saved(files) -> None:
             p.unsaved = False
-            self.said.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
+            self.told.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
             self.states_changed.emit()
             if done is not None:
                 done(files)
 
-        return self.work.start(f"Saving {p.title}", run, saved, lambda text: self.said.emit("⚠ " + text), key="save")
+        return self.work.start(f"Saving {p.title}", run, saved, lambda text: self.told.emit("⚠ " + text), key="save")
+
+
+def _say(p: Piece) -> None:
+    """Put what the user typed about a recording into what the night knows about it."""
+    i, mid = p.info, p.typed.get("mid")
+    if i is None:
+        return
+    if "object" in p.typed:
+        i.object = p.typed["object"]
+    if mid is not None:
+        for name in ("start", "end"):
+            if (t := getattr(i, name)) is not None and i.mid is not None:
+                setattr(i, name, t + mid - i.mid)
+        i.mid = mid
+        backend.time_is_settled(i)
 
 
 def _known(p: Piece) -> dict:

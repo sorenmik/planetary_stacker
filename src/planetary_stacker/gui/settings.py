@@ -30,6 +30,10 @@ class Settings:
     night_mode: bool = False
     night_preview: int = 60  # percent: how bright the picture is in night mode
     night_red: bool = False
+    # over a picture of the Moon
+    moon_names: bool = False
+    moon_grid: bool = False
+    moon_km: bool = False
     save_at_once: bool = True  # write the files as soon as a recording is stacked
     measure_at_once: bool = True  # measure a recording's frames as soon as it is chosen
     end_sound: bool = True
@@ -51,6 +55,7 @@ class Settings:
     results_folder: str = ""
     keep: str = "stacks"  # "stacks" (stacks and finished pictures) | "pictures"
     formats: list = field(default_factory=lambda: ["png16"])  # of the finished picture
+    save_named: bool = False  # a second picture of the Moon, with its names, grid and scale
     # the whole night: what to make
     make_pictures: bool = True
     make_derotated: bool = True

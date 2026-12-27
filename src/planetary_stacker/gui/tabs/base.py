@@ -80,8 +80,8 @@ class Tab(QWidget):
         return Shown(empty=p.error or "Opening the recording …")
 
     def marks(self) -> Marks:
-        """What is drawn over it."""
-        return Marks()
+        """What is drawn over it: on the Moon the names of craters and what else is wanted."""
+        return Marks(**self.win.on_moon.marks())
 
     # (the reference with the patches on it: for the Quality and the Align tab)
     def reference(self) -> Shown:

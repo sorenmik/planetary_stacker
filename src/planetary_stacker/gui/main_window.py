@@ -27,6 +27,7 @@ from . import backend
 from .batch_view import BatchView
 from .choose import ChooseView
 from .help_dialog import HelpDialog
+from .moon import OnTheMoon
 from .picture import Marks, PictureBar, PictureView
 from .player import FrameBar, Player
 from .progress import Line, ProgressLine
@@ -71,6 +72,7 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self.work = Work(self)
         self.session = Session(settings, self.work, self)
+        self.on_moon = OnTheMoon(self)
         self.thumbs: dict[str, np.ndarray | None] = {}
         self.frame: int | None = None  # the frame in the picture, None: not looking at frames
         self._frame_picture: np.ndarray | None = None
@@ -112,7 +114,11 @@ class MainWindow(QMainWindow):
         self.stage = QStackedWidget()
         self.batch_view = BatchView(self.session, lambda key: self.thumbs.get(key))
         self.start = StartView(self.open_folder_dialog, self.open_files_dialog, self.open_paths)
-        for w in (self.view, self.choose_view, self.batch_view, self.start):
+        self.start_page = QScrollArea()  # (it is higher than the room on a small screen)
+        self.start_page.setWidgetResizable(True)
+        self.start_page.setFrameShape(QFrame.Shape.NoFrame)
+        self.start_page.setWidget(self.start)
+        for w in (self.view, self.choose_view, self.batch_view, self.start_page):
             self.stage.addWidget(w)
         self.timeline = Timeline()
         self.line = ProgressLine()
@@ -185,8 +191,8 @@ class MainWindow(QMainWindow):
         self.stop_b.setStyleSheet(theme.record_button_stylesheet())
         self.undo_b = button("Undo", "Nothing to undo.", self.undo)
         self.redo_b = button("Redo", "Nothing to redo.", self.redo)
-        self.help_b = button("Help", "First steps, keyboard shortcuts, about the program and its licences.\nKey: F1 (the "
-                                     "shortcuts)", lambda: self.show_help("First steps"))
+        self.help_b = button("Help", "User guide, how it works, keyboard shortcuts, about the program and its licences."
+                                     "\nKey: F1 (the shortcuts)", lambda: self.show_help("User guide"))
         gap, spread = QWidget(), QWidget()
         gap.setFixedWidth(10)
         spread.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -272,7 +278,7 @@ class MainWindow(QMainWindow):
         s.states_changed.connect(self._states_changed)
         s.undo_changed.connect(self._show_undo)
         self._show_undo()
-        s.said.connect(self.log_line)
+        s.told.connect(self.log_line)
         s.plan_changed.connect(self._plan_changed)
         s.film_changed.connect(self._shown_changed)
         t.current_changed.connect(s.show)
@@ -387,7 +393,7 @@ class MainWindow(QMainWindow):
                                        else None,
                                        recipe.finish if recipe is not None else None)
             p.project, p.sources = path, p.sources or [path]
-            if self.stage.currentWidget() is self.start:
+            if self.stage.currentWidget() is self.start_page:
                 self._tab_changed()
             self.session.show(p.key)
             self.log_line(f"{path.name} opened: it can be changed and saved under a new name")
@@ -443,7 +449,7 @@ class MainWindow(QMainWindow):
         if s.current_key not in s.order and s.order and s.current is not None and s.current.kind == "recording":
             s.show(s.order[0])
         if night is not None:
-            if self.stage.currentWidget() is self.start:
+            if self.stage.currentWidget() is self.start_page:
                 self._tab_changed()
             s.plan_again()
         self._refresh_tab()
@@ -481,8 +487,9 @@ class MainWindow(QMainWindow):
             for r in own.all() if own is not None else []:
                 if best is None or r.name != best.name:
                     box.addItem(r.name, ("own", r.name))
-            for r in backend.special_recipes(p.object):
-                box.addItem(r.name, ("built in", r.name))
+            for r in backend.built_in_recipes(p.object):
+                if best is None or not best.built_in or r.name != best.name:
+                    box.addItem(r.name, ("built in", r.name))
             if best is not None and not self._like(p, best):
                 now = next((k for k in range(1, box.count()) if box.itemData(k)[1] == p.recipe_name), -1)
                 if now < 0:
@@ -506,7 +513,7 @@ class MainWindow(QMainWindow):
         if p is None or d is None or d[0] == "hand":
             return
         r = (self.session.recipe_of(p) if d[0] == "best" else self.session.recipes().get(d[1]) if d[0] == "own" else
-             next((s for s in backend.special_recipes(p.object) if s.name == d[1]), None))
+             next((s for s in backend.built_in_recipes(p.object) if s.name == d[1]), None))
         if r is not None:
             # (of what is made already only the look can be set)
             stack = {**r.stack.__dict__, "device": self.settings.device} if p.kind == "recording" else None
@@ -592,7 +599,7 @@ class MainWindow(QMainWindow):
         if p is None or store is None:
             return
         name = name or self._recipe_name()
-        r = backend.make_recipe(p.object, p.stack_settings, p.finish_settings, name)
+        r = backend.make_recipe(backend.recipe_key(p.object, p.meta, p.title), p.stack_settings, p.finish_settings, name)
         r.telescope, r.camera = p.meta.get_value("telescope"), p.meta.get_value("camera")
         try:
             store.save(r)
@@ -804,7 +811,7 @@ class MainWindow(QMainWindow):
         nothing = self.session.night is None and self.session.current is None
         kind = "start" if nothing else self.tab.stage
         self.stage.setCurrentWidget({"picture": self.view, "choose": self.choose_view, "batch": self.batch_view,
-                                     "start": self.start}[kind])
+                                     "start": self.start_page}[kind])
         self.timeline.setVisible(self.tab.strip and not nothing)
         self.shortcuts.enable(True) if hasattr(self, "shortcuts") else None
         if kind == "batch":
@@ -846,6 +853,8 @@ class MainWindow(QMainWindow):
         name = backend.body_name(p.object) or p.meta.get_value("target") or p.title
         if p.time is None:
             return str(name)
+        if p.meta.get_value("time_from") == "file's date":  # (copied files have the date of the copy)
+            return f"{name}: {backend.hm(p.time)} UT, by the file's date"
         return " · ".join(x for x in (f"{name}: {backend.hm(p.time)} UT", backend.meridians(p.object, p.time)) if x)
 
     def _patch_clicked(self, i: int) -> None:
@@ -1114,7 +1123,7 @@ class MainWindow(QMainWindow):
         self.dimmer.pop_up()
         self.view.update()
 
-    def show_help(self, page: str = "First steps") -> None:
+    def show_help(self, page: str = "User guide") -> None:
         if self._help is None:
             self._help = HelpDialog(self)
         self._help.open(page)

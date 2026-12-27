@@ -123,11 +123,11 @@ class DerotateTab(Tab):
         self.refresh()
 
     def _north(self, v: float | None) -> None:
-        self.session.set_orientation(self._pieces(), "north_deg", v)
+        self.session.set_known(self._pieces(), "north_deg", v)
         self.refresh()
 
     def _mirrored(self, v: bool | None) -> None:
-        self.session.set_orientation(self._pieces(), "mirrored", v)
+        self.session.set_known(self._pieces(), "mirrored", v)
         self.refresh()
 
     def _pieces(self) -> list:
