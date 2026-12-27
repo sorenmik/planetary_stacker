@@ -78,6 +78,16 @@ def _jumps(m: make.Mosaic, truth: np.ndarray, reach: float = 7.0, piece: float =
     return np.array(out)
 
 
+def _of_the_shared(m: make.Mosaic, tile: make.PlacedTile) -> float:
+    """Which part of the ground that a tile shares with others is shown from it (wherever the tiles lie)."""
+    def on(t: make.PlacedTile) -> np.ndarray:
+        return cv2.fillConvexPoly(np.zeros(m.stack.weight.shape, np.uint8), np.rint(np.array(t.outline)).astype(np.int32), 1)
+
+    n = sum(on(t) for t in m.placed if t.state == "placed")
+    mine, whole = on(tile) > 0, (m.stack.weight > 0).sum()
+    return float((tile.used - (mine & (n == 1)).sum() / whole) / ((mine & (n > 1)).sum() / whole))
+
+
 def test_tiles_lie_where_they_belong(goal, joined):
     to, used = _to_mosaic(joined)
     e = place_error(goal, to, used)
@@ -96,8 +106,9 @@ def test_better_try_is_used_and_the_missing_tile_told(goal, joined):
     assert "Tile 6 was recorded twice" in text and "Tile 4 is missing" in text and "Tile 11 was behind clouds" in text
     clouds = next(t for t in joined.placed if t.number == 11)
     assert clouds.clear < 0.6 and clouds.note
-    # the thin light of a cloud costs contrast nowhere that another tile shows: it is used less than its place alone would give
-    assert clouds.used < np.median([t.used for t in joined.placed if t.state == "placed"])
+    # the thin light of a cloud costs contrast: of the ground that other tiles show too, it gets less than any of them
+    got = {t.number: _of_the_shared(joined, t) for t in joined.placed if t.state == "placed"}
+    assert got.pop(11) < 0.9 * min(got.values())
     assert json.dumps(joined.stack.info)
 
 
