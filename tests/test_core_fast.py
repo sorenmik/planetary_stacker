@@ -1,0 +1,244 @@
+"""What was added to the core to make it quick, and to leave out what flies through the picture."""
+from __future__ import annotations
+
+import os
+
+import cv2
+import numpy as np
+import pytest
+
+os.environ.setdefault("PLANETARY_STACKER_THREADS", "4")
+
+from test_core import SIZE, Memory, bend_field, colour_recording, disk_mask, error_to, planet, recording, see  # noqa: E402
+
+from planetary_stacker.core import align, analyse as an, stacker  # noqa: E402
+from planetary_stacker.core.analyse import Analysis, analyse  # noqa: E402
+from planetary_stacker.core.frames import Some, Source, each_frame, free_memory  # noqa: E402
+from planetary_stacker.core.stacker import preview, stack_recording  # noqa: E402
+from planetary_stacker.model import StackSettings  # noqa: E402
+
+
+# matching all patches at once ----------------------------------------------------------------------------------------------
+
+
+def field_error(rng: np.random.Generator, how: str, noise: float) -> float:
+    truth = planet(rng)
+    patches = align.place_patches(truth, 32, 0.01, 1, False, 0.1)
+    ref = align.Reference(truth, patches, 32, (30, 30, 162, 162))
+    errors = []
+    for _ in range(6):
+        bx, by = bend_field(rng, SIZE, 0.8, 80)
+        sx, sy = rng.uniform(-3, 3, 2)
+        frame = see(truth, sx, sy, bx, by) + noise * rng.standard_normal(truth.shape).astype(np.float32)
+        ox, oy, _ = ref.whole(frame, round(sx), round(sy))
+        dx, dy, conf = (ref.local_flow if how == "flow" else ref.local_search)(frame, ox, oy, 6)
+        vx, vy, _ = ref.field.nodes(dx, dy, conf)
+        fx, fy = ref.field.dense(vx, 1, SIZE, SIZE) + ox, ref.field.dense(vy, 1, SIZE, SIZE) + oy
+        errors.append(np.sqrt(np.mean(((fx - sx - bx) ** 2 + (fy - sy - by) ** 2)[disk_mask(48)])))
+    return float(np.mean(errors))
+
+
+@pytest.mark.parametrize("noise", [0.01, 0.04])
+def test_matching_all_patches_at_once_is_no_worse_than_searching_each(noise):
+    flow = field_error(np.random.default_rng(5), "flow", noise)
+    search = field_error(np.random.default_rng(5), "search", noise)
+    assert flow < search + 0.02, (flow, search)
+    assert flow < (0.15 if noise < 0.02 else 0.4)
+
+
+def test_a_part_of_the_field_is_the_same_as_the_whole_cut_out():
+    rng = np.random.default_rng(2)
+    truth = planet(rng)
+    field = align.Field(SIZE, SIZE, 32, align.place_patches(truth, 32, 0.01, 1, False, 0.1))
+    v = rng.standard_normal((field.ny, field.nx)).astype(np.float32)
+    for k in (1.0, 1.5):
+        whole = field.dense(v, k, int(SIZE * k), int(SIZE * k))
+        for box in ((0, 0, int(SIZE * k), int(SIZE * k)), (17, 40, 130, 99), (100, 3, int(SIZE * k), 60)):
+            part = field.dense_part(v, k, box)
+            assert part.shape == (box[3] - box[1], box[2] - box[0])
+            assert np.abs(part - whole[box[1]:box[3], box[0]:box[2]]).max() < 1e-4
+
+
+def test_boxes_hold_every_cell_that_counts_and_strips_stay_small():
+    rng = np.random.default_rng(4)
+    for _ in range(30):
+        some = (rng.random((12, 15)) < rng.choice([0.01, 0.05, 0.3])).astype(np.uint8)
+        mask = cv2.dilate(some, np.ones((2, 2), np.uint8)) > 0
+        boxes = stacker._boxes(mask)
+        seen = np.zeros(mask.shape, int)
+        for x0, y0, x1, y1 in boxes:
+            seen[y0:y1, x0:x1] += 1
+        assert seen.max() <= 1 and (seen[cv2.dilate(mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] == 1).all()
+        px, py = [16 * i for i in range(16)], [16 * i for i in range(13)]
+        strips = stacker._strips(boxes, px, py, 16 * 16 * 20)
+        again = np.zeros(mask.shape, int)
+        for x0, y0, x1, y1 in strips:
+            again[y0:y1, x0:x1] += 1
+            assert y1 - y0 == 1 or (px[x1] - px[x0]) * (py[y1] - py[y0]) <= 16 * 16 * 20
+        assert np.array_equal(again, seen)
+    assert stacker._boxes(np.zeros((5, 5), bool)) == []
+
+
+# the file's own numbers -----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("full", [255.0, 4095.0])
+def test_whole_numbers_give_the_same_pictures_as_floats(full):
+    rng = np.random.default_rng(1)
+    kind = np.uint8 if full <= 255 else np.uint16
+    mono = Memory(rng.integers(0, int(full) + 1, (2, 40, 48)).astype(kind), full=full)
+    bayer = Memory(rng.integers(0, int(full) + 1, (2, 40, 48)).astype(kind), bayer="RGGB", full=full)
+    for rec in (mono, bayer):
+        src = Source(rec, None, np.array([[5, 7], [20, 21]]))
+        whole, real = src.frame(1), src.raw(1)
+        assert whole.dtype == kind and real.dtype == np.float32
+        assert np.abs(src.as_float(whole) - real).max() < 0.6 / full  # a repaired pixel is rounded
+        assert np.abs(src.luma(whole) - src.luma(real)).max() < 1.5 / full
+        assert np.abs(src.planes(whole, 2.0) - src.planes(real, 2.0)).max() < 3.0 / full
+        assert np.array_equal(rec.frames[1], np.asarray(rec.raw(1)))  # the repair is done on a copy
+
+
+def test_some_frames_as_a_recording():
+    rec, _, _ = recording(n=20, bend=0.0, blur=False)
+    part = Some(rec, [3, 4, 10])
+    assert part.n == 3 and (part.width, part.height) == (rec.width, rec.height)
+    assert np.array_equal(part.raw(2), rec.raw(10)) and np.allclose(part.times, rec.times[[3, 4, 10]])
+    assert list(each_frame(np.arange(5), lambda i: int(i) * 2, workers=2)) == [0, 2, 4, 6, 8]
+
+
+def test_noise_of_eight_bit_frames_does_not_jump():
+    rec, _, _ = recording(n=90, noise=0.006, bend=0.3)  # the noise is little more than one step of the numbers
+    a = analyse(rec)
+    sharp, soft = a.quality[0::3], a.quality[2::3]
+    assert np.median(sharp) > 1.5 * np.median(soft)
+    assert sharp.std() < 0.25 * sharp.mean()
+
+
+def test_a_pattern_of_one_in_a_hundred_is_not_hot_pixels():
+    rec, _, _ = recording(n=120, shake=4.0, bend=0.0, blur=False, noise=0.01)
+    rng = np.random.default_rng(8)
+    gain = 1 + 0.02 * rng.choice([-1.0, 1.0], (SIZE, SIZE)) * (rng.random((SIZE, SIZE)) < 0.02)
+    f = np.clip(np.round(rec.frames * gain), 0, 255).astype(np.uint8)
+    f[:, 96, 100] = 255
+    a = analyse(Memory(f))
+    assert (96, 100) in {tuple(p) for p in a.hot.tolist()} and len(a.hot) < 6
+
+
+# what flies through the picture ---------------------------------------------------------------------------------------------
+
+
+def surface(n: int = 160, seed: int = 6, size: int = 256) -> np.ndarray:
+    """A sunlit surface that fills the picture, with a slow change of light over the recording and a cloud."""
+    rng = np.random.default_rng(seed)
+    big = np.zeros((size + 40, size + 40), np.float32)
+    for sigma, amount in ((2, 0.05), (6, 0.08), (20, 0.1)):
+        t = cv2.GaussianBlur(rng.standard_normal(big.shape).astype(np.float32), (0, 0), sigma)
+        big += amount * t / float(t.std())
+    big = 0.45 + big
+    frames = []
+    for i in range(n):
+        x, y = 20 + rng.normal(0, 1.0, 2)
+        f = cv2.getRectSubPix(big, (size, size), (x + size / 2, y + size / 2))
+        f = f * (1 + 0.1 * np.sin(i / 30)) * (0.6 if 100 <= i < 110 else 1.0)  # light that changes; a cloud over everything
+        f[:, :60] *= 1 - 0.3 * min(1.0, i / n * 1.5)  # a shadow that grows slowly on the left
+        frames.append(np.clip(np.round((f + 0.01 * rng.standard_normal(f.shape)) * 255), 0, 255).astype(np.uint8))
+    return np.array(frames)
+
+
+def test_a_crossing_is_found_and_left_out_of_the_stack():
+    clean = surface()
+    f = clean.copy()
+    for k, i in enumerate(range(50, 54)):  # a dark bar flies from left to right in four frames
+        cv2.line(f[i], (20 + 60 * k, 150), (70 + 60 * k, 130), 30, 7)
+    a, a_clean = analyse(Memory(f)), analyse(Memory(clean))
+    assert a.crossed is not None and a.crossed.shape[0] == len(f)
+    hit = np.nonzero(a.crossed.reshape(len(f), -1).any(1))[0]
+    assert {50, 51, 52, 53} <= set(hit.tolist()) and len(hit) <= 5, hit
+    assert a.crossed[50:54].sum() > 100
+    assert a_clean.crossed.sum() <= 9  # not the cloud, not the changing light, not the growing shadow: one cell at most
+    assert a.info["crossed_frames"] == len(hit)
+
+    settings = StackSettings(percent=100, rounds=1)
+    with_it = stack_recording(Memory(f), settings, analysis=a).image
+    truth = stack_recording(Memory(clean), settings, analysis=a_clean).image
+    stacker.LEAVE_OUT_CROSSED = False
+    try:
+        kept = stack_recording(Memory(f), settings, analysis=a).image
+    finally:
+        stacker.LEAVE_OUT_CROSSED = True
+    inner = (slice(30, -30), slice(30, -30))
+    assert np.abs(kept - truth)[inner].max() > 2 * np.abs(with_it - truth)[inner].max()
+    assert np.abs(with_it - truth)[inner].max() < 0.005
+
+
+def test_crossings_are_saved_with_the_analysis(tmp_path):
+    f = surface(n=80)
+    cv2.line(f[40], (20, 150), (200, 130), 30, 7)
+    a = analyse(Memory(f))
+    assert a.crossed[40].any()
+    a.save(tmp_path / "a.npz")
+    b = Analysis.load(tmp_path / "a.npz")
+    assert np.array_equal(a.crossed, b.crossed)
+
+
+def test_a_moons_shadow_is_no_crossing():
+    rng = np.random.default_rng(3)
+    light = 0.5 + 0.002 * rng.standard_normal((200, 8, 8)).astype(np.float32)
+    for i in range(200):  # a shadow that moves one cell in fifty frames
+        light[i, 3, min(7, i // 50)] *= 0.7
+    assert not an.crossings(light, np.ones(200, np.float32), np.ones(200, bool)).any()
+    light[120, 5, 2:5] *= 0.8
+    found = an.crossings(light, np.ones(200, np.float32), np.ones(200, bool))
+    assert found[120, 5, 3] and set(np.nonzero(found.reshape(200, -1).any(1))[0].tolist()) == {120}
+
+
+# quick, and within the memory -----------------------------------------------------------------------------------------------
+
+
+def test_preview_is_a_usable_picture():
+    rec, truth, _ = recording(n=150, noise=0.02)
+    st = preview(rec)
+    assert st.info["preview"] is True and st.frames_total == 150 and st.image.shape == (SIZE, SIZE)
+    assert error_to(st.image, truth, disk_mask()) < 0.02
+    col, truth3 = colour_recording(n=60)
+    st = preview(col, StackSettings(enlarge=2.0))
+    assert st.image.shape == (SIZE, SIZE, 3)
+
+
+def test_one_round_has_no_bending_of_its_own():
+    """All frames bent the same way on average: the stack must not be (a reference made of few frames is)."""
+    rec, truth, _ = recording(n=90, noise=0.01, bend=1.0)
+    one = stack_recording(rec, StackSettings(percent=100, rounds=1))
+    two = stack_recording(rec, StackSettings(percent=100, rounds=2))
+    e1, e2 = error_to(one.image, truth, disk_mask()), error_to(two.image, truth, disk_mask())
+    assert e1 < 1.25 * e2 + 0.001, (e1, e2)
+
+
+def test_what_does_not_fit_in_the_memory_is_told(monkeypatch):
+    rec, _, _ = recording(n=40, bend=0.0, blur=False)
+    monkeypatch.setenv("PLANETARY_STACKER_MEMORY_GB", "0.000001")
+    assert free_memory() == pytest.approx(1000.0)
+    with pytest.raises(ValueError, match="not enough free memory"):
+        stack_recording(rec, StackSettings(percent=50))
+    monkeypatch.delenv("PLANETARY_STACKER_MEMORY_GB")
+    monkeypatch.setattr(stacker, "free_memory", lambda: 1e9)
+    assert stacker.fit_in_memory(rec, StackSettings(), 6, rec.n)[0] == 6
+    big = Memory(np.zeros((1, 1, 1), np.uint16), full=65535.0)  # a large Moon, enlarged three times
+    big.n, big.height, big.width = 1500, 2640, 2640
+    large = StackSettings(enlarge=3.0)
+    with pytest.raises(ValueError, match="Enlarge it less"):
+        stacker.fit_in_memory(big, large, 6, 1500)
+    monkeypatch.setattr(stacker, "free_memory", lambda: 10e9)
+    tries, workers = stacker.fit_in_memory(big, large, 6, 1500)
+    assert 1 <= tries < 6 and stacker.memory_needed(big, large, tries, workers or 4, 1500) <= 0.8 * 10e9
+    assert stacker.memory_needed(big, large, 6, 16, 1500) > 10e9
+
+
+def test_colours_far_apart_are_found_when_they_lie_as_the_air_puts_them():
+    rec, _ = colour_recording(n=60, shift_red=8.0)
+    shift = stack_recording(rec, StackSettings(percent=100, colour="debayer")).info["colour_shift_px"]
+    assert abs(shift["red"][0] - 8) < 0.5 and abs(shift["blue"][0] + 8) < 0.5 and abs(shift["red"][1]) < 0.5
+    same_side = Memory(rec.frames.copy(), bayer="RGGB")
+    same_side.frames[:, 1::2, 1::2] = np.roll(rec.frames[:, 1::2, 1::2], 8, axis=2)  # blue 16 px over: now where red is
+    shift = stack_recording(same_side, StackSettings(percent=100, colour="debayer")).info["colour_shift_px"]
+    assert shift["red"] == [0.0, 0.0] and shift["blue"] == [0.0, 0.0]

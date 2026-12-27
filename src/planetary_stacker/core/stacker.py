@@ -21,7 +21,7 @@ from ..model import Outline, Stack, StackSettings
 from . import align
 from .agree import band_powers, best_of, likeness
 from .analyse import Analysis, analyse
-from .frames import Source, each_frame
+from .frames import Some, Source, each_frame, free_memory, threads
 
 BLOCK_SECONDS = 0.5  # the two halves take turns in stretches of this length
 BLOCK_FRAMES = 25  # ... or of this many frames, when the times are not known
@@ -29,10 +29,14 @@ MIN_BLOCKS = 6  # each half gets at least this many stretches
 FIRST_FRAMES = (8, 32)  # the first reference is made of 2 % of a half's frames, within these limits
 ROUND_FRAMES = (30, 200)  # the next ones of 10 %
 BY_DETAIL = True  # frames weigh by the height of their fine detail
+LEAVE_OUT_CROSSED = True  # the cells of a frame that something flew through (analyse.crossings) are not used
 LOCAL_SHARE = 0.5  # how much a place's own sharpness counts in the choice of its frames, against the whole frame's
 DROP_ABOVE = 0.75  # px: a patch that is this far off its neighbours on average is not used
 RAW_MIN_FRAMES = 100  # colour "raw" needs at least this many frames, well spread over the colour pattern
 TRY_BYTES = 1.5e9  # memory for the sums when several shares of the frames are tried in one pass
+# a frame is moved in strips of at most this many pixels of the stack, so that a thread needs little memory
+WORK_PIXELS = 4_000_000
+MEMORY_SHARE = 0.8  # of the memory that is free, this much may be used
 LUMA = np.array([[0.25, 0.5, 0.25]], np.float32)
 
 
@@ -98,7 +102,10 @@ def frame_weights(analysis: Analysis, percent: float, same_frames: bool = False)
 
     q = analysis.quality[good].astype(np.float32)
     whole[good] = ramp(q) * height(q)
+    crossed = analysis.crossed if LEAVE_OUT_CROSSED else None
     if same_frames or LOCAL_SHARE <= 0:
+        if crossed is not None:  # one weight for the whole frame: a frame that something flew through is not used at all
+            whole[crossed.reshape(analysis.n, -1).any(1)] = 0
         return whole, None
     # a cell's own sharpness is noisy: it counts for a part, the whole frame's for the rest
     local = analysis.local[good].astype(np.float32)
@@ -112,6 +119,8 @@ def frame_weights(analysis: Analysis, percent: float, same_frames: bool = False)
     w[:, ~on_object] = whole[good][:, None]
     cells = np.zeros(analysis.local.shape, np.uint8)
     cells[good] = np.round(w * 255)
+    if crossed is not None:
+        cells[crossed] = 0
     return whole, cells
 
 
@@ -129,8 +138,10 @@ class _Sum:
 class _Run:
     """One stacking job: what all its passes share."""
 
-    def __init__(self, rec: Recording, settings: StackSettings, analysis: Analysis, calibration, geometry) -> None:
-        self.rec, self.settings, self.analysis, self.geometry = rec, settings, analysis, geometry
+    def __init__(self, rec: Recording, settings: StackSettings, analysis: Analysis, calibration, geometry,
+                 quick: bool = False) -> None:
+        self.rec, self.settings, self.analysis, self.geometry, self.quick = rec, settings, analysis, geometry, quick
+        self.workers: int | None = None  # no more threads than this (memory)
         self.src = Source(rec, calibration, analysis.hot)
         self.h, self.w = rec.height, rec.width
         self.k = float(settings.enlarge or 1.0)
@@ -139,7 +150,8 @@ class _Run:
         self.patches = analysis.patches
         if self.size != align.whole_size(analysis.patch):
             high = float(np.quantile(analysis.reference, 0.995))
-            self.patches = align.place_patches(analysis.reference, self.size, analysis.noise_level, int(analysis.info.get("reference_frames", 8)),
+            made_of = int(analysis.info.get("reference_frames", 8))
+            self.patches = align.place_patches(analysis.reference, self.size, analysis.noise_level, made_of,
                                                bool(self.src.bayer), analysis.background + 0.15 * (high - analysis.background))
         self.field = align.Field(self.h, self.w, self.size, self.patches)
         self.half = halves(analysis, rec.times)
@@ -149,19 +161,19 @@ class _Run:
         self.box = None
         if o is not None:
             m = 0.15 * o.radius + 4
-            self.box = (int(o.cx - o.radius - m), int(o.cy - o.radius - m), int(o.cx + o.radius + m) + 1, int(o.cy + o.radius + m) + 1)
+            self.box = (int(o.cx - o.radius - m), int(o.cy - o.radius - m),
+                        int(o.cx + o.radius + m) + 1, int(o.cy + o.radius + m) + 1)
         bright = analysis.brightness[analysis.good]
         mid = float(np.median(bright)) if len(bright) else 1.0
         self.gain = np.clip(mid / np.maximum(analysis.brightness, 1e-6), 0.5, 2.0).astype(np.float32)
-        xs = (np.arange(self.out_w, dtype=np.float32) + 0.5) / self.k - 0.5
-        ys = (np.arange(self.out_h, dtype=np.float32) + 0.5) / self.k - 0.5
-        self.base_x, self.base_y = np.meshgrid(xs, ys)
-        xs1, ys1 = np.arange(self.w, dtype=np.float32), np.arange(self.h, dtype=np.float32)
-        self.base1_x, self.base1_y = (self.base_x, self.base_y) if self.k == 1 else np.meshgrid(xs1, ys1)
+        # where the stack's pixels are on the recording
+        self.xs = (np.arange(self.out_w, dtype=np.float32) + 0.5) / self.k - 0.5
+        self.ys = (np.arange(self.out_h, dtype=np.float32) + 0.5) / self.k - 0.5
         self.in_box = np.ones((self.field.ny, self.field.nx), np.float32)
         if self.box is not None:
             b = self.box
-            self.in_box = ((self.field.xs >= b[0]) & (self.field.xs < b[2]) & (self.field.ys >= b[1]) & (self.field.ys < b[3])).astype(np.float32)
+            fx, fy = self.field.xs, self.field.ys
+            self.in_box = ((fx >= b[0]) & (fx < b[2]) & (fy >= b[1]) & (fy < b[3])).astype(np.float32)
             if not self.in_box.any():
                 self.in_box[:] = 1
         self.shift = np.zeros((3, 2), np.float32)  # where red, green, blue are found against green
@@ -175,7 +187,8 @@ class _Run:
         self.dropped = 0
 
     def clock(self, name: str, t0: float) -> float:
-        t = time.perf_counter()
+        """Adds the time since t0 to the step `name`. The time this thread worked: other threads and programs do not count."""
+        t = time.thread_time()
         with self.ms_lock:
             self.ms[name] = self.ms.get(name, 0.0) + (t - t0) * 1e3
         return t
@@ -190,10 +203,12 @@ class _Run:
         wt = np.ones_like(dx) if wt is None else np.broadcast_to(np.asarray(wt, np.float32), dx.shape)
         return dx, dy, wt
 
-    def maps(self, i: int, lum: np.ndarray, ref: align.Reference | None, local: bool, out: bool
-             ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
-        """Where every pixel of the stack (out) or of the reference (not out) is found in frame i: x, y, and geometry's weight."""
-        t0 = time.perf_counter()
+    def place(self, i: int, lum: np.ndarray, ref: align.Reference | None, local: bool, final: bool = False
+              ) -> tuple[float, float, np.ndarray | None, np.ndarray | None, np.ndarray | None]:
+        """Where frame i belongs on the reference: the move of the whole frame, the bending on the grid (x and y; None:
+        none) and geometry's weight on the grid (None: 1). final: for the stack itself, with the references' own bending
+        taken out."""
+        t0 = time.thread_time()
         ex = self.expected(i)
         ox, oy = float(self.ox[i]), float(self.oy[i])
         if ref is not None:
@@ -201,14 +216,12 @@ class _Run:
             if ex is not None:  # the whole-frame match sees the expected move too, on average: it is not counted twice
                 wsum = float((ex[2] * self.in_box).sum()) or 1.0
                 gx, gy = float((ex[0] * ex[2] * self.in_box).sum()) / wsum, float((ex[1] * ex[2] * self.in_box).sum()) / wsum
-            ox, oy, _ = ref.whole(lum, ox + gx, oy + gy, fine=len(ref.tpl) < 4 or not local)
+            ox, oy, _ = ref.whole(lum, ox + gx, oy + gy, fine=len(ref.patches) < 4 or not local)
             ox, oy = ox - gx, oy - gy
             self.ox[i], self.oy[i] = ox, oy
         t0 = self.clock("whole frame", t0)
-        k, oh, ow = (self.k, self.out_h, self.out_w) if out else (1.0, self.h, self.w)
-        bx, by = (self.base_x, self.base_y) if out else (self.base1_x, self.base1_y)
         vx = vy = None
-        if ref is not None and local and len(ref.tpl):
+        if ref is not None and local and len(ref.patches):
             pdx = pdy = None
             if ex is not None:
                 pdx, pdy = self.field.at_patches(ex[0]), self.field.at_patches(ex[1])
@@ -225,7 +238,7 @@ class _Run:
                     self.bend_sum[hf][2] += 1
                     self.patch_off += off
                     self.patch_found += conf > 0
-            if out and self.mean_bend is not None:
+            if final and self.mean_bend is not None:
                 # The seeing bends every frame another way, and on average not at all. The reference is made of few frames
                 # and keeps a little of their bending: taken out here, so that the stack has the true shape.
                 vx, vy = vx - self.mean_bend[hf][0], vy - self.mean_bend[hf][1]
@@ -233,25 +246,57 @@ class _Run:
             self.match.append(float(np.sqrt(conf[used]).mean()) if used.any() else 0.0)
             self.bend.append(float(np.sqrt(np.mean(dx[used] ** 2 + dy[used] ** 2))) if used.any() else 0.0)
             self.far.append(float(max(np.abs(dx[used]).max(), np.abs(dy[used]).max())) if used.any() else 0.0)
-            t0 = self.clock("patches", t0)
+            self.clock("patches", t0)
         weight = None
         if ex is not None:
             vx, vy = (ex[0] if vx is None else vx + ex[0]), (ex[1] if vy is None else vy + ex[1])
-            weight = self.field.dense(ex[2], k, oh, ow, smooth=False)
-        if vx is None:
-            mx, my = bx + np.float32(ox), by + np.float32(oy)
-        else:
-            mx = self.field.dense(vx, k, oh, ow) + bx
-            my = self.field.dense(vy, k, oh, ow) + by
-            mx += np.float32(ox)
-            my += np.float32(oy)
-        self.clock("map", t0)
-        return mx, my, weight
+            weight = ex[2]
+        return ox, oy, vx, vy, weight
 
-    def valid(self, mx: np.ndarray, my: np.ndarray) -> np.ndarray:
-        """1.0 where the frame has something to give, 0.0 beyond its edge."""
+    def maps_at(self, box: tuple[int, int, int, int], k: float, where: tuple
+                ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+        """For the pixels inside box (x0, y0, x1, y1) of a picture k times the recording's size: where each is found in the
+        frame (x, y), and geometry's weight. where: what `place` gave for the frame."""
+        t0 = time.thread_time()
+        ox, oy, vx, vy, weight = where
+        x0, y0, x1, y1 = box
+        if k == self.k:
+            xs, ys = self.xs[x0:x1] + np.float32(ox), self.ys[y0:y1] + np.float32(oy)
+        else:
+            xs = (np.arange(x0, x1, dtype=np.float32) + 0.5) / np.float32(k) - 0.5 + np.float32(ox)
+            ys = (np.arange(y0, y1, dtype=np.float32) + 0.5) / np.float32(k) - 0.5 + np.float32(oy)
+        if vx is None:
+            mx, my = np.empty((y1 - y0, x1 - x0), np.float32), np.empty((y1 - y0, x1 - x0), np.float32)
+            mx[:], my[:] = xs, ys[:, None]
+        else:
+            mx, my = self.field.dense_part(vx, k, box), self.field.dense_part(vy, k, box)
+            np.add(mx, xs, out=mx)
+            np.add(my, ys[:, None], out=my)
+        wt = None if weight is None else self.field.dense_part(weight, k, box, smooth=False)
+        self.clock("map", t0)
+        return mx, my, wt
+
+    def valid(self, mx: np.ndarray, my: np.ndarray) -> np.ndarray | None:
+        """1.0 where the frame has something to give, 0.0 beyond its edge. None: it has everywhere."""
+        x_lo, x_hi, _, _ = cv2.minMaxLoc(mx)
+        y_lo, y_hi, _, _ = cv2.minMaxLoc(my)
+        if x_lo >= 1.0 and y_lo >= 1.0 and x_hi <= self.w - 2.0 and y_hi <= self.h - 2.0:
+            return None
         m = cv2.bitwise_and(cv2.inRange(mx, 1.0, self.w - 2.0), cv2.inRange(my, 1.0, self.h - 2.0))
         return m.astype(np.float32) * np.float32(1 / 255)
+
+    def read(self, i: int, what: str) -> tuple[np.ndarray, np.ndarray]:
+        """Frame i: its brightness picture for matching, and the picture to add up, times the frame's gain. what: "luma" (the
+        brightness again), "colour" (the colours filled in between) or "sensor" (as the sensor has it)."""
+        src, gain = self.src, float(self.gain[i])
+        f = src.frame(i)
+        if f.ndim == 2 and not src.bayer:
+            pic = src.as_float(f, gain)  # the gain does not matter for matching
+            return pic, pic
+        lum = src.luma(f)
+        if what == "luma":
+            return lum, lum * np.float32(gain)
+        return lum, (src.planes(f, gain) if what == "colour" else src.as_float(f, gain))
 
     # the passes that make the references -----------------------------------------------------------------------------------
 
@@ -263,37 +308,61 @@ class _Run:
         num = [np.zeros((self.h, self.w, ch), np.float32) for _ in range(2)]
         den = [np.zeros((self.h, self.w), np.float32) for _ in range(2)]
 
+        whole = (0, 0, self.w, self.h)
+
         def work(i: int) -> None:
             hf = int(self.half[i])
-            f = self.src.raw(i)
-            lum = self.src.luma(f)
-            mx, my, wt = self.maps(i, lum, refs[hf], local, out=False)
-            pic = self.src.planes(f) if colour else lum
+            lum, pic = self.read(i, "colour" if colour else "luma")
+            mx, my, wt = self.maps_at(whole, 1.0, self.place(i, lum, refs[hf], local))
             warped = cv2.remap(pic, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
             v = self.valid(mx, my)
             if wt is not None:
-                v *= wt
-            warped = warped.reshape(self.h, self.w, ch) * (v * self.gain[i])[..., None]
+                v = wt if v is None else v * wt
+            if v is not None:
+                warped = warped.reshape(self.h, self.w, ch) * v[..., None]
             with self.locks[hf]:
-                num[hf] += warped
-                den[hf] += v
+                num[hf] += warped.reshape(self.h, self.w, ch)
+                den[hf] += 1.0 if v is None else v
 
+        self.watch_bending(local)
+        try:
+            for _ in each_frame([int(i) for i in frames], work, job, text, workers=self.workers):
+                pass
+        finally:
+            self.bending_watched(local, len(frames))
+        return [n / np.maximum(d, 1e-6)[..., None] for n, d in zip(num, den)]
+
+    def watch_bending(self, local: bool) -> None:
+        """From now on `place` keeps how the frames are bent and how well each patch holds."""
+        grid = (self.field.ny, self.field.nx)
         self.far = []
         self.patch_off, self.patch_found = np.zeros(len(self.patches), np.float64), np.zeros(len(self.patches), np.int64)
-        self.bend_sum = [[np.zeros((self.field.ny, self.field.nx), np.float32), np.zeros((self.field.ny, self.field.nx), np.float32), 0]
-                         for _ in range(2)] if local else None
-        try:
-            for _ in each_frame([int(i) for i in frames], work, job, text):
-                pass
-            if local and all(b[2] >= 10 for b in self.bend_sum):
-                self.mean_bend = [(b[0] / b[2], b[1] / b[2]) for b in self.bend_sum]
-                self.patch_rms = np.sqrt(self.patch_off / np.maximum(self.patch_found, 1))
-                self.patch_rate = self.patch_found / max(1, len(frames))
-        finally:
-            self.bend_sum = None
+        self.bend_sum = [[np.zeros(grid, np.float32), np.zeros(grid, np.float32), 0] for _ in range(2)] if local else None
+
+    def bending_watched(self, local: bool, frames: int) -> None:
+        """... until here: the average bending of each half's frames, each patch's steadiness, and how far the seeing bends."""
+        sums, self.bend_sum = self.bend_sum, None
+        if local and sums is not None and all(b[2] >= 10 for b in sums):
+            self.mean_bend = [(b[0] / b[2], b[1] / b[2]) for b in sums]
+            self.patch_rms = np.sqrt(self.patch_off / np.maximum(self.patch_found, 1))
+            self.patch_rate = self.patch_found / max(1, frames)
         if local and len(self.far) >= 10:  # how far the seeing really bends the picture: no need to look further than that
             self.reach = int(np.clip(np.ceil(np.quantile(self.far, 0.98)) + 2, 4, self.reach))
-        return [n / np.maximum(d, 1e-6)[..., None] for n, d in zip(num, den)]
+
+    def bend_pass(self, frames: np.ndarray, refs: list[align.Reference], job: Job) -> None:
+        """The given frames are only placed, not added up: for the references' own bending (see `place`), when no round with
+        bending has been made that tells it."""
+
+        def work(i: int) -> None:
+            self.place(i, self.src.luma(self.src.frame(i)), refs[int(self.half[i])], True)
+
+        self.watch_bending(True)
+        try:
+            for _ in each_frame([int(i) for i in frames], work, job, "Making the reference", workers=self.workers):
+                pass
+        finally:
+            self.bending_watched(True, len(frames))
+            self.match, self.bend = [], []
 
     def to_luma(self, pic: np.ndarray) -> np.ndarray:
         if pic.shape[2] == 1:
@@ -339,10 +408,30 @@ class _Run:
         wide = align.wide_for(self.size)
         g = align.band(np.ascontiguousarray(pic[..., 1]), align.SIGMA, wide)
         box = self.box or (int(0.2 * self.w), int(0.2 * self.h), int(0.8 * self.w), int(0.8 * self.h))
+        # low in the sky the air puts red and blue up to some 3 arcsec apart: green to either is within 2
+        scale = self.rec.meta.get_value("scale") if getattr(self.rec, "meta", None) is not None else None
+        reach = COLOUR_REACH
+        if scale:
+            reach = int(np.clip(np.ceil(COLOUR_ARCSEC / float(scale)), COLOUR_REACH, 3 * COLOUR_REACH))
+        reach = max(6, min(reach, (box[2] - box[0]) // 4, (box[3] - box[1]) // 4))
+        found = {}
         for c in (0, 2):
-            dx, dy, match = align.shift_between(g, align.band(np.ascontiguousarray(pic[..., c]), align.SIGMA, wide), box, reach=6)
+            other = align.band(np.ascontiguousarray(pic[..., c]), align.SIGMA, wide)
+            dx, dy, match = align.shift_between(g, other, box, reach=reach)
             if match >= 0.3:
-                self.shift[c] = (dx, dy)
+                found[c] = (dx, dy, match)
+        far = [c for c, v in found.items() if np.hypot(v[0], v[1]) > 6]
+        if far:  # a long way: only believed when it looks like the air's doing, red and blue on opposite sides of green
+            red, blue = found.get(0), found.get(2)
+            along = red is not None and blue is not None and min(red[2], blue[2]) >= 0.5
+            if along:
+                cos = -(red[0] * blue[0] + red[1] * blue[1]) / max(np.hypot(*red[:2]) * np.hypot(*blue[:2]), 1e-9)
+                along = cos > 0.8 and 0.3 < np.hypot(*red[:2]) / max(np.hypot(*blue[:2]), 1e-9) < 2.0
+            if not along:
+                for c in far:
+                    del found[c]
+        for c, v in found.items():
+            self.shift[c] = (v[0], v[1])
 
     def references(self, weights: np.ndarray, job: Job) -> list[align.Reference]:
         """Each half's reference: from its best frames moved as a whole, then again from a first stack with the bending."""
@@ -350,20 +439,22 @@ class _Run:
         order = np.argsort(-a.quality * (weights > 0), kind="stable")
         best = [order[(self.half[order] == hf) & (weights[order] > 0)] for hf in (0, 1)]
         if min(len(b) for b in best) == 0:
-            raise ValueError("There are not enough usable frames to stack: " + (", ".join(f"{v} {k}" for k, v in a.info.get("left_out", {}).items()) or "none"))
+            left_out = ", ".join(f"{v} {k}" for k, v in a.info.get("left_out", {}).items())
+            raise ValueError("There are not enough usable frames to stack: " + (left_out or "none"))
         none = np.zeros((0, 3), np.float32)
         refs = []
         for hf in (0, 1):
             i = int(best[hf][0])
-            lum = self.src.luma(self.src.raw(i))
-            mx, my, _ = self.maps(i, lum, None, False, out=False)
+            lum = self.src.luma(self.src.frame(i))
+            mx, my, _ = self.maps_at((0, 0, self.w, self.h), 1.0, self.place(i, lum, None, False))
             first = cv2.remap(lum, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
             refs.append(align.Reference(first, none, self.size, self.box))
         rounds = max(1, int(s.rounds))
         want_colour = self.src.channels == 3 and s.align_colours
         count = [int(np.clip(round(0.02 * len(b)), *FIRST_FRAMES)) for b in best]
         frames = np.sort(np.concatenate([b[:c] for b, c in zip(best, count)]))
-        pics = self.luma_pass(frames, refs, False, want_colour and rounds == 1, job.part(0, 0.3 if rounds > 1 else 1), "Making the reference")
+        pics = self.luma_pass(frames, refs, False, want_colour and rounds == 1, job.part(0, 0.3 if rounds > 1 else 0.6),
+                              "Making the reference")
         pics = self.centre(pics)
         for r in range(1, rounds):
             refs = [align.Reference(self.to_luma(p), self.patches, self.size, self.box) for p in pics]
@@ -371,13 +462,18 @@ class _Run:
             frames = np.sort(np.concatenate([b[:c] for b, c in zip(best, count)]))
             last = r == rounds - 1
             lo = 0.3 + 0.7 * (r - 1) / (rounds - 1)
-            pics = self.luma_pass(frames, refs, True, want_colour and last, job.part(lo, lo + 0.7 / (rounds - 1)), "Making the reference")
+            pics = self.luma_pass(frames, refs, True, want_colour and last, job.part(lo, lo + 0.7 / (rounds - 1)),
+                                  "Making the reference")
             pics = self.centre(pics)
             self.drop_patches()
         if want_colour:
             self.colour_shift(0.5 * (pics[0] + pics[1]))
         self.reference_pictures = [self.to_luma(p) for p in pics]
-        return [align.Reference(p, self.patches, self.size, self.box) for p in self.reference_pictures]
+        refs = [align.Reference(p, self.patches, self.size, self.box) for p in self.reference_pictures]
+        if rounds == 1 and len(self.patches) and not self.quick:
+            count = [int(np.clip(round(0.1 * len(b)), *ROUND_FRAMES)) for b in best]
+            self.bend_pass(np.sort(np.concatenate([b[:c] for b, c in zip(best, count)])), refs, job.part(0.6, 1))
+        return refs
 
     # the stack itself ------------------------------------------------------------------------------------------------------
 
@@ -397,78 +493,171 @@ class _Run:
 
     def stack_pass(self, refs: list[align.Reference], plans: list[tuple[np.ndarray, np.ndarray | None]], raw: bool, job: Job
                    ) -> list[list[_Sum]]:
+        """All frames that count in any of the plans (what frame_weights gave for each share of the frames), moved and added up:
+        for each plan the sums of the two halves. A frame is only moved where it counts."""
         ch = self.src.channels
         sums = [[_Sum(self.out_h, self.out_w, ch, raw) for _ in range(2)] for _ in plans]
-        used = np.zeros(self.analysis.n, bool)
+        a = self.analysis
+        gy, gx = a.local.shape[1:]
+        everywhere, some = np.zeros(a.n, bool), None  # frames that count in the whole picture; the cells where the others count
         for whole, cells in plans:
-            used |= (whole > 0) if cells is None else (cells.reshape(len(cells), -1).max(1) > 0)
+            if cells is None:
+                everywhere |= whole > 0
+            else:
+                some = cells if some is None else np.maximum(some, cells)
+        used = everywhere.copy()
+        if some is not None:
+            used |= some.reshape(a.n, -1).max(1) > 0
         used &= self.half >= 0
         masks = self.src.colour_masks() if raw else None
         shifted = bool(np.any(self.shift != 0)) and ch == 3
-        a = self.analysis
-        cw, chh = int(round(a.local.shape[2] * a.cell * self.k)), int(round(a.local.shape[1] * a.cell * self.k))
+        cw, chh = int(round(gx * a.cell * self.k)), int(round(gy * a.cell * self.k))
+        px, py = [int(round(c * cw / gx)) for c in range(gx + 1)], [int(round(c * chh / gy)) for c in range(gy + 1)]
         local = len(self.patches) > 0
         edge = cv2.BORDER_REPLICATE
+        locks = [[threading.Lock(), threading.Lock()] for _ in plans]
+        area = float(self.out_h * self.out_w)
 
         def work(i: int) -> None:
             hf = int(self.half[i])
-            t0 = time.perf_counter()
-            f = self.src.raw(i)
-            lum = self.src.luma(f)
+            t0 = time.thread_time()
+            lum, f = self.read(i, "sensor" if raw else "colour")
             t0 = self.clock("read", t0)
-            mx, my, wt = self.maps(i, lum, refs[hf], local, out=True)
-            t0 = time.perf_counter()
-            v = self.valid(mx, my)
-            if wt is not None:
-                v *= wt
-            cover = None
-            if shifted:
-                where = [(mx, my) if c == 1 else (cv2.add(mx, float(self.shift[c, 0])), cv2.add(my, float(self.shift[c, 1]))) for c in range(3)]
-            if raw:
-                where = where if shifted else [(mx, my)] * 3
-                warped = [cv2.remap(cv2.multiply(f, masks[c]), *where[c], cv2.INTER_LINEAR, borderMode=edge) for c in range(3)]
-                cover = [cv2.remap(masks[c], *where[c], cv2.INTER_LINEAR, borderMode=edge) for c in range(3)]
-            elif ch == 1:
-                warped = [cv2.remap(f, mx, my, cv2.INTER_CUBIC, borderMode=edge)]
-            elif shifted:
-                planes = cv2.split(self.src.planes(f))
-                warped = [cv2.remap(planes[c], *where[c], cv2.INTER_CUBIC, borderMode=edge) for c in range(3)]
-            else:
-                warped = cv2.split(cv2.remap(self.src.planes(f), mx, my, cv2.INTER_CUBIC, borderMode=edge))
-            t0 = self.clock("move", t0)
-            for p, (whole, cells) in enumerate(plans):
-                if cells is None or cells[i].min() == cells[i].max():
-                    scalar = float(whole[i]) if cells is None else float(cells[i, 0, 0]) / 255
-                    if scalar <= 0:
-                        continue
-                    wv = v * np.float32(scalar)
-                else:
-                    wc = cv2.resize(cells[i], (cw, chh), interpolation=cv2.INTER_LINEAR)
-                    if wc.shape[0] < self.out_h or wc.shape[1] < self.out_w:
-                        wc = cv2.copyMakeBorder(wc, 0, max(0, self.out_h - wc.shape[0]), 0, max(0, self.out_w - wc.shape[1]), cv2.BORDER_REPLICATE)
-                    wv = cv2.multiply(v, wc[:self.out_h, :self.out_w], scale=1 / 255, dtype=cv2.CV_32F)
-                share = float(cv2.mean(wv)[0])
-                if share <= 0:
+            where = self.place(i, lum, refs[hf], local, final=True)
+            boxes = _strips([(0, 0, gx, gy)] if everywhere[i] else _boxes(some[i] > 0), px, py, WORK_PIXELS)
+            planes = cv2.split(f) if shifted and not raw else None
+            share = [0.0] * len(plans)
+            for cx0, cy0, cx1, cy1 in boxes:
+                box = (px[cx0], py[cy0], min(px[cx1], self.out_w), min(py[cy1], self.out_h))
+                bw, bh = box[2] - box[0], box[3] - box[1]
+                if bw <= 0 or bh <= 0:
                     continue
-                wg = wv * self.gain[i]
-                s = sums[p][hf]
-                dens = [cv2.multiply(cover[c], wv) for c in range(3)] if raw else [wv]
-                light = [cv2.multiply(warped[c], wg) for c in range(ch)]  # outside the lock: the threads wait for each other less
-                with self.locks[hf]:
-                    for c in range(ch):
-                        cv2.accumulate(light[c], s.num[c])
-                    for c, d in enumerate(dens):
-                        cv2.accumulate(d, s.den[c])
-                    s.frames += 1
-                    t = self.src.time(i)
-                    if t is not None:
-                        s.time += share * t
-                        s.time_weight += share
-            self.clock("add", t0)
+                mx, my, wt = self.maps_at(box, self.k, where)
+                t0 = time.thread_time()
+                v = self.valid(mx, my)
+                if wt is not None:
+                    v = wt if v is None else v * wt
+                cover = None
+                if shifted:
+                    at = [(mx, my) if c == 1 else (cv2.add(mx, float(self.shift[c, 0])), cv2.add(my, float(self.shift[c, 1])))
+                          for c in range(3)]
+                if raw:
+                    at = at if shifted else [(mx, my)] * 3
+                    warped = [cv2.remap(cv2.multiply(f, masks[c]), *at[c], cv2.INTER_LINEAR, borderMode=edge) for c in range(3)]
+                    cover = [cv2.remap(masks[c], *at[c], cv2.INTER_LINEAR, borderMode=edge) for c in (0, 2)]
+                    if shifted:
+                        cover.insert(1, cv2.remap(masks[1], *at[1], cv2.INTER_LINEAR, borderMode=edge))
+                    else:  # every pixel of the sensor has one of the three colours
+                        cover.insert(1, cv2.addWeighted(cover[0], -1.0, cover[1], -1.0, 1.0))
+                elif ch == 1:
+                    warped = [cv2.remap(f, mx, my, cv2.INTER_CUBIC, borderMode=edge)]
+                elif shifted:
+                    warped = [cv2.remap(planes[c], *at[c], cv2.INTER_CUBIC, borderMode=edge) for c in range(3)]
+                else:
+                    warped = cv2.split(cv2.remap(f, mx, my, cv2.INTER_CUBIC, borderMode=edge))
+                t0 = self.clock("move", t0)
+                rows, cols = slice(box[1], box[3]), slice(box[0], box[2])
+                for p, (whole, cells) in enumerate(plans):
+                    # with the cells around the box: its weights then go on smoothly into the next box's
+                    hx0, hy0 = max(cx0 - 1, 0), max(cy0 - 1, 0)
+                    part = None if cells is None else cells[i, hy0:min(cy1 + 1, gy), hx0:min(cx1 + 1, gx)]
+                    if part is None or part.min() == part.max():
+                        scalar = float(whole[i]) if part is None else float(part.flat[0]) / 255
+                        if scalar <= 0:
+                            continue
+                        wv = None if v is None else v * np.float32(scalar)
+                        share[p] += scalar * bw * bh / area if v is None else float(cv2.sumElems(wv)[0]) / area
+                    else:
+                        wv = cv2.resize(part.astype(np.float32) * np.float32(1 / 255), (px[hx0 + part.shape[1]] - px[hx0],
+                                        py[hy0 + part.shape[0]] - py[hy0]), interpolation=cv2.INTER_LINEAR)
+                        top, left = py[cy0] - py[hy0], px[cx0] - px[hx0]
+                        wv = np.ascontiguousarray(wv[top:top + bh, left:left + bw])
+                        if v is not None:
+                            cv2.multiply(wv, v, dst=wv)
+                        scalar = 0.0
+                        share[p] += float(cv2.sumElems(wv)[0]) / area
+                    s = sums[p][hf]
+                    with locks[p][hf]:
+                        if wv is None:  # the same weight everywhere
+                            for c in range(ch):
+                                cv2.scaleAdd(warped[c], scalar, s.num[c][rows, cols], dst=s.num[c][rows, cols])
+                            if raw:
+                                for c in range(3):
+                                    cv2.scaleAdd(cover[c], scalar, s.den[c][rows, cols], dst=s.den[c][rows, cols])
+                            else:
+                                s.den[0][rows, cols] += np.float32(scalar)
+                        else:
+                            for c in range(ch):
+                                cv2.accumulateProduct(warped[c], wv, s.num[c][rows, cols])
+                            if raw:
+                                for c in range(3):
+                                    cv2.accumulateProduct(cover[c], wv, s.den[c][rows, cols])
+                            else:
+                                cv2.accumulate(wv, s.den[0][rows, cols])
+                t0 = self.clock("add", t0)
+            t = self.src.time(i)
+            for p, part in enumerate(share):
+                if part > 0:
+                    with locks[p][hf]:
+                        s = sums[p][hf]
+                        s.frames += 1
+                        if t is not None:
+                            s.time += part * t
+                            s.time_weight += part
 
-        for _ in each_frame([int(i) for i in np.nonzero(used)[0]], work, job, "Stacking"):
+        for _ in each_frame([int(i) for i in np.nonzero(used)[0]], work, job, "Stacking", workers=self.workers):
             pass
         return sums
+
+
+MANY_BOXES = 12  # a frame that counts in more places than this, or in more than BOX_SHARE of the picture, is moved as a whole
+BOX_SHARE = 0.7
+
+
+def _strips(boxes: list[tuple[int, int, int, int]], px: list[int], py: list[int], most: int) -> list[tuple[int, int, int, int]]:
+    """The boxes of cells cut across into strips of at most `most` pixels each (px, py: where each cell begins on the
+    picture)."""
+    out = []
+    for x0, y0, x1, y1 in boxes:
+        wide = max(1, px[x1] - px[x0])
+        if wide * (py[y1] - py[y0]) <= most:
+            out.append((x0, y0, x1, y1))
+            continue
+        y = y0
+        while y < y1:
+            end = y + 1
+            while end < y1 and wide * (py[end + 1] - py[y]) <= most:
+                end += 1
+            out.append((x0, y, x1, end))
+            y = end
+    return out
+
+
+def _boxes(mask: np.ndarray) -> list[tuple[int, int, int, int]]:
+    """Boxes of cells (x0, y0, x1, y1) that together hold every cell of the mask and the cells around them. No two overlap. A
+    frame's weight falls to nothing within one cell around the cells where it counts."""
+    gy, gx = mask.shape
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    if count < 2:
+        return []
+    boxes = [[max(0, x - 1), max(0, y - 1), min(gx, x + w + 1), min(gy, y + h + 1)] for x, y, w, h, _ in stats[1:].tolist()]
+    again = 1 < len(boxes) <= MANY_BOXES
+    while again:
+        again, p = False, 0
+        while p < len(boxes):
+            q = p + 1
+            while q < len(boxes):
+                a, b = boxes[p], boxes[q]
+                if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
+                    boxes[p] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del boxes[q]
+                    again = True
+                else:
+                    q += 1
+            p += 1
+    if len(boxes) > MANY_BOXES or sum((b[2] - b[0]) * (b[3] - b[1]) for b in boxes) > BOX_SHARE * gx * gy:
+        return [(0, 0, gx, gy)]
+    return [tuple(b) for b in boxes]
 
 
 def _divide(num: np.ndarray, den: np.ndarray) -> np.ndarray:
@@ -504,7 +693,8 @@ def finest_detail(rec: Recording) -> float:
     aperture, scale = rec.meta.get_value("aperture_mm"), rec.meta.get_value("scale")
     if not aperture or not scale:
         return 3.0
-    nm = {"R": 630, "G": 530, "B": 460, "IR": 800, "CH4": 889, "Ha": 656, "UV": 380}.get(str(rec.meta.get_value("filter", "")), 550)
+    waves = {"R": 630, "G": 530, "B": 460, "IR": 800, "CH4": 889, "Ha": 656, "UV": 380}
+    nm = waves.get(str(rec.meta.get_value("filter", "")), 550)
     return float(np.clip(np.degrees(nm * 1e-9 / (aperture * 1e-3)) * 3600 / scale, 2.0, 12.0))
 
 
@@ -522,54 +712,64 @@ def agreement_mask(stack: Stack) -> np.ndarray:
     return stack.weight > 0.6 * float(stack.weight.max() or 1)
 
 
-def stack_percentages(rec: Recording, settings: StackSettings, percents: list[float], job: Job | None = None,
-                      analysis: Analysis | None = None, calibration=None, geometry=None) -> list[Stack]:
-    """Several stacks, of different shares of the frames, in one pass over the file. In the order of `percents`."""
-    job = job or Job()
-    settings = replace(settings)
-    if analysis is None:
-        analysis = analyse(rec, settings, job.part(0, 0.2), calibration)
-        job = job.part(0.2, 1)
-    t_start = time.perf_counter()
-    if settings.derotate == "off":
-        geometry = None
-    run = _Run(rec, settings, analysis, calibration, geometry)
-    plans = [frame_weights(analysis, p, settings.same_frames) for p in percents]
-    widest = plans[int(np.argmax(percents))][0]
-    refs = run.references(widest, job.part(0, 0.15))
-    used_any = np.zeros(analysis.n, bool)
-    for whole, cells in plans:
-        used_any |= (whole > 0) if cells is None else (cells.reshape(len(cells), -1).max(1) > 0)
-    raw = run.raw_colour(used_any & (run.half >= 0))
-    sums = run.stack_pass(refs, plans, raw, job.part(0.15, 0.98))
-    job.step(0.98, "Finishing")
+class _Made:
+    """A stacking pass that has been made: its sums, and how to turn them into stacks."""
 
-    out = []
-    k = run.k
-    scale = rec.meta.get_value("scale")
-    times = rec.times
-    good = analysis.good
-    frames = max(1, sum(s.frames for s in sums[int(np.argmax(percents))]))
-    finest = finest_detail(rec)
-    for percent, pair in zip(percents, sums):
-        a, b = pair
-        image = _divide(a.num + b.num, a.den + b.den)
+    def __init__(self, rec: Recording, settings: StackSettings, percents: list[float], job: Job, analysis: Analysis,
+                 calibration,
+                 geometry, quick: bool, workers: int | None = None) -> None:
+        self.rec, self.settings, self.percents, self.analysis = rec, replace(settings), list(percents), analysis
+        self.began = time.perf_counter()
+        self.geometry = None if settings.derotate == "off" else geometry
+        run = self.run = _Run(rec, self.settings, analysis, calibration, self.geometry, quick)
+        run.workers = workers
+        plans = [frame_weights(analysis, p, settings.same_frames) for p in percents]
+        widest = plans[int(np.argmax(percents))][0]
+        refs = run.references(widest, job.part(0, 0.15))
+        used_any = np.zeros(analysis.n, bool)
+        for whole, cells in plans:
+            used_any |= (whole > 0) if cells is None else (cells.reshape(len(cells), -1).max(1) > 0)
+        self.raw = run.raw_colour(used_any & (run.half >= 0))
+        self.sums = run.stack_pass(refs, plans, self.raw, job.part(0.15, 0.98))
+        job.step(0.98, "Finishing")
+        self.frames = max(1, sum(s.frames for s in self.sums[int(np.argmax(percents))]))
+        self.finest = finest_detail(rec)
+        self.seconds = round(time.perf_counter() - self.began, 2)
+
+    def stack(self, which: int, free: bool = False) -> Stack:
+        """The stack of share number `which`. free: its sums are given up (they are large)."""
+        run, rec, analysis, settings, raw = self.run, self.rec, self.analysis, self.settings, self.raw
+        a, b = self.sums[which]
+        if free:
+            self.sums[which] = None
+        k, scale, times, good = run.k, rec.meta.get_value("scale"), rec.times, analysis.good
         half_a, half_b = _divide(a.num, a.den), _divide(b.num, b.den)
-        weight = (a.den + b.den).sum(axis=0)
+        if free:  # the halves' sums become the whole's
+            a.num += b.num
+            a.den += b.den
+            num, den = a.num, a.den
+            b.num = b.den = None
+        else:
+            num, den = a.num + b.num, a.den + b.den
+        image, weight = _divide(num, den), den.sum(axis=0) if den.shape[0] > 1 else den[0].copy()
+        del num, den
         if image.shape[2] == 1:
             image, half_a, half_b = image[..., 0], half_a[..., 0], half_b[..., 0]
         tw = a.time_weight + b.time_weight
-        used = replace(settings, percent=float(percent), surface=analysis.surface, patch=run.size, colour="raw" if raw else "debayer")
+        used = replace(settings, percent=float(self.percents[which]), surface=analysis.surface, patch=run.size,
+                       colour="raw" if raw else "debayer")
         info = {
-            "patches": int(len(run.patches)), "patches_dropped": run.dropped, "patch_off_px": getattr(run, "patch_stats", None), "patch": run.size, "frames_good": int(good.sum()), "left_out": analysis.info.get("left_out", {}),
+            "patches": int(len(run.patches)), "patches_dropped": run.dropped, "patch_off_px": getattr(run, "patch_stats", None),
+            "patch": run.size, "frames_good": int(good.sum()), "left_out": analysis.info.get("left_out", {}),
             "hot_pixels": int(len(analysis.hot)), "colour": "raw" if raw else ("debayer" if run.src.bayer else "as recorded"),
-            "colour_shift_px": {"red": [round(float(v), 3) for v in run.shift[0]], "blue": [round(float(v), 3) for v in run.shift[2]]},
+            "colour_shift_px": {"red": [round(float(v), 3) for v in run.shift[0]],
+                                "blue": [round(float(v), 3) for v in run.shift[2]]},
             "match": round(float(np.mean(run.match)), 3) if run.match else None,
             "bend_px": round(float(np.median(run.bend)), 3) if run.bend else None, "reach": run.reach,
             "frames_in_a": a.frames, "frames_in_b": b.frames, "noise": analysis.noise_level,
-            "ms_per_frame": {name: round(v / frames, 3) for name, v in run.ms.items()},
-            "seconds": round(time.perf_counter() - t_start, 2),
-            "derotated": geometry is not None and times is not None,
+            "ms_per_frame": {name: round(v / self.frames, 3) for name, v in run.ms.items()},
+            "seconds": self.seconds, "threads": threads() if run.workers is None else min(threads(), run.workers),
+            "derotated": self.geometry is not None and times is not None,
         }
         st = Stack(image=image, half_a=half_a, half_b=half_b, weight=weight,
                    time=(a.time + b.time) / tw if tw > 0 else None,
@@ -579,20 +779,82 @@ def stack_percentages(rec: Recording, settings: StackSettings, percents: list[fl
                    outline=analysis.outline.scaled(k) if analysis.outline else None, surface=analysis.surface,
                    meta=rec.meta, settings=used, info=info)
         st.black = _black(image, weight, analysis)
-        signal, noise, count = band_powers(half_a, half_b, agreement_mask(st), k, finest)
+        signal, noise, count = band_powers(half_a, half_b, agreement_mask(st), k, self.finest)
         st.info["agreement"] = round(float(np.mean(likeness(signal, noise, count))), 4)
-        st.info["finest_px"] = round(finest, 2)
+        st.info["finest_px"] = round(self.finest, 2)
         st.info["bands"] = {"signal": signal.tolist(), "noise": noise.tolist(), "count": count.tolist()}
-        out.append(st)
+        return st
+
+
+def memory_needed(rec: Recording, settings: StackSettings, tries: int, workers: int, frames: int = 0) -> float:
+    """About how many bytes stacking needs at its largest: the sums of `tries` shares of the frames, one finished stack and
+    what `workers` threads hold while they move frames. frames: how many the recording has (for what is known of each)."""
+    ch = 3 if (rec.bayer or rec.colour) else 1
+    frame = float(rec.width * rec.height)
+    out = frame * float(settings.enlarge or 1.0) ** 2
+    raw = bool(rec.bayer) and settings.colour != "debayer"
+    sums = tries * 2 * (ch + (3 if raw else 1)) * 4 * out
+    finished = (3 * ch + 1) * 4 * out + (3 * ch + 8) * 4 * out  # the stack, and what comparing its halves holds for a moment
+    strip = min(out, float(WORK_PIXELS)) * 4 * (8 + 2 * ch + (6 if raw else 0))
+    worker = frame * (16 + 8 * ch) + strip
+    known = frames * 800.0 * (3 + tries) + 40 * frame
+    return sums + finished + workers * worker + known
+
+
+def fit_in_memory(rec: Recording, settings: StackSettings, tries: int, frames: int = 0) -> tuple[int, int | None]:
+    """How many shares of the frames can be tried in one pass, and how many threads may work at once (None: all), so that the
+    work stays in the memory that is free. ValueError, with a sentence for the user, when not even one share on one thread
+    fits."""
+    free = free_memory()
+    if free is None:
+        each = 2 * ((3 if rec.bayer else 1) + 1) * 4 * rec.width * rec.height * float(settings.enlarge or 1.0) ** 2
+        return int(max(min(tries, 2), min(tries, TRY_BYTES // each))), None
+    budget, workers = MEMORY_SHARE * free, threads()
+    each = memory_needed(rec, settings, 1, 0) - memory_needed(rec, settings, 0, 0)
+    tries = int(max(min(tries, 2), min(tries, TRY_BYTES // each))) if each * tries > TRY_BYTES else tries
+    least = min(tries, 2)
+    steps = [(t, workers) for t in range(tries, least - 1, -1)] + [(least, w) for w in range(workers - 1, 1, -1)]
+    steps += [(1, min(workers, 2)), (1, 1)]
+    for t, w in steps:
+        if memory_needed(rec, settings, t, w, frames) <= budget:
+            return t, (None if w == workers else w)
+    need = memory_needed(rec, settings, 1, 1, frames)
+    k = float(settings.enlarge or 1.0)
+    larger = f", enlarged {k:g} times," if k != 1 else ""
+    raise ValueError("There is not enough free memory to stack this recording: "
+                     f"its picture of {rec.width} x {rec.height} pixels{larger} "
+                     f"needs about {need / 1e9:.1f} GB and {budget / 1e9:.1f} GB can be used. "
+                     + ("Enlarge it less, or close other programs first." if k > 1 else "Close other programs first."))
+
+
+def stack_percentages(rec: Recording, settings: StackSettings, percents: list[float], job: Job | None = None,
+                      analysis: Analysis | None = None, calibration=None, geometry=None, quick: bool = False) -> list[Stack]:
+    """Several stacks, of different shares of the frames, in one pass over the file. In the order of `percents`.
+
+    quick: what costs time and shows little is left out (for `preview`). ValueError when the memory that is free does not
+    hold them all."""
+    job = job or Job()
+    kept, workers = fit_in_memory(rec, settings, len(percents), rec.n)
+    if kept < len(percents):
+        raise ValueError(f"There is not enough free memory for {len(percents)} stacks of this recording at once: "
+                         f"{kept} can be made.")
+    if analysis is None:
+        analysis = analyse(rec, settings, job.part(0, 0.2), calibration)
+        job = job.part(0.2, 1)
+    made = _Made(rec, settings, percents, job, analysis, calibration, geometry, quick, workers)
+    out = [made.stack(k, free=True) for k in range(len(percents))]
     job.step(1.0)
     return out
 
 
-def stack_recording(rec: Recording, settings: StackSettings | None = None, job: Job | None = None, analysis: Analysis | None = None,
+def stack_recording(rec: Recording, settings: StackSettings | None = None, job: Job | None = None,
+                    analysis: Analysis | None = None,
                     calibration=None, geometry=None) -> Stack:
     """One stack of a recording. With settings.percent None the share of frames is chosen: a few are tried in the same pass
-    and the one whose two halves agree on the most detail is kept."""
+    and the one whose two halves agree on the most detail is kept. A very large picture gets fewer tries and fewer threads,
+    so that it stays in the memory that is free; ValueError, with a sentence for the user, when it cannot."""
     settings, job = settings or StackSettings(), job or Job()
+    fit_in_memory(rec, settings, 1, rec.n)  # said before the frames are measured, not after
     if analysis is None:
         analysis = analyse(rec, settings, job.part(0, 0.2), calibration)
         job = job.part(0.2, 1)
@@ -601,14 +863,18 @@ def stack_recording(rec: Recording, settings: StackSettings | None = None, job: 
     s = analysis.suggested_percent
     tries = sorted({float(np.clip(round(v), 2, 100)) for v in (s / 4, s / 2, s / 1.4, s, 1.4 * s, 2 * s)})
     tries = [t for t in tries if t * analysis.good.sum() / 100 >= min(20, analysis.good.sum())] or [100.0]
-    each = 2 * ((3 if rec.bayer else 1) + 1) * 4 * rec.width * rec.height * float(settings.enlarge) ** 2  # sums of two halves
-    keep = int(max(2, min(len(tries), TRY_BYTES // each)))
+    keep, workers = fit_in_memory(rec, settings, len(tries), rec.n)
     if keep < len(tries):  # a large picture: fewer tries, those around the suggestion
         tries = sorted(sorted(tries, key=lambda t: abs(np.log(t / max(s, 1.0))))[:keep])
-    stacks = stack_percentages(rec, settings, tries, job, analysis, calibration, geometry)
-    which, scores = choose(stacks)
-    best = stacks[which]
+    made = _Made(rec, settings, tries, job, analysis, calibration, geometry, False, workers)
+    # each share's stack is made to see how well its halves agree, and let go again: only the best one is kept
+    bands = [made.stack(k).info["bands"] for k in range(len(tries))] if len(tries) > 1 else []
+    which, scores = best_of([tuple(np.array(b[k]) for k in ("signal", "noise", "count")) for b in bands]) if bands else (0, [])
+    best = made.stack(which, free=True)
+    if not scores:
+        scores = choose([best])[1]
     best.info["percent_tried"] = {str(p): round(sc, 4) for p, sc in zip(tries, scores)}
+    job.step(1.0)
     return best
 
 
@@ -616,3 +882,33 @@ def choose(stacks: list[Stack]) -> tuple[int, list[float]]:
     """Which of the stacks made by stack_percentages to keep (the one where more frames would add more blur than they take
     away noise), and each one's score."""
     return best_of([tuple(np.array(st.info["bands"][k]) for k in ("signal", "noise", "count")) for st in stacks])
+
+
+COLOUR_REACH = 14  # px: red and blue are looked for this far from green at least ...
+COLOUR_ARCSEC = 2.0  # ... and this far when the scale is known (at most three times as many px)
+PREVIEW_FRAMES = 120  # the quick preview is made of about this many of the best frames
+PREVIEW_MEASURED = 400  # ... of this many, spread over the recording, when it has not been analysed yet
+
+
+def preview(rec: Recording, settings: StackSettings | None = None, job: Job | None = None, analysis: Analysis | None = None,
+            calibration=None) -> Stack:
+    """A first stack within a few seconds, to look at while the full one is made: about 120 of the best frames, the same
+    frames for the whole picture, one round, the colours filled in the simple way, not enlarged and not derotated.
+
+    Without an analysis every so-manyth frame is measured first, 400 in all. `info["preview"]` is True; frames_total is the
+    recording's."""
+    settings, job = settings or StackSettings(), job or Job()
+    quick = replace(settings, rounds=1, colour="debayer", same_frames=True, enlarge=1.0, derotate="off")
+    source = rec
+    if analysis is None:
+        every = -(-rec.n // PREVIEW_MEASURED)
+        if every > 1:
+            source = Some(rec, np.arange(0, rec.n, every))
+        analysis = analyse(source, quick, job.part(0, 0.4), calibration)
+        job = job.part(0.4, 1)
+    good = max(1, int(analysis.good.sum()))
+    quick.percent = float(np.clip(100.0 * PREVIEW_FRAMES / good, 100.0 / good, 100.0))
+    stack = stack_percentages(source, quick, [quick.percent], job, analysis, calibration, quick=True)[0]
+    stack.frames_total = rec.n
+    stack.info["preview"] = True
+    return stack

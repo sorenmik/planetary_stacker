@@ -42,7 +42,8 @@ def _without_slow(a: np.ndarray, inside: np.ndarray, sigma: float) -> np.ndarray
     return a
 
 
-def ring_correlation(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None = None, rings: int | None = None, slow: float | None = 6.0
+def ring_correlation(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None = None, rings: int | None = None,
+                     slow: float | None = 6.0
                      ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """frequency (cycles per pixel, ring middles), agreement (-1..1) and number of Fourier values in each ring.
 
@@ -108,7 +109,8 @@ def band_powers(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None = None, sc
     return np.array(signal), np.array(noise), np.array(count)
 
 
-def detail_score(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None = None, scale: float = 1.0, finest: float = 3.0) -> float:
+def detail_score(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None = None, scale: float = 1.0,
+                 finest: float = 3.0) -> float:
     """One number, 0..1, for how much real detail the sum of two half stacks holds: how like the truth it is expected to be
     (correlation squared), averaged over the sizes of detail from the finest the telescope shows to eight times that. Each
     step of size counts the same, as the eye sees it. Higher is better; 0 for pure noise.
@@ -122,7 +124,8 @@ def detail_score(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None = None, s
 def likeness(signal: np.ndarray, noise: np.ndarray, count: np.ndarray, lost: np.ndarray | float = 0.0) -> np.ndarray:
     """For each size of detail: the share of what the sum of the two halves shows that is true. lost: power of detail that
     is not there any more (blurred away), counted like noise."""
-    s = np.where(signal / (signal + noise) < CHANCE / np.sqrt(count), 0.0, np.maximum(signal, 0))  # so little comes about by chance
+    # so little comes about by chance
+    s = np.where(signal / (signal + noise) < CHANCE / np.sqrt(count), 0.0, np.maximum(signal, 0))
     return s / (s + 0.5 * noise + lost)
 
 

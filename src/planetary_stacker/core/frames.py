@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 
@@ -26,13 +27,41 @@ def threads() -> int:
         return THREADS
 
 
-def each_frame(items: Iterable, work: Callable, job: Job | None = None, text: str | None = None, total: int | None = None) -> Iterator:
+def free_memory() -> float | None:
+    """How many bytes of the computer's memory can be used without swapping: what is free now, or less when the environment
+    variable PLANETARY_STACKER_MEMORY_GB says so. None: not known."""
+    free = None
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(k, ctypes.c_ulonglong) for k in (
+                    "total", "free", "total_page", "free_page", "total_virtual", "free_virtual", "free_extended")]
+
+            status = Status()
+            status.length = ctypes.sizeof(Status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                free = float(status.free)
+        else:
+            free = float(os.sysconf("SC_AVPHYS_PAGES")) * float(os.sysconf("SC_PAGE_SIZE"))
+    except (AttributeError, OSError, ValueError):
+        free = None
+    try:
+        limit = float(os.environ["PLANETARY_STACKER_MEMORY_GB"]) * 1e9
+        return limit if free is None else min(free, limit)
+    except (KeyError, ValueError):
+        return free
+
+
+def each_frame(items: Iterable, work: Callable, job: Job | None = None, text: str | None = None, total: int | None = None,
+               workers: int | None = None) -> Iterator:
     """work(item) for every item on all threads; the results come back in the order of the items, a few at a time.
 
-    Calls job.step as results arrive, so the work stops there when the user stops it."""
+    Calls job.step as results arrive, so the work stops there when the user stops it. workers: no more threads than this."""
     items = list(items)
     total = total or len(items)
-    n = threads()
+    n = threads() if workers is None else max(1, min(threads(), int(workers)))
     if job is not None:
         job.step(0.0, text)
     if n == 1 or len(items) < 2:
@@ -62,6 +91,22 @@ def each_frame(items: Iterable, work: Callable, job: Job | None = None, text: st
         cv2.setNumThreads(before)
 
 
+class Some(Recording):
+    """Some of the frames of a recording, as a recording of its own. Nothing is copied: the frames are read from the first."""
+
+    def __init__(self, rec: Recording, frames) -> None:
+        self.rec, self.frames = rec, np.asarray(frames, np.int64)
+        self.path, self.meta, self.notes = rec.path, rec.meta, list(getattr(rec, "notes", None) or [])
+        self.said = dict(getattr(rec, "said", None) or {})
+        self.width, self.height, self.bayer, self.colour, self.full = rec.width, rec.height, rec.bayer, rec.colour, rec.full
+        self.n = len(self.frames)
+        self.times = None if rec.times is None else np.asarray(rec.times)[self.frames]
+        self.log = {k: np.asarray(v)[self.frames] for k, v in (getattr(rec, "log", None) or {}).items() if len(v) >= rec.n}
+
+    def raw(self, i: int) -> np.ndarray:
+        return self.rec.raw(int(self.frames[self._index(i)]))
+
+
 def cfa_colours(bayer: str) -> np.ndarray:
     """(2, 2) of 0, 1, 2: which of red, green, blue each place of the pattern is."""
     return np.array(["RGB".index(c) for c in bayer.upper()]).reshape(2, 2)
@@ -85,7 +130,8 @@ class Source:
         self.set_hot(hot)
 
     def set_hot(self, hot: np.ndarray | None) -> None:
-        """hot: (k, 2) of y, x: sensor pixels that are always wrong. They are replaced by their neighbours of the same colour."""
+        """hot: (k, 2) of y, x: sensor pixels that are always wrong. They are replaced by their neighbours of the same
+        colour."""
         self._hot = None
         if hot is None or len(hot) == 0 or self.colour:
             return
@@ -119,21 +165,49 @@ class Source:
             f[y[some], x[some]] = v[some]
         return f
 
-    def luma(self, f: np.ndarray) -> np.ndarray:
-        """One brightness picture of the frame's own size. For a colour sensor every pixel gets a quarter red, a half green and
-        a quarter blue, so the pattern of the colour filters is gone."""
-        if f.ndim == 3:
-            return cv2.transform(f, np.full((1, 3), 1 / 3, np.float32))
-        if self.bayer:
-            return cv2.sepFilter2D(f, cv2.CV_32F, _SMOOTH, _SMOOTH, borderType=cv2.BORDER_REFLECT_101)
-        return f
+    def frame(self, i: int) -> np.ndarray:
+        """Frame i for luma(), planes() and as_float(): the file's own whole numbers when nothing has to be done to them but
+        repairing hot pixels (quicker: most frames are only looked at), else as raw() gives it. Not to be written to."""
+        a = np.asarray(self.rec.raw(i))
+        if self.calibration is not None or a.dtype not in (np.uint8, np.uint16):
+            return self.raw(i)
+        if self._hot is not None:
+            y, x, ny, nx, ok, count, some = self._hot
+            a = a.copy()
+            v = (a[ny, nx] * ok).sum(0) / count
+            a[y[some], x[some]] = np.round(v[some])
+        return a
 
-    def planes(self, f: np.ndarray) -> np.ndarray:
-        """The frame as a picture: (h, w) for a mono camera, (h, w, 3) red, green, blue (colour filters filled in between)."""
+    def as_float(self, f: np.ndarray, scale: float = 1.0) -> np.ndarray:
+        """What frame() gave as float32, 1.0 = full scale, times `scale`. A new array."""
+        if f.dtype == np.float32:
+            return f * np.float32(scale)
+        return np.multiply(f, np.float32(scale / self.rec.full), dtype=np.float32)
+
+    def luma(self, f: np.ndarray) -> np.ndarray:
+        """One brightness picture of the frame's own size, float32, 1.0 = full scale. For a colour sensor every pixel gets a
+        quarter red, a half green and a quarter blue, so the pattern of the colour filters is gone. f: from raw() or frame()."""
+        whole = f.dtype != np.float32
+        if f.ndim == 3:
+            return cv2.transform(self.as_float(f) if whole else f, np.full((1, 3), 1 / 3, np.float32))
+        if self.bayer:
+            across = _SMOOTH * np.float32(1.0 / self.rec.full) if whole else _SMOOTH
+            return cv2.sepFilter2D(f, cv2.CV_32F, across, _SMOOTH, borderType=cv2.BORDER_REFLECT_101)
+        return self.as_float(f) if whole else f
+
+    def planes(self, f: np.ndarray, scale: float = 1.0) -> np.ndarray:
+        """The frame as a picture, times `scale`: (h, w) for a mono camera, (h, w, 3) red, green, blue (colour filters filled in
+        between). f: from raw() or frame()."""
+        whole = f.dtype != np.float32
         if f.ndim == 3 or not self.bayer:
-            return f
+            return self.as_float(f, scale) if whole or scale != 1.0 else f
+        if whole:  # filled in on whole numbers, made larger first so that halves and quarters are not rounded away
+            up = max(1, int(65535 // self.rec.full))
+            q = f if up == 1 and f.dtype == np.uint16 else cv2.multiply(f, float(up), dtype=cv2.CV_16U)
+            to_one = np.float32(scale / (up * self.rec.full))
+            return np.multiply(cv2.cvtColor(q, _DEBAYER[self.bayer]), to_one, dtype=np.float32)
         q = np.clip(f * 65535.0 + 0.5, 0, 65535).astype(np.uint16)
-        return cv2.cvtColor(q, _DEBAYER[self.bayer]).astype(np.float32) * np.float32(1 / 65535.0)
+        return cv2.cvtColor(q, _DEBAYER[self.bayer]).astype(np.float32) * np.float32(scale / 65535.0)
 
     def colour_masks(self) -> list[np.ndarray]:
         """For a colour sensor, for red, green and blue: (h, w) with 1 where the sensor has a pixel of that colour."""
