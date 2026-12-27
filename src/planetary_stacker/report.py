@@ -176,7 +176,8 @@ def system_text() -> str:
 
 
 _ROOT = r"(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]+|(?<![\w.\\])\\\\+(?=[^\\\s])|(?<![\w~])~[\\/]+|(?<![\w.:/\\~<…-])/(?=[^/\s]+[\\/]))"
-_FOLDER = r"""[^\\/\r\n:*?"<>|]*[^\\/\s:*?"<>|](?<!\s~)[\\/]+"""  # (spaces in it, not at its end; "and ~/" begins the next path)
+# (spaces in it, not at its end; "and ~/" begins the next path)
+_FOLDER = r"""[^\\/\r\n:*?"<>|]*[^\\/\s:*?"<>|](?<!\s~)[\\/]+"""
 _IN_QUOTES = re.compile(rf"""(["'])({_ROOT}[^\r\n"]*?)\1(?=[\s,;:.)\]}}]|$)""", re.M)
 _IN_TEXT = re.compile(rf"""{_ROOT}(?:{_FOLDER})*[^\\/\s:*?"'<>|,;)\]}}]*""")
 _CODE = ("planetary_stacker", "planetary_imager", "site-packages")

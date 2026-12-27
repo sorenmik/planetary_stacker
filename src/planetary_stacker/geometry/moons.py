@@ -64,7 +64,8 @@ def moon_mask(view: PlanetView, shape: tuple[int, int], blur: float = 1.0, place
     mask = np.zeros(shape, np.float32)
     for p in places if places is not None else moons_at(view):
         if p.visible and _inside(p, shape, p.radius + 4 * blur):
-            cv2.circle(mask, (int(round(p.x * 16)), int(round(p.y * 16))), int(round((p.radius * grow + 2.0 * blur + 1.0) * 16)), 1.0, -1,
+            cv2.circle(mask, (int(round(p.x * 16)), int(round(p.y * 16))),
+                       int(round((p.radius * grow + 2.0 * blur + 1.0) * 16)), 1.0, -1,
                        cv2.LINE_AA, 4)
     return cv2.GaussianBlur(mask, (0, 0), max(0.7, 0.5 * blur)) if mask.any() else mask
 
@@ -101,7 +102,8 @@ def find_on_picture(image: np.ndarray, place: MoonPlace, view: PlanetView, blur:
     win = detail[py - 1:py + 2, px - 1:px + 2].astype(np.float64)
     dx = 0.5 * (win[1, 0] - win[1, 2]) / min(win[1, 0] - 2 * win[1, 1] + win[1, 2], -1e-12)
     dy = 0.5 * (win[0, 1] - win[2, 1]) / min(win[0, 1] - 2 * win[1, 1] + win[2, 1], -1e-12)
-    found = MoonPlace(place.name, place.kind, x0 + px + float(np.clip(dx, -1, 1)), y0 + py + float(np.clip(dy, -1, 1)), place.radius,
+    found = MoonPlace(place.name, place.kind, x0 + px + float(np.clip(dx, -1, 1)), y0 + py + float(np.clip(dy, -1, 1)),
+                      place.radius,
                       place.on_disk, True)
     return found, stands
 
@@ -115,7 +117,8 @@ class Patch:
     reach: float  # px: radius of the piece that is moved
 
 
-def moon_patches(stack: Stack, view_from: PlanetView, view_to: PlanetView, blur: float = 1.0) -> tuple[np.ndarray | None, list[Patch]]:
+def moon_patches(stack: Stack, view_from: PlanetView, view_to: PlanetView, blur: float = 1.0) -> tuple[np.ndarray | None,
+                                                                                                       list[Patch]]:
     """(hide, patches) for one stack that is to be turned from `view_from` to `view_to`.
 
     hide: 0..1 (h, w) on the stack's picture, 1 where a moon or a shadow is (None: there is none): those places must not be
@@ -137,7 +140,8 @@ def moon_patches(stack: Stack, view_from: PlanetView, view_to: PlanetView, blur:
         if t is None or not t.visible:
             continue
         # where it belongs: as far from where it was found as the orbit says it moved
-        sx, sy = view_to.sky_to_pixel(*view_from.pixel_to_sky(found.x, found.y))  # (the two pictures may differ in size and turn)
+        # (the two pictures may differ in size and turn)
+        sx, sy = view_to.sky_to_pixel(*view_from.pixel_to_sky(found.x, found.y))
         px, py = view_to.sky_to_pixel(*view_from.pixel_to_sky(p.x, p.y))
         target = MoonPlace(t.name, t.kind, float(sx) + t.x - float(px), float(sy) + t.y - float(py), t.radius, t.on_disk, True)
         reach = found.radius + 2.5 * blur + 2.0
@@ -154,11 +158,13 @@ def moon_patches(stack: Stack, view_from: PlanetView, view_to: PlanetView, blur:
     if found_places:
         hide = moon_mask(view_from, shape, blur, found_places)
     for p in missing:
-        hide = np.maximum(hide, moon_mask(view_from, shape, blur, [p], 1.0 + ORBIT_ERROR * view_from.outline.radius / max(p.radius, 1.0)))
+        hide = np.maximum(hide, moon_mask(view_from, shape, blur, [p],
+                                          1.0 + ORBIT_ERROR * view_from.outline.radius / max(p.radius, 1.0)))
     return hide, patches
 
 
-def _cut(image: np.ndarray, src: MoonPlace, dst: MoonPlace, zoom: float, turn_deg: float, mirror: bool, shape: tuple[int, int]) -> np.ndarray:
+def _cut(image: np.ndarray, src: MoonPlace, dst: MoonPlace, zoom: float, turn_deg: float, mirror: bool,
+         shape: tuple[int, int]) -> np.ndarray:
     """The picture moved so that `src` lies on `dst` (on a picture of `shape`), scaled and turned as the two views differ."""
     c, s = np.cos(np.radians(turn_deg)) * zoom, np.sin(np.radians(turn_deg)) * zoom
     a = np.array([[c, -s], [s, c]])

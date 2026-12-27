@@ -96,7 +96,8 @@ def turn_maps(view_from: PlanetView, view_to: PlanetView, shape: tuple[int, int]
     on = rho < 1.0
     move = float(np.hypot(sx - kx, sy - ky)[on].max()) if on.any() else 0.0
     f = np.float32
-    return TurnMaps(sx.astype(f), sy.astype(f), kx.astype(f), ky.astype(f), mu_from.astype(f), mu_to.astype(f), rho.astype(f), move)
+    return TurnMaps(sx.astype(f), sy.astype(f), kx.astype(f), ky.astype(f), mu_from.astype(f), mu_to.astype(f), rho.astype(f),
+                    move)
 
 
 def seen_weight(mu_from: np.ndarray, radius: float, blur: float) -> np.ndarray:
@@ -196,7 +197,8 @@ def _along(x: np.ndarray, view: PlanetView | None) -> np.ndarray:
     if view is None:
         return x
     q = view._axes[:, 0]
-    return cv2.Sobel(x, cv2.CV_32F, 1, 0, ksize=3) * np.float32(q[0]) + cv2.Sobel(x, cv2.CV_32F, 0, 1, ksize=3) * np.float32(q[1])
+    return cv2.Sobel(x, cv2.CV_32F, 1, 0, ksize=3) * np.float32(q[0]) + cv2.Sobel(x, cv2.CV_32F, 0, 1,
+                                                                                  ksize=3) * np.float32(q[1])
 
 
 def shift_between(a: np.ndarray, b: np.ndarray, mask: np.ndarray, rounds: int = 4) -> tuple[float, float]:
@@ -211,7 +213,8 @@ def shift_between(a: np.ndarray, b: np.ndarray, mask: np.ndarray, rounds: int = 
     h, w = a.shape
     xs, ys = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
     for _ in range(rounds):
-        moved = cv2.remap(b.astype(np.float32), xs + np.float32(d[0]), ys + np.float32(d[1]), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        moved = cv2.remap(b.astype(np.float32), xs + np.float32(d[0]), ys + np.float32(d[1]), cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_REPLICATE)
         d = d - np.linalg.solve(gtg, g.T @ (moved - a)[mask].astype(np.float64))
     return float(d[0]), float(d[1])
 
@@ -296,7 +299,8 @@ def view_of(stack: Stack, body=None, time: float | None = None) -> PlanetView:
     return v if time is None else v.at(time)
 
 
-LARGEST_SHIFT = 1.5  # px (or 1 % of the radius): a turned disk lying further off is not a centre a little wrong, and is left as it is
+# px (or 1 % of the radius): a turned disk lying further off is not a centre a little wrong, and is left as it is
+LARGEST_SHIFT = 1.5
 LARGEST_LIFT = 2.0  # the most by which detail of one size is strengthened when stacks are added (equalise)
 HOLD_BACK = 0.33  # detail over noise (power) of the sum at which half the lift is given: where the halves just agree
 SMOOTH_PERIOD = 128.0  # px: detail coarser than this is added plainly
@@ -322,7 +326,8 @@ def _moons_on(stack: Stack, view: PlanetView, blur: float, maps: TurnMaps) -> np
 
 
 def _registered(stacks: list[Stack], views: list[PlanetView], limbs: list[LimbModel], to: PlanetView, shape: tuple[int, int],
-                rot: Rotation, ref: int, q: np.ndarray, moons: bool = True) -> tuple[list[PlanetView], list[tuple[float, float]]]:
+                rot: Rotation, ref: int, q: np.ndarray, moons: bool = True) -> tuple[list[PlanetView],
+                                                                                     list[tuple[float, float]]]:
     """The stacks' views with their centres moved so that the turned disks lie on each other by their detail.
 
     Each outline was fitted to its own stack; the centres are a few tenths of a pixel off from one another, which blurs the
@@ -408,12 +413,14 @@ def _lift(sum_a: np.ndarray, sum_b: np.ndarray, best_a: np.ndarray, best_b: np.n
         mean, noise, top, top_noise = (_running_mean(np.bincount(ring[k], x[k], n // 2 + 1) / n_k)
                                        for x in (sum_both, sum_apart, best_both, best_apart))
         # real, not a chance of the noise, in the sharpest stack and in the mean
-        sure = (top > 3.0 * top_noise / np.sqrt(np.maximum(count, 1.0))) & (mean > 3.0 * noise / np.sqrt(np.maximum(count, 1.0)))
+        sure = (top > 3.0 * top_noise / np.sqrt(np.maximum(count, 1.0))) & (mean > 3.0 * noise / np.sqrt(np.maximum(count,
+                                                                                                                    1.0)))
         lift = np.where(sure, np.sqrt(np.maximum(top, 0.0) / np.maximum(mean, 1e-300)), 1.0)
         lift = np.clip(lift, 1.0, LARGEST_LIFT)
         snr = np.maximum(mean, 0.0) / np.maximum(noise, 1e-300)  # of the mean, at this size of detail (power)
         lift = 1.0 + (lift - 1.0) * snr / (HOLD_BACK + snr)
-        lift = 1.0 + (lift - 1.0) * np.clip(freq * SMOOTH_PERIOD - 1.0, 0.0, 1.0)  # coarse detail and the brightness: as they are
+        # coarse detail and the brightness: as they are
+        lift = 1.0 + (lift - 1.0) * np.clip(freq * SMOOTH_PERIOD - 1.0, 0.0, 1.0)
         lifts.append(_running_mean(lift, 0.06))
     if max(float(lifts[0].max()), float(lifts[1].max())) <= 1.0:
         return None
@@ -425,13 +432,15 @@ def _lifted(flat: np.ndarray, lift: tuple, rho: np.ndarray, radius: float) -> np
     the picture is first continued smoothly, so that the limb's edge does not ring into the disk.)"""
     on = (rho < 0.97).astype(np.float32)
     sigma = max(2.0, radius / 25.0)
-    smooth = cv2.GaussianBlur(flat.astype(np.float32) * on, (0, 0), sigma) / np.maximum(cv2.GaussianBlur(on, (0, 0), sigma), 1e-3)
+    smooth = cv2.GaussianBlur(flat.astype(np.float32) * on, (0, 0), sigma) / np.maximum(cv2.GaussianBlur(on, (0, 0), sigma),
+                                                                                        1e-3)
     filled = np.where(on > 0, flat, smooth).astype(np.float64)
     h, w = flat.shape
     fy, fx = np.fft.fftfreq(h)[:, None], np.fft.rfftfreq(w)[None, :]
     f = np.hypot(fx, fy)
     part = (fx * lift[3][0] + fy * lift[3][1]) ** 2 / np.maximum(f ** 2, 1e-30)  # 1: changing along the turning direction
-    gain = np.interp(f, lift[0], lift[1], left=1.0, right=1.0) * part + np.interp(f, lift[0], lift[2], left=1.0, right=1.0) * (1.0 - part)
+    gain = np.interp(f, lift[0], lift[1], left=1.0, right=1.0) * part + np.interp(f, lift[0], lift[2], left=1.0,
+                                                                                  right=1.0) * (1.0 - part)
     more = np.fft.irfft2(np.fft.rfft2(filled) * (gain - 1.0), s=(h, w))
     return flat + more * np.clip((0.97 - rho) / 0.04, 0.0, 1.0)
 
@@ -550,9 +559,11 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
     if equalise and len(stacks) > 1:
         sharpest = max(range(len(stacks)), key=lambda i: math.sqrt(max(details[i].shared, 0.0)) / max(details[i].level, 1e-12))
         m = all_maps[sharpest] if all_maps else turn_maps(views[sharpest], to, shape, rot)
-        if float(seen_weight(m.mu_from, views[sharpest].outline.radius, limbs[sharpest].blur)[m.rho < INSIDE * 0.75].min()) > 0.5:
+        if float(seen_weight(m.mu_from, views[sharpest].outline.radius,
+                             limbs[sharpest].blur)[m.rho < INSIDE * 0.75].min()) > 0.5:
             sum_a, sum_b = (luminance(_join([f.astype(np.float32) for f in plain[n]])) for n in ("half_a", "half_b"))
-            best_a, best_b = (_flat_turned(stacks[sharpest], n, views[sharpest], limbs[sharpest], m, interpolation) * np.float32(gains[sharpest])
+            best_a, best_b = (_flat_turned(stacks[sharpest], n, views[sharpest], limbs[sharpest], m,
+                                           interpolation) * np.float32(gains[sharpest])
                               for n in ("half_a", "half_b"))
             cover = _moons_on(stacks[sharpest], views[sharpest], limbs[sharpest].blur, m) if moons else None
             if cover is not None:  # (a moon or a shadow is not detail of the clouds)
@@ -570,7 +581,8 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
                          + rest[n][c] / rest_w + blk_ref[c]).astype(np.float32) for c in range(n_ch)])
     r = stacks[ref]
     meta = Meta(r.meta)
-    result = Stack(out["image"], out["half_a"], out["half_b"], light, time=float(time), first=min(s.first or s.time for s in stacks),
+    result = Stack(out["image"], out["half_a"], out["half_b"], light, time=float(time),
+                   first=min(s.first or s.time for s in stacks),
                    last=max(s.last or s.time for s in stacks), frames_used=sum(s.frames_used for s in stacks),
                    frames_total=sum(s.frames_total for s in stacks), black=r.black, scale=r.scale, outline=to.outline,
                    surface=False, meta=meta, settings=r.settings, info=dict(r.info))
@@ -583,7 +595,8 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
                                  "equalised": lift is not None, "before_lift": before}
     if lift is not None:  # (how much stronger than in a plain mean detail of some sizes came out)
         periods = (32.0, 16.0, 8.0, 6.0, 4.0, 3.0)
-        result.info["derotation"]["lift"] = {f"{p:g} px": [float(np.interp(1.0 / p, lift[0], lift[k])) for k in (1, 2)] for p in periods}
+        result.info["derotation"]["lift"] = {f"{p:g} px": [float(np.interp(1.0 / p, lift[0], lift[k])) for k in (1, 2)]
+                                             for p in periods}
     if len(stacks) > 1:
         result.info["derotation"]["helped"] = helped(result, stacks, body=key).to_json()
     job.step(1.0)
@@ -652,7 +665,8 @@ def helped(result: Stack, stacks: list[Stack], body=None, fit_needed: float = 0.
     return Helped(ok, noise_ratio, kept, fit, gain, res.period_px, one.period_px, best, text)
 
 
-def derotate_if_it_helps(stacks: list[Stack], time: float | None = None, job: Job | None = None, **settings) -> tuple[Stack, Helped | None]:
+def derotate_if_it_helps(stacks: list[Stack], time: float | None = None, job: Job | None = None,
+                         **settings) -> tuple[Stack, Helped | None]:
     """`derotate`, or the best single stack when turning did not make things better: (stack, what was measured)."""
     if len(stacks) < 2:
         return stacks[0], None

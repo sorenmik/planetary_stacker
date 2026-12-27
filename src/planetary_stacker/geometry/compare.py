@@ -54,7 +54,8 @@ def our_values(stack: Stack, body=None) -> dict:
     v = view_of(stack, body)
     cm = v.central_meridians()
     o = v.outline
-    return {"time_utc": as_datetime(stack.time).isoformat(timespec="seconds"), "centre_x": o.cx, "centre_y": o.cy, "radius_px": o.radius,
+    return {"time_utc": as_datetime(stack.time).isoformat(timespec="seconds"), "centre_x": o.cx, "centre_y": o.cy,
+            "radius_px": o.radius,
             "polar_radius_px": o.radius * v.ratio, "pole_deg_clockwise_from_up": o.pole_deg, "mirrored": o.mirrored,
             "north_deg_clockwise_from_up": v.north_deg, "cm1": cm.get("I"), "cm2": cm.get("II"), "cm3": cm.get("III"),
             "tilt_deg": v.tilt, "pole_position_angle": v.bv.pole_pa, "phase_angle": v.phase_angle,
@@ -143,6 +144,8 @@ def compare_pictures(ours: Stack, theirs, body=None) -> dict:
     ax = v._axes
     x, y = fa[inside].astype(np.float64), fb[inside].astype(np.float64)
     return {"shift_along_px": float(dx * ax[0, 0] + dy * ax[1, 0]), "shift_axis_px": float(dx * ax[0, 1] + dy * ax[1, 1]),
-            "detail_alike": float(np.corrcoef(x, y)[0, 1]), "detail_ratio": float(math.sqrt((y * y).mean() / max((x * x).mean(), 1e-30))),
-            "limb_difference": float((b - a)[limb].mean() / level), "rms_difference": float(math.sqrt(((b - a)[disk] ** 2).mean()) / level),
+            "detail_alike": float(np.corrcoef(x, y)[0, 1]),
+            "detail_ratio": float(math.sqrt((y * y).mean() / max((x * x).mean(), 1e-30))),
+            "limb_difference": float((b - a)[limb].mean() / level),
+            "rms_difference": float(math.sqrt(((b - a)[disk] ** 2).mean()) / level),
             "our_detail": measure_detail(ours.half_a, ours.half_b, v, ours.black).period_px}

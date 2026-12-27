@@ -323,7 +323,8 @@ class PlanetView:
     def grid(self, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
         """(xs, ys) of every pixel of a picture of this shape (h, w)."""
         h, w = shape[:2]
-        return np.broadcast_to(np.arange(w, dtype=np.float64), (h, w)), np.broadcast_to(np.arange(h, dtype=np.float64)[:, None], (h, w))
+        return np.broadcast_to(np.arange(w, dtype=np.float64), (h, w)), np.broadcast_to(np.arange(h, dtype=np.float64)[:, None],
+                                                                                        (h, w))
 
     def px_to_sky(self) -> np.ndarray:
         """The imager's 2x2 matrix for its renderer: picture px -> sky (east, north) in arcseconds."""

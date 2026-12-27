@@ -71,9 +71,11 @@ def _map_positions(view: PlanetView, shape: tuple[int, int], system: str | None,
 
 
 def to_map(stack_or_image, view: PlanetView, width: int = 1440, limb: LimbModel | bool | None = True, black: float | list = 0.0,
-           system: str | None = "default", rotation=None, epoch: float | None = None, interpolation: int = INTERPOLATION) -> PlanetMap:
+           system: str | None = "default", rotation=None, epoch: float | None = None,
+           interpolation: int = INTERPOLATION) -> PlanetMap:
     """One picture laid out as a map (width x width/2). The weight says how well each place was seen (0: not at all).
-    limb: True fits the light on the globe and divides it out; a LimbModel is used as given; None leaves the picture as it is."""
+    limb: True fits the light on the globe and divides it out; a LimbModel is used as given; None leaves the picture as it
+    is."""
     image = stack_or_image.image if isinstance(stack_or_image, Stack) else np.asarray(stack_or_image)
     if isinstance(stack_or_image, Stack):
         black = stack_or_image.black
@@ -100,7 +102,8 @@ def to_map(stack_or_image, view: PlanetView, width: int = 1440, limb: LimbModel 
     blur = limb.blur if limb else 1.0
     weight = seen_weight(mu, view.outline.radius, blur) * np.clip(mu0 * 8.0, 0.0, 1.0)  # (nothing from the night side)
     inside = (xs >= 0) & (ys >= 0) & (xs <= image.shape[1] - 1) & (ys <= image.shape[0] - 1)
-    return PlanetMap(_join(out), (weight * inside).astype(np.float32), body.key, float(epoch), system, rot.name, limb.to_json() if limb else {})
+    return PlanetMap(_join(out), (weight * inside).astype(np.float32), body.key, float(epoch), system, rot.name, limb.to_json()
+                     if limb else {})
 
 
 def make_map(stacks: list[Stack], body=None, width: int = 1440, epoch: float | None = None, system: str | None = "default",
@@ -125,7 +128,8 @@ def make_map(stacks: list[Stack], body=None, width: int = 1440, epoch: float | N
         m = to_map(s, v, width, True, system=system, rotation=rotation, epoch=epoch)
         w = q * m.weight.astype(np.float64)
         img = m.image.astype(np.float64) * gain
-        acc = (img * (w if img.ndim == 2 else w[..., None])) if acc is None else acc + img * (w if img.ndim == 2 else w[..., None])
+        acc = (img * (w if img.ndim == 2 else w[..., None])) if acc is None else acc + img * (w if img.ndim == 2
+                                                                                              else w[..., None])
         wsum += w
         ks.append(m.limb["k"])
         blurs.append(m.limb["blur"])
@@ -134,11 +138,13 @@ def make_map(stacks: list[Stack], body=None, width: int = 1440, epoch: float | N
     image = (acc * (scale if acc.ndim == 2 else scale[..., None])).astype(np.float32)
     seen = (wsum / max(float(wsum.max()), 1e-30)).astype(np.float32)
     job.step(1.0)
-    return PlanetMap(image, seen, key, float(epoch), m.system, m.rotation, {"k": list(np.mean(ks, axis=0)), "blur": float(np.mean(blurs)),
+    return PlanetMap(image, seen, key, float(epoch), m.system, m.rotation,
+                     {"k": list(np.mean(ks, axis=0)), "blur": float(np.mean(blurs)),
                                                                               "level": [1.0]})
 
 
-def polar_map(planet_map: PlanetMap, pole: str = "north", size: int = 720, to_latitude: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+def polar_map(planet_map: PlanetMap, pole: str = "north", size: int = 720, to_latitude: float = 0.0) -> tuple[np.ndarray,
+                                                                                                              np.ndarray]:
     """(image, weight) of size x size: the map seen from above a pole, down to `to_latitude` at the edge of the circle.
     Latitude circles are evenly spaced (azimuthal equidistant). Longitude 0 is at the bottom, and longitudes run the way
     they do on the planet seen from above that pole."""
@@ -160,7 +166,8 @@ def polar_map(planet_map: PlanetMap, pole: str = "north", size: int = 720, to_la
     img = cv2.remap(planet_map.image, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
     wgt = cv2.remap(planet_map.weight, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
     inside = r <= 1.0
-    return np.where(inside if img.ndim == 2 else inside[..., None], img, 0.0).astype(np.float32), (wgt * inside).astype(np.float32)
+    return np.where(inside if img.ndim == 2 else inside[..., None], img,
+                    0.0).astype(np.float32), (wgt * inside).astype(np.float32)
 
 
 def globe(planet_map: PlanetMap, view: PlanetView, shape: tuple[int, int], limb: LimbModel | None = None, rotation=None,

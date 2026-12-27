@@ -26,7 +26,8 @@ SIZE = 192
 class Memory(Recording):
     """A recording held in memory."""
 
-    def __init__(self, frames: np.ndarray, bayer: str | None = None, full: float = 255.0, times: np.ndarray | None = None) -> None:
+    def __init__(self, frames: np.ndarray, bayer: str | None = None, full: float = 255.0,
+                 times: np.ndarray | None = None) -> None:
         self.frames, self.bayer, self.full, self.times = frames, bayer, full, times
         self.path, self.meta, self.log = Path("made-up.ser"), Meta(), {}
         self.n, self.height, self.width = frames.shape[:3]
@@ -195,7 +196,8 @@ def test_analysis_can_be_saved_and_read(tmp_path):
     a = analyse(rec)
     json.dumps(a.to_json())
     b = Analysis.load(a.save(tmp_path / "a.npz"))
-    assert b.why == a.why and b.outline == a.outline and np.array_equal(b.local, a.local) and np.array_equal(b.quality, a.quality)
+    assert b.why == a.why and b.outline == a.outline and np.array_equal(b.local, a.local) and np.array_equal(b.quality,
+                                                                                                             a.quality)
 
 
 def test_bad_frames_are_left_out():
@@ -242,7 +244,8 @@ def test_surface_is_seen_and_its_jumps_followed():
     assert st.surface and st.weight.max() > 35
     covered = st.weight > 30
     x0, y0 = 80 + int(moves[0, 0] + round(a.x[0] - a.x0)), 80 + int(moves[0, 1] + round(a.y[0] - a.y0))
-    assert float(np.corrcoef(st.image[covered], big[y0:y0 + 200, x0:x0 + 200][covered])[0, 1]) > 0.94  # the crop is right to a pixel only
+    # the crop is right to a pixel only
+    assert float(np.corrcoef(st.image[covered], big[y0:y0 + 200, x0:x0 + 200][covered])[0, 1]) > 0.94
 
 
 def test_hot_pixels_are_found_and_do_not_reach_the_stack():
@@ -270,7 +273,8 @@ def test_stack_is_close_to_the_truth_and_beats_moving_whole_frames():
     st = stack_recording(rec, StackSettings(percent=100), analysis=a)
     assert st.image.shape == (SIZE, SIZE) and st.frames_used == 90 and st.frames_total == 90 and not st.surface
     assert st.info["patches"] > 5
-    whole = stack_recording(rec, StackSettings(percent=100), analysis=Analysis(**{**a.__dict__, "patches": np.zeros((0, 3), np.float32)}))
+    whole = stack_recording(rec, StackSettings(percent=100),
+                            analysis=Analysis(**{**a.__dict__, "patches": np.zeros((0, 3), np.float32)}))
     mask = disk_mask(54)
     e_patches, e_whole = error_to(st.image, truth, mask), error_to(whole.image, truth, mask)
     assert e_patches < 0.8 * e_whole, (e_patches, e_whole)
@@ -319,7 +323,8 @@ def test_weights_are_right_at_the_borders():
     rng = np.random.default_rng(8)
     big = 0.3 + 0.08 * texture(rng, 400, 3)
     moves = np.round(rng.uniform(-25, 25, (60, 2)))
-    frames = [np.round(255 * big[100 + int(my):300 + int(my), 100 + int(mx):300 + int(mx)]).astype(np.uint8) for mx, my in moves]
+    frames = [np.round(255 * big[100 + int(my):300 + int(my), 100 + int(mx):300 + int(mx)]).astype(np.uint8) for mx,
+              my in moves]
     rec = Memory(np.array(frames))
     st = stack_recording(rec, StackSettings(percent=100, surface=True))
     a = analyse(rec, StackSettings(surface=True))
@@ -331,7 +336,8 @@ def test_weights_are_right_at_the_borders():
     want = big[y0:y0 + 200, x0:x0 + 200]
     dx, dy, c = align.shift_between(align.band(want, 1.5, 31), align.band(st.image, 1.5, 31), (40, 40, 160, 160))
     assert c > 0.9 and abs(dx) < 1 and abs(dy) < 1  # the stack's place is free within a pixel
-    back = cv2.warpAffine(st.image, np.array([[1, 0, dx], [0, 1, dy]], np.float32), (200, 200), flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP)
+    back = cv2.warpAffine(st.image, np.array([[1, 0, dx], [0, 1, dy]], np.float32), (200, 200),
+                          flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP)
     some[:3], some[-3:], some[:, :3], some[:, -3:] = False, False, False, False
     few &= some
     assert np.abs(back - want)[some].max() < 0.012

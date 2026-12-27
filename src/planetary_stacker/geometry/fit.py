@@ -239,7 +239,8 @@ def _first_guess(lum: np.ndarray, body, bv, sky: float | None) -> tuple[float, f
     k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     x, y, w, h, area = (int(stats[k, i]) for i in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP, cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT,
                                                   cv2.CC_STAT_AREA))
-    if np.median(edge) > thr or sum((x <= 0, y <= 0, x + w >= lum.shape[1], y + h >= lum.shape[0])) >= 1 and area > 0.5 * lum.size:
+    if np.median(edge) > thr or sum((x <= 0, y <= 0, x + w >= lum.shape[1],
+                                     y + h >= lum.shape[0])) >= 1 and area > 0.5 * lum.size:
         raise ValueError("the object fills the picture: there is no outline to find (a close-up of the Moon or the Sun?)")
     if x <= 0 or y <= 0 or x + w >= lum.shape[1] or y + h >= lum.shape[0]:
         raise ValueError("the planet is cut off by the edge of the picture")
@@ -448,7 +449,8 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
 
     found_scale = bv.radius_arcsec / outline.radius
     res = FoundOutline(outline, found_scale, float(math.hypot(sigma.get("cx", 0.0), sigma.get("cy", 0.0)) / math.sqrt(2.0)),
-                       sigma.get("radius", 0.0), float(pole_sigma), blur, k, how, expected=expected, notes=notes, numbers=numbers)
+                       sigma.get("radius", 0.0), float(pole_sigma), blur, k, how, expected=expected, notes=notes,
+                       numbers=numbers)
     numbers["left_over_rms"] = math.sqrt(max(cost, 0.0))
     numbers["level"] = float(mdl.amps[0])
     numbers["sky"] = float(mdl.amps[-1])
@@ -498,9 +500,11 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
                 ok = ok and not turned
                 if turned:
                     res.question = (f"North seems to be {abs(d_p):.0f}° away from where the imager wrote it "
-                                    f"(found {north_deg_for(bv, outline.pole_deg, mir):.0f}°, written {north_deg % 360:.0f}°). Which is right?")
+                                    f"(found {north_deg_for(bv, outline.pole_deg,
+                                                            mir):.0f}°, written {north_deg % 360:.0f}°). Which is right?")
         if abs(d_r) >= max(0.02, 3 * res.radius_sigma / outline.radius):
-            notes.append(f"{name} is {abs(d_r) * 100:.1f} % {'larger' if d_r > 0 else 'smaller'} than the image scale from the imager "
+            notes.append(f"{name} is {abs(d_r) * 100:.1f} % {'larger' if d_r > 0
+                                                             else 'smaller'} than the image scale from the imager "
                          f"says ({scale:.4f}″ per pixel written, {found_scale:.4f}″ measured). The measured scale is used.")
         res.agrees = bool(ok)
     return res
@@ -589,7 +593,8 @@ def _flat_detail(stack: Stack, view: PlanetView, to: PlanetView, shape, rotation
     return cv2.GaussianBlur(img, (0, 0), 1.2) - cv2.GaussianBlur(img, (0, 0), 6.0), w
 
 
-def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool = True, mirrored: bool | None = None) -> FoundOrientation:
+def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool = True,
+                     mirrored: bool | None = None) -> FoundOrientation:
     """Which way the planet turns on the pictures, from how the detail moves between two stacks of one night (the first and
     the last given).
 
@@ -642,7 +647,8 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
         if north_sure:
             text += f" The picture is {'mirrored' if mir else 'not mirrored'}."
         else:
-            text += (f" Whether the picture is mirrored is not: it was taken as {'mirrored' if mir else 'not mirrored'}. If it is the "
+            text += (f" Whether the picture is mirrored is not: it was taken as {'mirrored' if mir
+                                                                                 else 'not mirrored'}. If it is the "
                      f"other, north and south are swapped; the turning is right either way.")
         if apply:
             for s in stacks:

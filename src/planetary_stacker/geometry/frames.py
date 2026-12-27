@@ -123,7 +123,8 @@ class FrameGeometry:
         edge = math.sqrt(min(0.5, 2.0 * (2.0 * self._blur + 1.0) / max(self.view.outline.radius, 4.0)))
         t = np.clip((mu_from - 0.6 * edge) / (0.9 * edge), 0.0, 1.0)
         worse = mu_from < mu_to - 1e-9
-        weight = np.where(on, np.clip(mu_from / np.maximum(mu_to, 0.02), 0.0, 1.0) * np.where(worse, t * t * (3 - 2 * t), 1.0), 1.0)
+        weight = np.where(on, np.clip(mu_from / np.maximum(mu_to, 0.02), 0.0, 1.0) * np.where(worse, t * t * (3 - 2 * t), 1.0),
+                          1.0)
         return np.where(on, sx, kx) - xs, np.where(on, sy, ky) - ys, weight.astype(np.float32)
 
     def _reference(self, xs, ys) -> tuple:
@@ -203,5 +204,6 @@ def geometry_for(first_stack: Stack, recording) -> tuple[FrameGeometry | None, l
     if first is not None and last is not None:
         move = geo.largest_move(first, last)
         notes.append(f"The planet turned by {move:.1f} px at the middle of the disk during the recording"
-                     + (": each frame is turned to the middle time." if move >= 0.5 else ": too little for turning the frames to matter."))
+                     + (": each frame is turned to the middle time." if move >= 0.5
+                        else ": too little for turning the frames to matter."))
     return geo, notes

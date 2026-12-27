@@ -46,12 +46,14 @@ def test_moons_are_where_the_renderer_draws_them():
     assert found is not None and stands > 1.15 and math.hypot(found.x - shadow.x, found.y - shadow.y) < 0.7
     # the darkest place near there is the shadow
     lum = img.mean(axis=2)
-    assert lum[int(round(found.y)), int(round(found.x))] < 0.5 * np.median(lum[int(o.cy) - 5:int(o.cy) + 5, int(o.cx) - 5:int(o.cx) + 5])
+    assert lum[int(round(found.y)),
+               int(round(found.x))] < 0.5 * np.median(lum[int(o.cy) - 5:int(o.cy) + 5, int(o.cx) - 5:int(o.cx) + 5])
     mask = moon_mask(v, shape, 1.2, places)
     # a wider field: the moons beside the planet
     wide = outline_for("jupiter", t, 22.6 / 25.0, 20.0, True, (300.0, 150.0))
     img2, v2 = sim.picture("jupiter", t, wide, (300, 600), blur=1.0, moons=True)
-    outside = [p for p in moons_at(v2) if p.kind == "moon" and p.visible and not p.on_disk and 40 < p.x < 560 and 40 < p.y < 260]
+    outside = [p for p in moons_at(v2) if p.kind == "moon" and p.visible and not p.on_disk and 40 < p.x < 560
+               and 40 < p.y < 260]
     assert outside
     for p in outside:
         f, stands = find_on_picture(img2, p, v2, 1.0)
@@ -214,7 +216,8 @@ def test_map_and_globe():
 def test_whole_map_from_a_rotation_and_polar_views():
     shape = (110, 116)
     o0 = outline_for("jupiter", T0, 22.6 / 45.0, 20.0, False, (58.0, 55.0))
-    stacks = [sim.stack("jupiter", T0 + 3600.0 * i, replace(o0), shape, blur=1.0, noise=0.003, seed=i) for i in range(10)]  # ten hours
+    # ten hours
+    stacks = [sim.stack("jupiter", T0 + 3600.0 * i, replace(o0), shape, blur=1.0, noise=0.003, seed=i) for i in range(10)]
     m = make_map(stacks, width=360)
     assert m.coverage() > 0.93  # all but the poles' last few degrees
     from planetary_imager.bodies import render as imager_render
@@ -235,7 +238,8 @@ def test_whole_map_from_a_rotation_and_polar_views():
     south, _ = polar_map(m, "south", size=120, to_latitude=30.0)
     assert north.shape == (120, 120, 3) and wn[60, 60] >= 0 and north[0, 0].sum() == 0
     # the edge of the polar picture is latitude 30: the same brightness as that row of the map, all the way round
-    ring = [north[int(round(59.5 + 58 * math.cos(a))), int(round(59.5 + 58 * math.sin(a)))].mean() for a in np.linspace(0, 6.28, 40)]
+    ring = [north[int(round(59.5 + 58 * math.cos(a))), int(round(59.5 + 58 * math.sin(a)))].mean()
+            for a in np.linspace(0, 6.28, 40)]
     lat_row = m.image.mean(axis=2)[int((90 - 32) / 180 * 180)]
     assert np.mean(ring) == pytest.approx(lat_row.mean(), rel=0.06)
     assert not np.allclose(north, south)

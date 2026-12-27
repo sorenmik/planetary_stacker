@@ -90,11 +90,11 @@ class Rotation:
 
     @classmethod
     def of(cls, body: Body | str, what) -> Rotation:
-        """From what a caller gives: a Rotation, "winds" (the default, None), "rigid", "systems", or "I", "II", "III". Bodies without
-        a table of winds turn rigidly.
+        """From what a caller gives: a Rotation, "winds" (the default, None), "rigid", "systems", or "I", "II", "III". Bodies
+        without a table of winds turn rigidly.
 
-        Why winds: two real Jupiter stacks 34 minutes apart lie on each other with them, and half a pixel apart (on a disk 480 px
-        across) when turned rigidly in System II or III."""
+        Why winds: two real Jupiter stacks 34 minutes apart lie on each other with them, and half a pixel apart (on a disk 480
+        px across) when turned rigidly in System II or III."""
         if isinstance(what, Rotation):
             return what
         if what in (False, "rigid"):

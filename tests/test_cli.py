@@ -22,7 +22,8 @@ def test_every_command_has_help(name, capsys):
 
 
 def test_settings_from_text():
-    s = cli._changed(FinishSettings(), ["strength=0.3", "auto=false", "method=richardson-lucy", "gamma=none", "balance=[1,1.1,1.2]"])
+    s = cli._changed(FinishSettings(),
+                     ["strength=0.3", "auto=false", "method=richardson-lucy", "gamma=none", "balance=[1,1.1,1.2]"])
     assert (s.strength, s.auto, s.method, s.gamma, s.balance) == (0.3, False, "richardson-lucy", None, [1, 1.1, 1.2])
     with pytest.raises(cli.Problem, match="NAME=VALUE"):
         cli._changed(StackSettings(), ["percnt=3"])

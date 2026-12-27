@@ -37,8 +37,10 @@ def picture(body: str, time: float, outline: Outline, shape: tuple[int, int], bl
     return (img * level).astype(np.float32), view
 
 
-def stack(body: str, time: float, outline: Outline, shape: tuple[int, int], blur: float = 1.5, noise: float = 0.01, seed: int = 0,
-          moons: bool = False, black: float = 0.02, mono: bool = False, colour: int | None = None, filter_name: str | None = None) -> Stack:
+def stack(body: str, time: float, outline: Outline, shape: tuple[int, int], blur: float = 1.5, noise: float = 0.01,
+          seed: int = 0,
+          moons: bool = False, black: float = 0.02, mono: bool = False, colour: int | None = None,
+          filter_name: str | None = None) -> Stack:
     """A stack as the stacker would give it: the picture plus the sky's level, with noise of `noise` (standard deviation of the
     whole stack; its two halves have their own noise, 1.41 times as much). mono: the mean of the colours; colour: 0, 1 or 2
     for one colour alone (as through a filter); filter_name goes into the stack's notes."""
@@ -54,5 +56,6 @@ def stack(body: str, time: float, outline: Outline, shape: tuple[int, int], blur
     meta.put("object", body, "imager")
     if filter_name:
         meta.put("filter", filter_name, "imager")
-    return Stack((a + b) / 2, a, b, np.full(shape, 100.0, np.float32), time=time, first=time - 30.0, last=time + 30.0, frames_used=100,
+    return Stack((a + b) / 2, a, b, np.full(shape, 100.0, np.float32), time=time, first=time - 30.0, last=time + 30.0,
+                 frames_used=100,
                  frames_total=1000, black=black, outline=outline, meta=meta)

@@ -264,7 +264,8 @@ def test_twenty_minutes_come_out_as_sharp_as_two_with_less_noise():
 
 def test_derotation_says_when_it_did_not_help():
     stacks = _twenty_minutes(n=4)
-    wrong = [replace(s, outline=replace(s.outline, mirrored=True, pole_deg=pole_deg_for(view_of(s).bv, 33.0, True))) for s in stacks]
+    wrong = [replace(s, outline=replace(s.outline, mirrored=True, pole_deg=pole_deg_for(view_of(s).bv, 33.0, True)))
+             for s in stacks]
     res = derotate(wrong, moons=False)  # turned the wrong way: the detail is smeared twice as far
     h = helped(res, wrong)
     assert not h.helped and h.detail_kept < 0.9 and "did not help" in h.sentence
@@ -281,7 +282,8 @@ def test_quality_weights_and_exposure():
     dim = sim.stack("jupiter", T0 + 600, o, SHAPE, noise=0.005, seed=3)
     for n in ("image", "half_a", "half_b"):  # thin cloud: half the light
         setattr(dim, n, (getattr(dim, n) - 0.02) * 0.5 + 0.02)
-    dg, db = measure_detail(good.half_a, good.half_b, view_of(good), 0.02), measure_detail(bad.half_a, bad.half_b, view_of(bad), 0.02)
+    dg, db = measure_detail(good.half_a, good.half_b, view_of(good), 0.02), measure_detail(bad.half_a, bad.half_b, view_of(bad),
+                                                                                           0.02)
     assert dg.quality > 5 * db.quality and dg.period_px < db.period_px
     res = derotate([good, bad, dim], time=T0, moons=False)
     w = [s["weight"] for s in res.info["derotation"]["stacks"]]
@@ -382,7 +384,8 @@ def test_field_rotation():
     rate = alt.turned(T0 + 600, T0) / 600 * 3600  # degrees an hour
     from planetary_imager.control.field import field_rotation_rate
     assert rate == pytest.approx(field_rotation_rate(0.0, v.bv.dec, 50.0), rel=0.02) and rate > 10
-    assert FieldRotation.altaz(50.0, lon, v.bv.ra, v.bv.dec, T0, 0.0, mirrored=True).turned(T0 + 600, T0) == pytest.approx(-rate / 6, rel=0.02)
+    assert FieldRotation.altaz(50.0, lon, v.bv.ra, v.bv.dec, T0, 0.0,
+                               mirrored=True).turned(T0 + 600, T0) == pytest.approx(-rate / 6, rel=0.02)
     # in the displacement: the sky turns about the disk's centre
     o = _outline()
     geo = FrameGeometry(PlanetView.for_time("jupiter", T0, o), T0, FieldRotation(T0, 33.0, T0 + 600, 43.0))
@@ -412,7 +415,8 @@ def test_geometry_for_a_recording():
     m.put("mount", "altaz", "imager")
     times = np.linspace(T0 - 90, T0 + 90, 100)
     geo, notes = geometry_for(s, Rec(m, times))
-    assert geo is not None and geo.field_rotation is not None and geo.field_rotation.turned(T0 + 90, T0 - 90) == pytest.approx(2.0)
+    assert geo is not None and geo.field_rotation is not None and geo.field_rotation.turned(T0 + 90,
+                                                                                            T0 - 90) == pytest.approx(2.0)
     assert any("turned by" in n for n in notes)
     s.info["outline"] = {"turn_known": False}
     geo, notes = geometry_for(s, Rec(m, times))

@@ -39,13 +39,15 @@ def _mono(stack: Stack) -> Stack:
     if not stack.colour:
         return stack
     out = Stack(*(np.ascontiguousarray(luminance(getattr(stack, n))) for n in ("image", "half_a", "half_b")), stack.weight)
-    for n in ("time", "first", "last", "frames_used", "frames_total", "scale", "outline", "surface", "meta", "settings", "info"):
+    for n in ("time", "first", "last", "frames_used", "frames_total", "scale", "outline", "surface", "meta", "settings",
+              "info"):
         setattr(out, n, getattr(stack, n))
     out.black = float(np.mean(stack.black))
     return out
 
 
-def combine_filters(stacks: list[Stack], time: float | None = None, job: Job | None = None, channels: tuple[str, str, str] = ("R", "G", "B"),
+def combine_filters(stacks: list[Stack], time: float | None = None, job: Job | None = None,
+                    channels: tuple[str, str, str] = ("R", "G", "B"),
                     sharp: str | None = None, sharp_amount: float = 1.0, body=None, rotation=None, moons: bool = True) -> Stack:
     """Stacks taken through filters, turned to one moment and put into one colour stack.
 
@@ -64,7 +66,8 @@ def combine_filters(stacks: list[Stack], time: float | None = None, job: Job | N
     wanted = list(channels) + ([sharp] if sharp else [])
     missing = [c for c in wanted if c not in groups]
     if missing:
-        raise ValueError(f"There is no stack through the filter {', '.join(missing)}. Found: {', '.join(sorted(groups)) or 'none'}.")
+        raise ValueError(f"There is no stack through the filter {', '.join(missing)}. Found: {', '.join(sorted(groups))
+                                                                                              or 'none'}.")
     used = [s for c in dict.fromkeys(wanted) for s in groups[c]]
     times = [s.time for s in used]
     if any(t is None for t in times):
@@ -96,7 +99,8 @@ def combine_filters(stacks: list[Stack], time: float | None = None, job: Job | N
             target = (1.0 - sharp_amount) * own + sharp_amount * lum * level
             floor = 0.02 * float(np.percentile(own, 99.5))
             on = np.clip(soft_own / floor - 0.5, 0.0, 1.0)[..., None]  # (on the sky there is no colour to keep)
-            out[n] = (on * soft / soft_own[..., None] * target[..., None] + (1.0 - on) * rgb + np.asarray(blacks, np.float32)).astype(np.float32)
+            out[n] = (on * soft / soft_own[..., None] * target[..., None] + (1.0 - on) * rgb + np.asarray(blacks,
+                                                                                                          np.float32)).astype(np.float32)
     first = turned[channels[0]]
     meta = Meta(first.meta)
     meta.pop("filter", None)
@@ -104,7 +108,9 @@ def combine_filters(stacks: list[Stack], time: float | None = None, job: Job | N
                         "stacks": {c: len(groups[c]) for c in names}},
             "derotation": {c: turned[c].info.get("derotation") for c in names}}
     weight = np.sum([turned[c].weight for c in channels], axis=0).astype(np.float32)
-    return Stack(out["image"], out["half_a"], out["half_b"], weight, time=float(time), first=min(s.first or s.time for s in used),
+    return Stack(out["image"], out["half_a"], out["half_b"], weight, time=float(time),
+                 first=min(s.first or s.time for s in used),
                  last=max(s.last or s.time for s in used), frames_used=sum(s.frames_used for s in used),
-                 frames_total=sum(s.frames_total for s in used), black=blacks, scale=onto.scale, outline=first.outline, surface=False,
+                 frames_total=sum(s.frames_total for s in used), black=blacks, scale=onto.scale, outline=first.outline,
+                 surface=False,
                  meta=meta, settings=onto.settings, info=info)

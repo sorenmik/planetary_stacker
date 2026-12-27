@@ -104,7 +104,8 @@ def disk_window(view: PlanetView, shape: tuple[int, int], beyond_px: float) -> t
     """(x0, y0, x1, y1) of the part of the picture that holds the disk and `beyond_px` around it."""
     o = getattr(view, "outline", view)  # (an Outline will do)
     pad = o.radius + beyond_px + 2
-    return (max(0, int(o.cx - pad)), max(0, int(o.cy - pad)), min(shape[1], int(o.cx + pad) + 2), min(shape[0], int(o.cy + pad) + 2))
+    return (max(0, int(o.cx - pad)), max(0, int(o.cy - pad)), min(shape[1], int(o.cx + pad) + 2),
+            min(shape[0], int(o.cy + pad) + 2))
 
 
 def fit_limb_model(image: np.ndarray, view: PlanetView, black: float | list = 0.0, blur: float | None = None) -> LimbModel:
@@ -127,7 +128,8 @@ def fit_limb_model(image: np.ndarray, view: PlanetView, black: float | list = 0.
     light = Light(view, shape, win)
     beyond = 1.0 + max(8.0, 0.12 * r) / (r * view.ratio)
     use = (light.rho < beyond).ravel()
-    strips = np.clip(((light.lat + 90.0) / 180.0 * (math.pi * r / 3.0)).astype(np.int64), 0, None).ravel()[use]  # about 3 px each
+    # about 3 px each
+    strips = np.clip(((light.lat + 90.0) / 180.0 * (math.pi * r / 3.0)).astype(np.int64), 0, None).ravel()[use]
     n = int(strips.max()) + 1
 
     count = np.bincount(strips, minlength=n)
