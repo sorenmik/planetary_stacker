@@ -1,0 +1,212 @@
+"""From recordings to finished files, with nobody watching: what the window, the command line and the batch all call.
+
+For every picture three files are written, beside the recording in a folder called `stacked` (or where the user wants them):
+
+    2026-12-26-2215_0-Jupiter.png          the finished picture, 16 bit
+    2026-12-26-2215_0-Jupiter-stack.tif    the stack: linear, not sharpened (for other programs)
+    2026-12-26-2215_0-Jupiter.stacker      everything that is needed to open the picture again and change it: the stack with its two
+                                           halves, the settings, where each value came from. (A ZIP of NumPy arrays and one JSON text.)
+
+Recordings are only read. An existing file is never replaced: see `save.free_name`.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+import zipfile
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+
+from . import __version__
+from .jobs import Job
+from .model import FinishSettings, Picture, Stack, StackSettings
+
+PROJECT = ".stacker"
+KEEP = ("project", "stack", "picture")
+
+
+@dataclass
+class Made:
+    """What came of one piece of work."""
+
+    sources: list[Path]
+    stack: Stack | None = None
+    picture: Picture | None = None
+    files: dict[str, Path] = field(default_factory=dict)  # "project", "stack", "picture"
+    notes: list[str] = field(default_factory=list)  # plain sentences for the user
+    seconds: float = 0.0
+
+
+def work_key(sources: Iterable[Path], settings: dict) -> str:
+    """The same key: the same files with the same settings and the same program version, so the work need not be done again."""
+    h = hashlib.sha256(__version__.encode())
+    for p in sorted(Path(s) for s in sources):
+        st = p.stat()
+        h.update(f"{p.name}|{st.st_size}|{int(st.st_mtime)}".encode())
+    h.update(json.dumps(settings, sort_keys=True, default=str).encode())
+    return h.hexdigest()[:20]
+
+
+def results_folder(recording: Path) -> Path:
+    return Path(recording).parent / "stacked"
+
+
+# --- the steps -----------------------------------------------------------------------------------------------------------------------
+
+
+def stack_file(path: str | Path, settings: StackSettings, job: Job | None = None, analysis=None) -> tuple[Stack, list[str]]:
+    """Read, clean, judge, align and add up one recording, and find the planet's outline on the result."""
+    from .core.analyse import analyse
+    from .core.stacker import stack_recording
+    from .io.recording import open_recording
+
+    job = job or Job()
+    path = Path(path)
+    job.step(0.0, "Reading")
+    rec = open_recording(path)
+    notes = list(getattr(rec, "notes", []))
+    calibration = None
+    if settings.use_flat or settings.use_dark:
+        from .io.calibrate import find_calibration
+        calibration, why = find_calibration(path, flat=settings.use_flat, dark=settings.use_dark)
+        notes += why
+    if analysis is None:
+        analysis = analyse(rec, settings, job.part(0.02, 0.25), calibration=calibration)
+    if settings.derotate == "frames":
+        # the outline (centre, scale, north) can only be found on a stack: a first one without turning gives it
+        first = stack_recording(rec, replace(settings, rounds=0, derotate="off", enlarge=1.0), job.part(0.25, 0.45), analysis=analysis,
+                                calibration=calibration)
+        place(first)
+        geometry, why = _frame_geometry(first, rec)
+        notes += why
+        stack = stack_recording(rec, settings, job.part(0.45, 0.97), analysis=analysis, calibration=calibration, geometry=geometry)
+    else:
+        stack = stack_recording(rec, settings, job.part(0.25, 0.97), analysis=analysis, calibration=calibration)
+    notes += place(stack)
+    job.step(1.0)
+    return stack, notes
+
+
+def place(stack: Stack) -> list[str]:
+    """The planet's outline, north and scale, found on the stack and written into it. Returns what the user should know."""
+    body = stack.meta.get_value("object")
+    if stack.surface or body in (None, "moon", "sun") or stack.time is None:
+        return []
+    from .geometry.fit import find_outline
+    try:
+        found = find_outline(stack, body, stack.time)
+    except ValueError as e:  # nothing round there: a cut-off or empty picture
+        return [f"The planet's outline was not found: {e}"]
+    stack.outline = found.outline
+    if found.scale is not None:
+        stack.meta.put("scale", found.scale, "measured")
+        if stack.scale is None:
+            stack.scale = found.scale
+    stack.info["outline"] = found.to_json()
+    return list(found.notes)
+
+
+def _frame_geometry(first: Stack, rec):
+    from .geometry.frames import geometry_for
+    return geometry_for(first, rec)
+
+
+def finish_stack(stack: Stack, settings: FinishSettings, job: Job | None = None) -> Picture:
+    from .finish.finish import finish
+    return finish(stack, settings, job)
+
+
+# --- the project file: a picture that can be opened again ----------------------------------------------------------------------------
+
+
+def save_project(path: Path, stack: Stack, recipe, sources: Sequence[Path], picture: Picture | None = None, extra: dict | None = None) -> Path:
+    """Written beside its final name first, so that a crash leaves no half file."""
+    head = {
+        "program": f"Planetary Stacker {__version__}", "made": time.time(), "recipe": recipe.to_json(),
+        "sources": [Path(s).name for s in sources], "used": picture.settings.to_json() if picture else None,
+        "picture_info": picture.info if picture else {}, **(extra or {}),
+    }
+    part = path.with_name(path.name + ".part")
+    stack.save(part)
+    with zipfile.ZipFile(part, "a") as z:
+        z.writestr("project.json", json.dumps(head, default=str, indent=1))
+    part.replace(path)
+    return path
+
+
+def read_project_head(path: Path) -> dict:
+    """The settings only, without loading the pictures."""
+    with zipfile.ZipFile(path) as z:
+        return json.loads(z.read("project.json").decode("utf-8"))
+
+
+def open_project(path: Path):
+    """(stack, recipe, head) of a picture made earlier."""
+    from .finish.recipe import Recipe
+    head = read_project_head(path)
+    return Stack.load(path), Recipe.from_json(head["recipe"]), head
+
+
+# --- one recording, all the way ------------------------------------------------------------------------------------------------------
+
+
+def recipe_for(path: str | Path, store=None):
+    """The user's recipe for this object, telescope and camera; else the one that comes with the program."""
+    from .finish.recipe import built_in
+    from .io.recording import open_recording
+    meta = open_recording(path).meta
+    obj, tel, cam = (meta.get_value(k) for k in ("object", "telescope", "camera"))
+    return store.best(obj, tel, cam) if store is not None else built_in(obj)
+
+
+def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None = None, job: Job | None = None,
+                      keep: Sequence[str] = KEEP, analysis=None, extra: dict | None = None) -> Made:
+    """One recording from the file to the finished picture. extra: more to remember in the project file (the batch's key)."""
+    t0 = time.perf_counter()
+    job, path = job or Job(), Path(path)
+    recipe = recipe or recipe_for(path)
+    stack, notes = stack_file(path, recipe.stack, job.part(0.0, 0.9), analysis)
+    job.step(0.9, "Sharpening")
+    picture = finish_stack(stack, recipe.finish, job.part(0.9, 0.97))
+    made = Made([path], stack, picture, notes=notes)
+    job.step(0.97, "Saving")
+    write_results(made, recipe, Path(out_dir) if out_dir else results_folder(path), path.stem, keep, extra)
+    made.seconds = time.perf_counter() - t0
+    job.step(1.0, "Done")
+    return made
+
+
+def write_results(made: Made, recipe, folder: Path, stem: str, keep: Sequence[str] = KEEP, extra: dict | None = None) -> None:
+    """The files of a finished piece of work, all with the same new name."""
+    from .io import save
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = free_stem(folder, stem)
+    stack, picture = made.stack, made.picture
+    if "picture" in keep and picture is not None:
+        made.files["picture"] = save.save_picture(folder / f"{stem}.png", picture.image, bits=16, meta=stack.meta)
+    if "stack" in keep:
+        made.files["stack"] = save.save_picture(folder / f"{stem}-stack.tif", for_other_programs(stack), bits=16, meta=stack.meta)
+    if "project" in keep:
+        made.files["project"] = save_project(folder / f"{stem}{PROJECT}", stack, recipe, made.sources, picture, extra)
+
+
+def free_stem(folder: Path, stem: str) -> str:
+    """The name, or the name with _2, _3...: none of its files exists yet."""
+    k, name = 1, stem
+    while any((folder / f"{name}{end}").exists() for end in (".png", "-stack.tif", PROJECT)):
+        k += 1
+        name = f"{stem}_{k}"
+    return name
+
+
+def for_other_programs(stack: Stack) -> np.ndarray:
+    """The stack from 0 to 1 for a 16-bit file: still linear, the sky just above 0, the brightest place at 0.9."""
+    black = np.asarray(stack.black, np.float32)
+    img = stack.image - black
+    seen = img[stack.weight > 0] if (stack.weight > 0).any() else img.reshape(-1, *img.shape[2:])
+    top = float(np.percentile(seen, 99.99)) if seen.size else 1.0
+    return np.clip(0.01 + img * (0.89 / max(top, 1e-6)), 0, 1).astype(np.float32)

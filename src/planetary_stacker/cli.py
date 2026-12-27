@@ -1,0 +1,327 @@
+"""The program without a window. Every command is also a button; the numbers and words are the same.
+
+Progress goes to the error stream, results to the output, so that `--json` can be read by other programs."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from dataclasses import fields, replace
+from pathlib import Path
+
+from .jobs import Job, Stopped
+from .model import FinishSettings, StackSettings
+
+
+class Problem(Exception):
+    """Something the user can put right: shown without a traceback."""
+
+
+# --- the commands --------------------------------------------------------------------------------------------------------------------
+
+
+def info(a: argparse.Namespace) -> int:
+    """What is known about recordings, and where each value came from."""
+    from .io.recording import open_recording
+    out = []
+    for path in _files(a.files):
+        rec = open_recording(path)
+        notes = list(getattr(rec, "notes", []))
+        out.append({"file": str(path), "frames": rec.n, "width": rec.width, "height": rec.height, "colour": rec.colour or rec.bayer or "mono",
+                    "meta": rec.meta.to_json(), "notes": notes})
+        if not a.json:
+            print(f"{path.name}: {rec.n} frames of {rec.width} x {rec.height}, {'colour (' + rec.bayer + ')' if rec.bayer else 'colour' if rec.colour else 'mono'}")
+            for k, v in sorted(rec.meta.items()):
+                print(f"  {k:<20} {_plain(k, v.value):<44} {v.source}")
+            for n in notes:
+                print(f"  ! {n}")
+    if a.json:
+        print(json.dumps(out, default=str, indent=1))
+    return 0
+
+
+def stack(a: argparse.Namespace) -> int:
+    """Recordings to finished pictures, one by one."""
+    from . import pipeline
+    failed, made = 0, []
+    for path in _files(a.files):
+        recipe = _recipe(a, path)
+        progress = Progress(path.name, quiet=a.quiet or a.json)
+        try:
+            m = pipeline.process_recording(path, recipe, a.out, Job(progress), keep=_keep(a))
+        except (ValueError, OSError) as e:
+            progress.end(f"failed: {e}")
+            failed += 1
+            continue
+        st = m.stack
+        progress.end(f"{st.frames_used} of {st.frames_total} frames, {m.seconds:.0f} s"
+                     + (f", detail to {m.picture.detail_arcsec:.2f}{'″' if st.scale else ' px'}" if m.picture.detail_arcsec else ""))
+        made.append({"source": str(path), "files": {k: str(v) for k, v in m.files.items()}, "frames_used": st.frames_used,
+                     "frames": st.frames_total, "seconds": round(m.seconds, 1), "detail": m.picture.detail_arcsec, "notes": m.notes})
+        if not a.json:
+            for n in m.notes:
+                print(f"  ! {n}")
+            for f in m.files.values():
+                print(f"  {f}")
+    if a.json:
+        print(json.dumps(made, indent=1, default=str))
+    return 1 if failed else 0
+
+
+def finish(a: argparse.Namespace) -> int:
+    """Sharpen stacks again with other settings, without stacking."""
+    from . import pipeline
+    from .io import save
+    for path in _files(a.files):
+        st, recipe, _ = pipeline.open_project(path)
+        settings = _changed(recipe.finish, a.finish)
+        pic = pipeline.finish_stack(st, settings)
+        out = save.save_picture(Path(a.out or path.parent) / f"{path.stem}.png", pic.image, bits=16, meta=st.meta)
+        print(out)
+    return 0
+
+
+def derotate(a: argparse.Namespace) -> int:
+    """Several recordings (or finished stacks) of one planet, turned to one moment and added up."""
+    from . import pipeline
+    from .geometry.derotate import derotate as turn_together
+    paths = _files(a.files)
+    if len(paths) < 2:
+        raise Problem("Derotation needs at least two recordings or stacks")
+    progress = Progress("derotate", quiet=a.quiet)
+    job = Job(progress)
+    stacks, recipe = [], None
+    for i, p in enumerate(paths):
+        part = job.part(0.9 * i / len(paths), 0.9 * (i + 1) / len(paths))
+        if p.suffix == pipeline.PROJECT:
+            s, r, _ = pipeline.open_project(p)
+        else:
+            r = _recipe(a, p)
+            s, _ = pipeline.stack_file(p, r.stack, part)
+        recipe = recipe or r
+        stacks.append(s)
+    joined = turn_together(stacks, job=job.part(0.9, 0.97))
+    picture = pipeline.finish_stack(joined, _changed(recipe.finish, a.finish))
+    made = pipeline.Made(paths, joined, picture, notes=list(joined.info.get("notes", [])))
+    from .io.save import winjupos_name
+    stem = winjupos_name(joined.time, joined.meta.get_value("object") or "planet", "derotated")
+    pipeline.write_results(made, recipe, Path(a.out) if a.out else pipeline.results_folder(paths[0]), stem, _keep(a))
+    progress.end(f"{len(stacks)} stacks, {joined.frames_used} frames")
+    for n in made.notes:
+        print(f"  ! {n}")
+    for f in made.files.values():
+        print(f"  {f}")
+    return 0
+
+
+def night(a: argparse.Namespace) -> int:
+    """Everything in a folder: planned, shown, done. Goes on where it was stopped."""
+    from .night.batch import run_plan
+    from .night.plan import Options, make_plan
+    from .night.scan import scan_folder
+    folder = Path(a.folder)
+    if not folder.is_dir():
+        raise Problem(f"There is no folder {folder}")
+    found = scan_folder(folder)
+    options = Options()
+    if a.out:
+        options.results = str(a.out)
+    plan = make_plan(found, options)
+    print(plan.as_text())
+    if a.dry_run:
+        return 0
+    if a.watch:
+        from .night.watch import watch
+        return watch(folder, options, on_text=print)
+    progress = Progress("night", quiet=a.quiet)
+    report = run_plan(plan, Job(progress), on_event=lambda e: progress.line(str(e)))
+    progress.end(report.as_text())
+    return 1 if report.failed else 0
+
+
+def animate(a: argparse.Namespace) -> int:
+    """Finished pictures of one object to one animation, with the in-between pictures turned by the planet's rotation."""
+    from .animate.make import AnimationSettings, animate_projects
+    progress = Progress("animate", quiet=a.quiet)
+    settings = _changed(AnimationSettings(), a.set)
+    path = animate_projects(_files(a.files), settings, a.out, Job(progress))
+    progress.end("done")
+    print(f"  {path}")
+    return 0
+
+
+def mosaic(a: argparse.Namespace) -> int:
+    """Tiles of the Moon or the Sun to one picture: recordings, stacks, or the imager's tiles.json."""
+    from .mosaic.make import make_mosaic
+    progress = Progress("mosaic", quiet=a.quiet)
+    made = make_mosaic(_files(a.files, also=(".json",)), a.out, Job(progress))
+    progress.end("done")
+    for f in made.files.values():
+        print(f"  {f}")
+    return 0
+
+
+COMMANDS = {"info": info, "stack": stack, "finish": finish, "derotate": derotate, "night": night, "animate": animate, "mosaic": mosaic}
+
+
+# --- arguments -----------------------------------------------------------------------------------------------------------------------
+
+
+def add_commands(sub) -> None:
+    def command(name: str, files: str | None) -> argparse.ArgumentParser:
+        doc = COMMANDS[name].__doc__
+        p = sub.add_parser(name, help=doc.split("\n")[0], description=doc)
+        if files:
+            p.add_argument("files", nargs="+", metavar="FILE", help=files)
+        p.add_argument("-q", "--quiet", action="store_true", help="no progress")
+        return p
+
+    def results(p: argparse.ArgumentParser) -> None:
+        p.add_argument("-o", "--out", metavar="FOLDER", help="where the results go (else: a folder 'stacked' beside the recording)")
+        p.add_argument("--only-picture", action="store_true", help="keep only the finished picture")
+
+    def settings(p: argparse.ArgumentParser, stacking: bool = True) -> None:
+        if stacking:
+            p.add_argument("-p", "--percent", type=float, metavar="N", help="how many of the frames are used (else: found by itself)")
+            p.add_argument("--enlarge", type=float, choices=(1, 1.5, 2, 3), help="a larger picture")
+            p.add_argument("--derotate", action="store_true", help="turn each frame to the middle of the recording (long recordings)")
+            p.add_argument("--stack-set", dest="stack_set", action="append", default=[], metavar="NAME=VALUE", help=_names(StackSettings))
+        p.add_argument("--set", dest="finish", action="append", default=[], metavar="NAME=VALUE", help=_names(FinishSettings))
+
+    p = command("info", "recordings (.ser, .avi) or folders")
+    p.add_argument("--json", action="store_true", help="for other programs")
+    p = command("stack", "recordings (.ser, .avi) or folders")
+    results(p), settings(p)
+    p.add_argument("--recipe", metavar="FILE", help="a saved recipe (else: the one for the object)")
+    p.add_argument("--json", action="store_true", help="for other programs")
+    p = command("finish", "pictures made earlier (.stacker)")
+    results(p), settings(p, stacking=False)
+    p = command("derotate", "recordings, or pictures made earlier (.stacker), of one planet")
+    results(p), settings(p)
+    p.add_argument("--recipe", metavar="FILE", help="a saved recipe (else: the one for the object)")
+    p = command("night", None)
+    p.add_argument("folder", metavar="FOLDER", help="the folder with the night's recordings")
+    results(p)
+    p.add_argument("--dry-run", action="store_true", help="only show what would be made")
+    p.add_argument("--watch", action="store_true", help="keep looking for new recordings and process them")
+    p = command("animate", "pictures made earlier (.stacker), of one object")
+    results(p)
+    p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="settings of the animation, for example seconds=5")
+    p = command("mosaic", "recordings or stacks of the tiles, or the imager's tiles.json")
+    results(p)
+
+
+def run(a: argparse.Namespace) -> int:
+    try:
+        return COMMANDS[a.command](a)
+    except (KeyboardInterrupt, Stopped):
+        print("\nStopped", file=sys.stderr)
+        return 130
+    except (Problem, ValueError, OSError) as e:
+        print(f"planetary-stacker: {e}", file=sys.stderr)
+        return 1
+
+
+def _names(cls) -> str:
+    return "one setting: " + ", ".join(f.name for f in fields(cls))
+
+
+def _changed(settings, pairs: list[str]):
+    """The settings with NAME=VALUE pairs put in; the value is JSON, or text."""
+    new = {}
+    known = {f.name for f in fields(settings)}
+    for pair in pairs:
+        name, eq, text = pair.partition("=")
+        if not eq or name not in known:
+            raise Problem(f"'{pair}': write NAME=VALUE with one of {', '.join(sorted(known))}")
+        try:
+            new[name] = json.loads(text.lower() if text.lower() in ("true", "false", "none") else text) if text.lower() != "none" else None
+        except json.JSONDecodeError:
+            new[name] = text
+    return replace(settings, **new)
+
+
+def _recipe(a: argparse.Namespace, path: Path):
+    from . import pipeline
+    if getattr(a, "recipe", None):
+        from .finish.recipe import Recipe
+        recipe = Recipe.from_json(json.loads(Path(a.recipe).read_text(encoding="utf-8")))
+    else:
+        recipe = pipeline.recipe_for(path)
+    s = recipe.stack
+    if a.percent is not None:
+        if not 0 < a.percent <= 100:
+            raise Problem("--percent is a number from 0 to 100")
+        s = replace(s, percent=a.percent)
+    if a.enlarge:
+        s = replace(s, enlarge=float(a.enlarge))
+    if a.derotate:
+        s = replace(s, derotate="frames")
+    return replace(recipe, stack=_changed(s, a.stack_set), finish=_changed(recipe.finish, a.finish))
+
+
+def _keep(a: argparse.Namespace) -> tuple[str, ...]:
+    from .pipeline import KEEP
+    return ("picture",) if a.only_picture else KEEP
+
+
+VIDEOS = (".ser", ".avi")
+
+
+def _files(names: list[str], also: tuple[str, ...] = ()) -> list[Path]:
+    """Files as given; a folder stands for the recordings in it."""
+    out: list[Path] = []
+    for name in names:
+        p = Path(name)
+        if p.is_dir():
+            inside = sorted(q for q in p.iterdir() if q.suffix.lower() in VIDEOS + also)
+            if not inside:
+                raise Problem(f"No recordings in {p}")
+            out += inside
+        elif p.exists():
+            out.append(p)
+        else:
+            raise Problem(f"There is no file {p}")
+    return out
+
+
+def _plain(name: str, v) -> str:
+    if name in ("start", "mid", "end") and isinstance(v, (int, float)):
+        return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(v))
+    return f"{v:.5g}" if isinstance(v, float) else str(v)
+
+
+class Progress:
+    """One line that is written over again and again on a terminal, and a line every 10 % in a log file."""
+
+    def __init__(self, name: str, quiet: bool = False) -> None:
+        self.name, self.quiet = name, quiet
+        self.live = sys.stderr is not None and sys.stderr.isatty()
+        self._last, self._tenth, self._width = 0.0, -1, 0
+
+    def __call__(self, done: float, text: str) -> None:
+        if self.quiet or sys.stderr is None:
+            return
+        now = time.monotonic()
+        if self.live:
+            if now - self._last >= 0.1:
+                self._last = now
+                self._write(f"{self.name}: {100 * done:3.0f} %  {text}")
+        elif int(done * 10) > self._tenth:
+            self._tenth = int(done * 10)
+            print(f"{self.name}: {100 * done:3.0f} %  {text}", file=sys.stderr, flush=True)
+
+    def _write(self, s: str) -> None:
+        print("\r" + s.ljust(self._width), end="", file=sys.stderr, flush=True)
+        self._width = len(s)
+
+    def line(self, s: str) -> None:
+        if not self.quiet:
+            if self.live:
+                self._write("")
+                print("\r", end="", file=sys.stderr)
+            print(s, file=sys.stderr, flush=True)
+
+    def end(self, s: str) -> None:
+        self.line(f"{self.name}: {s}")
