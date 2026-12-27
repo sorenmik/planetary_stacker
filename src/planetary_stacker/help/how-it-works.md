@@ -108,7 +108,8 @@ The slider on the **Sharpen** tab goes to both sides of this point. To the right
 The noise that is left is then taken out layer by layer, stronger where there is more of it, and colour noise more than
 brightness noise.
 
-The six layers are the ones that RegiStax made popular (wavelets). They are there for your taste, on top of the measured part.
+The six layers are the ones that RegiStax made popular (wavelets). They are there for your taste. **By hand** begins with the
+picture that **Auto** made. From there only the layers change it.
 
 ## 6. The clean edge
 
@@ -224,7 +225,10 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 ### Where it is weaker
 
 * Saturn: small marks can stay in the gap between the globe and the rings after sharpening.
-* A very wide blur is taken for 20 to 35 % wider than it is. The slider puts the look right.
+* In thick haze the glow around the planet can be taken for blur, up to 40 % too much. The picture is then too sharp: move the
+  slider to **Softer**, or type in the **Blur** of another recording of the same evening.
+* A moon or its shadow that is just crossing the planet's edge is a little smeared in a derotated picture. A few minutes later
+  it is right.
 * Mars: its size is found less exactly, 0.4 to 1.2 % off, because its edge is bright and hazy. The same goes for very small
   disks.
 * A larger picture (**1.5×** and more) is never chosen by itself. The **Stack** tab only tells when it is worth a try.
