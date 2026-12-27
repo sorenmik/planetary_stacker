@@ -27,6 +27,7 @@ __all__ = ["CHECK_EVERY_S", "RELEASES_PAGE", "REPO", "Release", "due", "is_beta"
 REPO = "sorenmik/planetary_stacker"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=20"  # (newest first, no drafts)
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
+USER_AGENT = "planetary-stacker"  # what the program calls itself: GitHub wants a name with every request
 
 
 def is_beta(version: str = __version__) -> bool:
@@ -48,7 +49,9 @@ def latest_release(timeout: float = 5.0, running: str = __version__) -> Release 
     """The newest published release, or None if GitHub has none. It waits for the network: not on the window's thread.
     A pre-release counts only while `running` is a beta itself. Raises OSError / ValueError when GitHub cannot be reached or
     answers nonsense: at the daily check that is only logged, after "Check now" it is told."""
-    return imager.latest_release(timeout, RELEASES_URL, running)
+    # (an imager from before it took a name has no USER_AGENT: then it calls itself planetary-imager)
+    name = {"user_agent": USER_AGENT} if hasattr(imager, "USER_AGENT") else {}
+    return imager.latest_release(timeout, RELEASES_URL, running, **name)
 
 
 # ------------------------------------------------------------------ with the window's settings

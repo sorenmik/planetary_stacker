@@ -28,6 +28,9 @@ def github(monkeypatch):
         def fake_urlopen(req, timeout):
             assert req.full_url == "https://api.github.com/repos/sorenmik/planetary_stacker/releases?per_page=20"
             assert {k.lower() for k in req.headers} == {"accept", "user-agent"}  # nothing about the user
+            # (an older imager, whose check this is, always gives its own name)
+            assert req.get_header("User-agent") == ("planetary-stacker" if hasattr(update.imager, "USER_AGENT")
+                                                    else "planetary-imager")
             if status != 200:
                 raise urllib.error.HTTPError(req.full_url, status, "status", {}, None)
             return io.BytesIO(json.dumps(payload).encode())
