@@ -24,7 +24,7 @@ OS="$(detect_os)"
 ARCH="$(detect_arch)"
 [ "$OS" = windows ] || [ "$OS" = linux ] || warn "untested platform: $OS"
 
-ensure_python "gui,build"
+ensure_python "gui,build,gpu"
 check_imager_version
 VERSION="$(app_version)"
 NAME="planetary-stacker"

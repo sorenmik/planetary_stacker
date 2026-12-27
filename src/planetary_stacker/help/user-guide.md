@@ -506,8 +506,14 @@ In the menu behind **⚙**:
 * **This is …** and **The time it was recorded…** correct what the files say.
 * **Settings…** opens the program's own settings: **Measure a recording as soon as it is chosen**, **Save the files after
   stacking**, **Open the last night at the start**, **A sound when long work is done**, **Look for a newer version once a day**,
-  and **Show how high the planet stood** with **Latitude** and
+  **Stack on the graphics card**, and **Show how high the planet stood** with **Latitude** and
   **Longitude**. The place stays on your computer. It is never written into a picture.
+
+**Stack on the graphics card** is off at first. On a long recording it can be about four times as fast, with
+[the same picture](how-it-works.md#3-laying-the-frames-on-each-other). When the card cannot be used, the processor does the work,
+and a note in the log says why. Short recordings are left to the processor. If the computer screen flickers or freezes while it
+works, switch it off again and press **Report a problem**. On the command line it is
+`--graphics-card`.
 
 ## 10. The command line
 

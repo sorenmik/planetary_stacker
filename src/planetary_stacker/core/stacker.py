@@ -18,7 +18,7 @@ import numpy as np
 from ..io.recording import Recording
 from ..jobs import Job
 from ..model import Outline, Stack, StackSettings
-from . import align
+from . import align, gpu
 from .agree import band_powers, best_of, likeness
 from .analyse import Analysis, analyse
 from .frames import Some, Source, each_frame, free_memory, threads
@@ -187,6 +187,7 @@ class _Run:
         self.found_now: list[float] = []
         self.elsewhere = 0  # frames left out because they show another place
         self.ms: dict[str, float] = {}
+        self.card = self.card_said = None  # the graphics card that made the stack; why it was not used (gpu.py)
         self.ms_lock = threading.Lock()
         self.match, self.bend, self.far = [], [], []
         self.mean_bend: list | None = None  # for each half: the average bending of its frames (x, y on the grid)
@@ -784,6 +785,7 @@ class _Made:
         self.geometry = None if settings.derotate == "off" else geometry
         run = self.run = _Run(rec, self.settings, analysis, calibration, self.geometry, quick)
         run.workers = workers
+        gpu.wake(run)
         plans = [frame_weights(analysis, p, settings.same_frames) for p in percents]
         widest = plans[int(np.argmax(percents))][0]
         refs = run.references(widest, job.part(0, 0.15))
@@ -791,7 +793,8 @@ class _Made:
         for whole, cells in plans:
             used_any |= (whole > 0) if cells is None else (cells.reshape(len(cells), -1).max(1) > 0)
         self.raw = run.raw_colour(used_any & (run.half >= 0))
-        self.sums = run.stack_pass(refs, plans, self.raw, job.part(0.15, 0.98))
+        part = job.part(0.15, 0.98)
+        self.sums = gpu.stack_pass(run, refs, plans, self.raw, part) or run.stack_pass(refs, plans, self.raw, part)
         job.step(0.98, "Finishing")
         self.frames = max(1, sum(s.frames for s in self.sums[int(np.argmax(percents))]))
         self.finest = finest_detail(rec)
@@ -829,6 +832,8 @@ class _Made:
             left_out["another place"] = run.elsewhere
             notes.append(f"{run.elsewhere} frame{'s show' if run.elsewhere > 1 else ' shows'} another place than the others "
                          f"and {'were' if run.elsewhere > 1 else 'was'} left out")
+        if run.card_said:
+            notes.append(run.card_said)
         info = {
             "patches": int(len(run.patches)), "patches_dropped": run.dropped, "patch_off_px": getattr(run, "patch_stats", None),
             "patch": run.size, "frames_good": int(good.sum()), "left_out": left_out, "notes": notes,
@@ -840,7 +845,7 @@ class _Made:
             "frames_in_a": a.frames, "frames_in_b": b.frames, "noise": analysis.noise_level,
             "ms_per_frame": {name: round(v / self.frames, 3) for name, v in run.ms.items()},
             "seconds": self.seconds, "threads": threads() if run.workers is None else min(threads(), run.workers),
-            "derotated": self.geometry is not None and times is not None,
+            "derotated": self.geometry is not None and times is not None, "graphics_card": run.card,
         }
         st = Stack(image=image, half_a=half_a, half_b=half_b, weight=weight,
                    time=(a.time + b.time) / tw if tw > 0 else None,

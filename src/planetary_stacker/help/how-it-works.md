@@ -64,6 +64,12 @@ Measured, simulated: detail lies within 0.02 to 0.03 pixels of its true place. T
 moving whole frames. Letting each place choose its frames brings about 1 point, raw colour 0.2 to 0.5.
 
 ## 4. Two halves: what is real?
+With **Stack on the graphics card** in the settings the same steps are worked out for many frames at once. 12,000 frames
+took 36 to 53 seconds instead of 150 to 230 on the laptop where it was measured (AMD Radeon 860M, with other work going on).
+Finding the sharp frames stays with the processor. The picture is the same: 99.9 % of the pixels agree to 0.002 % of the
+brightness. The program does not take that for granted. It stacks the first frames of every recording both ways and compares
+them. When they differ, or the card stops, the processor does the work, and a note says so.
+
 
 ![How well the two halves agree](media/agreement.webp)
 
@@ -239,7 +245,8 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 * Mono recordings through red, green and blue filters, and mosaics with the imager's list of tiles, were tried on simulated
   recordings only.
 * The results have not been compared with those of WinJUPOS yet.
-* All work is done by the processor. A graphics card brings nothing in this version.
+* Stacking on the graphics card was tried on one computer only, with an AMD Radeon 860M. Cards of NVIDIA and Intel, Linux and the
+  Raspberry Pi are untested. It is off until you switch it on.
 
 If you find a recording that goes wrong, press **Report a problem** at the bottom of the window.
 

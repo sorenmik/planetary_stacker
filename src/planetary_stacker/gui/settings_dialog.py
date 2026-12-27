@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
 
+from . import backend
 from .widgets import Card, PointSpinBox, check, copy_tips_to_labels, note, tip
 
 
@@ -11,7 +12,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("Settings")
-        self.resize(520, 560)
+        self.resize(520, 640)
         lay = QVBoxLayout(self)
         lay.setSpacing(0)
         c = Card("BY ITSELF")
@@ -28,6 +29,17 @@ class SettingsDialog(QDialog):
                  "Asks GitHub which version is the newest. Nothing else is sent.")):
             self.boxes[name] = check(text, t, getattr(settings, name))
             c.add(self.boxes[name])
+        lay.addWidget(c)
+        c = Card("SPEED")
+        why = backend.no_graphics_card()
+        self.boxes["graphics_card"] = check(
+            "Stack on the graphics card",
+            "About four times as fast where it was measured, and the same picture: the first frames of every recording are also "
+            "stacked by the processor and compared. When the card cannot be used, the processor takes over and a note says why. "
+            "Small recordings are left to the processor, which is as fast there." + (f"\n{why}" if why else ""),
+            settings.graphics_card and not why)
+        self.boxes["graphics_card"].setEnabled(not why)
+        c.add(self.boxes["graphics_card"])
         lay.addWidget(c)
         c = Card("WHERE THE TELESCOPE STANDS")
         self.site = check("Show how high the planet stood",
@@ -58,6 +70,7 @@ class SettingsDialog(QDialog):
     def accept(self) -> None:
         s = self.settings
         for name, w in self.boxes.items():
-            setattr(s, name, w.isChecked())
+            if w.isEnabled():
+                setattr(s, name, w.isChecked())
         s.site_known, s.latitude, s.longitude = self.site.isChecked(), self.lat.value(), self.lon.value()
         super().accept()

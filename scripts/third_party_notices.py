@@ -43,6 +43,8 @@ PACKAGES = {
     "pyqtgraph": ("pyqtgraph", "MIT", None),
     "pyinstaller": ("PyInstaller (the program's starter)", "GPL v2 with an exception for the programs it makes", None),
     "pyinstaller-hooks-contrib": ("PyInstaller's start-up code for the libraries", "Apache 2.0", None),
+    "wgpu": ("wgpu-py", "BSD", None), "cffi": ("cffi", "MIT", None), "pycparser": ("pycparser", "BSD", None),
+    "rendercanvas": ("rendercanvas", "BSD", None),
     "colorama": ("colorama", "BSD", None), IMAGER: ("Planetary Imager", "MIT", None),
 }
 
@@ -173,6 +175,11 @@ def notices(build: Path) -> tuple[str, list[str]]:
             libraries["FFmpeg (inside OpenCV) - LGPL v2.1"] = body
             if not body.startswith(f"FFmpeg, inside OpenCV {metadata.version(name)}\n"):
                 print(f"warning: packaging/licences/ffmpeg.txt is not for OpenCV {metadata.version(name)}: run scripts/update_licences.py")
+        if name == "wgpu":
+            body = (TEXTS / "wgpu.txt").read_text(encoding="utf-8").strip()
+            libraries["wgpu-native (inside wgpu-py) - MIT"] = body
+            if not body.splitlines()[0].endswith(f"inside wgpu {metadata.version(name)}"):
+                print(f"warning: packaging/licences/wgpu.txt is not for wgpu {metadata.version(name)}: run scripts/update_licences.py")
         if shown == QT:
             for p in sorted(used[name]):
                 if QT_GPL_ONLY.match(p.name):

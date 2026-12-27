@@ -68,6 +68,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         collector.only_on_this_thread()
         self.settings = settings
+        backend.use_graphics_card(settings.graphics_card)
         self.setWindowTitle(f"Planetary Stacker {update.version_text()}")
         self.resize(1600, 900)
         self.setAcceptDrops(True)
@@ -703,6 +704,7 @@ class MainWindow(QMainWindow):
         d = SettingsDialog(self, self.settings)
         if d.exec():
             self.settings.save()
+            backend.use_graphics_card(self.settings.graphics_card)
             if self.session.opened:
                 self.refresh_night()
 

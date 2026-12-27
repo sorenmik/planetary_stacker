@@ -53,7 +53,12 @@ ensure_python() {
     case ",$extras," in *,gui,*)   check="$check, PySide6, pyqtgraph" ;; esac
     case ",$extras," in *,dev,*)   check="$check, pytest" ;; esac
     case ",$extras," in *,build,*) check="$check, PyInstaller" ;; esac
-    run_py -c "$check" >/dev/null 2>&1 && return 0
+    if run_py -c "$check" >/dev/null 2>&1; then
+        case ",$extras," in *,gpu,*)
+            run_py -c "import wgpu" >/dev/null 2>&1 || warn "the package wgpu is not there: this will not use graphics cards" ;;
+        esac
+        return 0
+    fi
     [ -z "${PLANETARY_PYTHON:-}" ] || die "\$PLANETARY_PYTHON lacks something of planetary-stacker[$extras]: $(run_py -c "$check" 2>&1 | tail -n 1)"
     py="$(venv_python)"
     if [ ! -x "$py" ]; then

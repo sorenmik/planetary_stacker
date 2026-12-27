@@ -49,6 +49,17 @@ def part(module: str, what: str) -> Any:
         raise PlainError(f"{what} needs {e.name}, which is not installed") from None
 
 
+def use_graphics_card(on: bool) -> None:
+    """Whether recordings are stacked on the graphics card from now on."""
+    part("core.gpu", "The graphics card").USE = "on" if on else "off"
+
+
+def no_graphics_card() -> str:
+    """Why this copy of the program cannot use graphics cards at all; "" when it can try."""
+    return "" if part("core.gpu", "The graphics card").installed() else (
+        "This copy of the program lacks the part for it (the Python package wgpu).")
+
+
 def has(module: str) -> bool:
     try:
         return importlib.util.find_spec(f"planetary_stacker.{module}") is not None

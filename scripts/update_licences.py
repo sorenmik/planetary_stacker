@@ -10,6 +10,7 @@ Most Python packages bring their licence, and scripts/third_party_notices.py tak
   icu.txt       ICU, which the Linux wheels of Qt bring along
   ffmpeg.txt    where the source code of the FFmpeg inside OpenCV's package is, and the licences of the video coders in it that
                 OpenCV's own list leaves out
+  wgpu.txt      wgpu-native, the library inside the package wgpu, and the Rust packages (crates) it is built from
 
 The files are in git. Run this again when Qt, Python or OpenCV goes to a new version (the build warns about it): it takes
 the texts for the versions installed in .venv, from the projects' own repositories.
@@ -18,10 +19,14 @@ from __future__ import annotations
 
 import base64
 import concurrent.futures
+import io
 import json
 import platform
 import posixpath
+import re
 import sys
+import tarfile
+import tomllib
 import urllib.request
 from importlib import metadata
 from pathlib import Path
@@ -134,12 +139,54 @@ def ffmpeg(version: str) -> str:
         RULE, "dav1d (AV1)", "", text("https://code.videolan.org/videolan/dav1d/-/raw/1.5.4/COPYING"), ""])
 
 
+def crate(name: str, version: str) -> tuple[str, str, list[str]]:
+    """(its line in the list, its licence, the licence texts it brings) of a Rust package. Where there is a choice, MIT is taken."""
+    with tarfile.open(fileobj=io.BytesIO(get(f"https://static.crates.io/crates/{name}/{name}-{version}.crate")), mode="r:gz") as t:
+        files = {m.name.split("/", 1)[1]: m for m in t.getmembers() if m.isfile() and "/" in m.name}
+
+        def read(f: str) -> str:
+            return t.extractfile(files[f]).read().decode("utf-8", errors="replace").replace("\r\n", "\n").strip()
+
+        about = tomllib.loads(read("Cargo.toml"))["package"]
+        licence = about.get("license", "").replace("/", " OR ")
+        mine = [f for f in files if re.match(r"(licen[cs]e|copying|copyright|notice|unlicense)", f, re.I)]
+        choice = [f for f in mine if "mit" in f.lower()] if re.search(r"\bMIT\b", licence) and " AND " not in licence else []
+        texts = [read(f) for f in sorted(choice or mine)]
+    who = ", ".join(re.sub(r"\s*<[^>]*>", "", a) for a in about.get("authors", []))
+    return f"{name} {version} ({licence or 'see the text'})" + (f", by {who}" if who else ""), licence, texts
+
+
+def wgpu(version: str) -> str:
+    source = Path(str(metadata.distribution("wgpu").locate_file("wgpu/backends/wgpu_native/__init__.py")))
+    native = re.search(r'__version__ = "([\d.]+)"', source.read_text(encoding="utf-8"))[1]
+    base = f"{RAW}/gfx-rs/wgpu-native/v{native}"
+    lock = tomllib.loads(text(f"{base}/Cargo.lock"))["package"]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(lambda p: crate(p["name"], p["version"]), (p for p in lock if "source" in p)))
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for line, licence, texts in got:
+        if not texts:  # it names its licence, and brings no text: the general one
+            first = next((n for n in ("MIT", "Apache-2.0", "Zlib", "BSD-3-Clause", "ISC", "CC0-1.0", "Unlicense") if n in licence), None)
+            if first is None:
+                raise SystemExit(f"no licence text: {line}")
+            texts = [text(f"{RAW}/spdx/license-list-data/main/text/{first}.txt")]
+        groups.setdefault(tuple(texts), []).append(line)
+    parts = [f"wgpu-native {native}, inside wgpu {version}", "",
+             "The library is under the Apache License 2.0 or the MIT licence, whichever you choose. It is unchanged, as published by the\n"
+             "wgpu project (https://github.com/gfx-rs/wgpu-native).", "", text(f"{base}/LICENSE.MIT"), "", RULE, "",
+             "The Rust packages it is built from (all that its list names, also those that only other systems or its building need):", ""]
+    for texts, lines in sorted(groups.items(), key=lambda kv: kv[1][0]):
+        parts += [RULE, *lines, "", "\n\n".join(texts), ""]
+    return "\n".join(parts)
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     jobs = {"qt.txt": lambda: qt(metadata.version("PySide6")),
             "python.txt": lambda: python(platform.python_version()),
             "icu.txt": lambda: text(f"{RAW}/unicode-org/icu/release-73-2/icu4c/LICENSE") + "\n",
-            "ffmpeg.txt": lambda: ffmpeg(metadata.version("opencv-python-headless"))}
+            "ffmpeg.txt": lambda: ffmpeg(metadata.version("opencv-python-headless")),
+            "wgpu.txt": lambda: wgpu(metadata.version("wgpu"))}
     for name in sys.argv[1:] or jobs:
         body = jobs[name]()
         (OUT / name).write_text(body, encoding="utf-8", newline="\n")

@@ -43,6 +43,9 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["--graphics-card-helper"]:  # (the built program starts itself for this: core/gpu.py)
+        from .core.gpu_chip import helper
+        return helper()
     for stream in (sys.stdout, sys.stderr):  # a Windows console in an old code page must not stop the work over a ″
         if stream is not None and hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="planetary-stacker-plain")

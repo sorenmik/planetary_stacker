@@ -62,6 +62,7 @@ def stack(a: argparse.Namespace) -> int:
             continue
         st = m.stack
         progress.end(f"{st.frames_used} of {st.frames_total} frames, {m.seconds:.0f} s"
+                     + (" with the graphics card" if st.info.get("graphics_card") else "")
                      + (f", detail to {m.picture.detail_arcsec:.2f}{'″' if st.scale else ' px'}"
                          if m.picture.detail_arcsec else ""))
         made.append({"source": str(path), "files": {k: str(v) for k, v in m.files.items()}, "frames_used": st.frames_used,
@@ -207,6 +208,9 @@ def add_commands(sub) -> None:
         if files:
             p.add_argument("files", nargs="+", metavar="FILE", help=files)
         p.add_argument("-q", "--quiet", action="store_true", help="no progress")
+        if name in ("stack", "derotate", "night", "animate", "mosaic"):
+            p.add_argument("--graphics-card", action="store_true", help="stack on the graphics card: faster, the same picture. The "
+                                                                        "processor takes over when the card cannot be used")
         return p
 
     def results(p: argparse.ArgumentParser, more: bool = True) -> None:
@@ -257,6 +261,9 @@ def add_commands(sub) -> None:
 
 
 def run(a: argparse.Namespace) -> int:
+    if getattr(a, "graphics_card", False):
+        from .core import gpu
+        gpu.USE = "on"
     try:
         return COMMANDS[a.command](a)
     except (KeyboardInterrupt, Stopped):

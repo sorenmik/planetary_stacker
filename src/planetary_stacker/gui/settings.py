@@ -44,6 +44,7 @@ class Settings:
     update_latest_url: str = ""
     update_skip: str = ""
     # the work
+    graphics_card: bool = False  # stack on it (core/gpu.py)
     recipe: str = ""  # the last one used
     # where the telescope stood, for the planet's height (only kept on this computer)
     site_known: bool = False

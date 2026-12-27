@@ -115,6 +115,27 @@ def test_files_and_folders_can_be_dropped(app, night):
         gone(app, w)
 
 
+def test_the_graphics_card_is_a_choice(app, window, monkeypatch):
+    from planetary_stacker.core import gpu
+    from planetary_stacker.gui.settings_dialog import SettingsDialog
+    monkeypatch.setattr(gpu, "USE", "off")
+    monkeypatch.setattr(gpu, "installed", lambda: False)
+    box = SettingsDialog(window, window.settings).boxes["graphics_card"]
+    assert not box.isEnabled() and not box.isChecked() and "wgpu" in box.toolTip()  # (it says what is missing)
+    monkeypatch.setattr(gpu, "installed", lambda: True)
+
+    def ok(d) -> bool:
+        d.boxes["graphics_card"].setChecked(not d.boxes["graphics_card"].isChecked())
+        d.accept()
+        return True
+
+    monkeypatch.setattr(SettingsDialog, "exec", ok)
+    window.show_settings()
+    assert gpu.USE == "on" and window.settings.graphics_card
+    window.show_settings()
+    assert gpu.USE == "off" and not window.settings.graphics_card
+
+
 def test_every_control_explains_itself(app, window):
     from PySide6.QtWidgets import (
         QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QLineEdit, QScrollBar, QTabBar, QWidget,

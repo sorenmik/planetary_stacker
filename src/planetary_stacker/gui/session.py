@@ -706,6 +706,7 @@ class Session(QObject):
         s = p.stack
         size = p.picture.detail_arcsec if p.picture is not None else None
         text = f"{p.title}: stacked from {backend.frames_text(s, p.made_with, p.measured)}"
+        text += " on the graphics card" if s.info.get("graphics_card") else ""
         if size:
             text += f", detail to {size:.2f}″" if s.scale else f", detail to {size:.1f} px"
         self.told.emit(text)
