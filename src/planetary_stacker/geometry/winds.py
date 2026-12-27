@@ -9,14 +9,14 @@ longitude against the planet's System III (the radio rotation that the ephemeris
   between. The classic visual observer's rule.
 * `Rotation.winds(body)`: the zonal wind at each latitude from the table below.
 
-The wind tables are coarse: jet peaks and the places between them, typed in from the published profiles, rounded to
-5 m/s. Jupiter: Porco et al. 2003, "Cassini imaging of Jupiter's atmosphere, satellites, and rings", Science 299, 1541
-(figure 1), which agrees with the Hubble OPAL profiles (Tollefson et al. 2017, Icarus 296, 163) to about 10 m/s outside
-the 24 degrees north jet, whose speed changes over the years (135 to 180 m/s). Saturn: Garcia-Melendo et al. 2011,
-"Saturn's zonal wind profile in 2004-2009 from Cassini ISS images", Icarus 215, 62. Speeds are eastward, in m/s, against
-System III; latitudes planetographic. An error of 20 m/s moves a cloud by 0.05 percent of Jupiter's radius in half an hour:
-a tenth of a pixel on a disk 400 px across. THE NUMBERS WERE TYPED FROM MEMORY OF THE FIGURES AND MUST BE CHECKED AGAINST
-THE PAPERS BEFORE THE OPTION IS OFFERED TO USERS (see the report); that is why winds are off unless asked for.
+The wind tables are measured: Jupiter from Hubble pictures of 1995 to 1998 (Garcia-Melendo & Sanchez-Lavega 2001, "A study of
+the stability of Jovian zonal winds from HST images: 1995-2000", Icarus 152, 316), Saturn from Voyager 1 and 2
+(Sanchez-Lavega, Rojas & Sada 2000, "Saturn's zonal winds at cloud level", Icarus 147, 405). Both as published by NASA's
+Planetary Data System, Atmospheres Node (atmos.nmsu.edu/planetary_datasets/indexwinds.html), averaged here in steps of 1 and
+2 degrees: 2 and 7 m/s (rms) from the single points. Speeds are eastward, in m/s, against System III; latitudes
+planetographic. The jets keep their places for decades, their speeds change a little, most of all Jupiter's at 24 degrees north
+and Saturn's at the equator. An error of 20 m/s moves a cloud by 0.05 percent of Jupiter's radius in half an hour: a tenth of
+a pixel on a disk 400 px across.
 """
 from __future__ import annotations
 
@@ -30,15 +30,28 @@ from .planet import as_body, system_drift
 
 # (planetographic latitude, eastward wind m/s against System III), south to north
 JUPITER_WINDS = (
-    (-90, 0), (-55, 0), (-50, 25), (-46, 0), (-43, 40), (-39.5, -5), (-36, 35), (-32, -20), (-29.5, 0), (-26.5, 45),
-    (-23, 0), (-20, -40), (-17, -55), (-13, 0), (-10, 70), (-6.5, 140), (-3, 100), (0, 85), (3, 95), (7, 105), (10, 60),
-    (14, 0), (17.5, -25), (21, 50), (23.8, 150), (26.5, 20), (28, 0), (32, -30), (36, 35), (40, -15), (43, 30), (45, 20),
-    (50, 0), (90, 0),
+    (-90, 0), (-67, 25), (-66, 24), (-65, 13), (-64, 9), (-63, 9), (-62, 17), (-61, 22), (-60, 15), (-59, 6), (-58, 2),
+    (-57, 0), (-56, 1), (-55, 8), (-54, 15), (-53, 40), (-52, 41), (-51, 22), (-50, 7), (-49, 1), (-48, -5), (-47, 1),
+    (-46, 9), (-45, 21), (-44, 34), (-43, 43), (-42, 33), (-41, 16), (-40, 7), (-39, 0), (-38, 14), (-37, 36), (-36, 39),
+    (-35, 34), (-34, 16), (-33, 1), (-32, -10), (-31, 2), (-30, 18), (-29, 31), (-28, 35), (-27, 47), (-26, 41), (-25, 26),
+    (-24, 11), (-23, 0), (-22, -14), (-21, -31), (-20, -47), (-19, -49), (-18, -37), (-17, -20), (-16, 0), (-15, 12),
+    (-14, 31), (-13, 35), (-12, 40), (-11, 43), (-10, 50), (-9, 80), (-8, 139), (-7, 151), (-6, 137), (-5, 114), (-4, 97),
+    (-3, 88), (-2, 81), (-1, 77), (0, 77), (1, 78), (2, 81), (3, 84), (4, 95), (5, 101), (6, 103), (7, 104), (8, 103),
+    (9, 95), (10, 80), (11, 65), (12, 46), (13, 31), (14, 15), (15, -2), (16, -12), (17, -14), (18, -7), (19, 10), (20, 37),
+    (21, 73), (22, 110), (23, 128), (24, 130), (25, 99), (26, 73), (27, 33), (28, 17), (29, 6), (30, -11), (31, -13),
+    (32, -5), (33, 17), (34, 36), (35, 39), (36, 29), (37, 8), (38, -10), (39, -15), (40, -4), (41, 8), (42, 23), (43, 15),
+    (44, 6), (45, 8), (46, 16), (47, 16), (48, 6), (49, 4), (50, 4), (51, 0), (52, 0), (53, 3), (54, 15), (55, 23), (56, 18),
+    (57, 8), (58, 3), (59, 1), (60, 2), (61, 2), (62, 10), (63, 20), (64, 16), (65, 8), (66, 12), (67, 21), (68, 34),
+    (69, 27), (70, 12), (71, 8), (72, 8), (73, 6), (74, 7), (75, 8), (76, 11), (90, 0),
 )
 SATURN_WINDS = (
-    (-90, 0), (-75, 0), (-70, 80), (-65, 0), (-60, 90), (-55, 0), (-48, 100), (-42, 140), (-36, 0), (-30, 100), (-20, 280),
-    (-10, 400), (0, 420), (10, 400), (20, 280), (30, 100), (36, 0), (42, 140), (48, 100), (55, 0), (60, 90), (65, 0),
-    (70, 80), (75, 0), (90, 0),
+    (-90, 0), (-66, -12), (-64, -11), (-62, -8), (-60, 13), (-58, 28), (-56, 77), (-54, 99), (-52, 87), (-50, 31), (-48, 21),
+    (-46, 42), (-44, 115), (-42, 127), (-40, 47), (-38, 3), (-36, -4), (-34, 3), (-32, 41), (-30, 68), (-28, 79), (-26, 74),
+    (-24, 82), (-22, 105), (-20, 127), (-18, 159), (-16, 217), (-14, 240), (-12, 298), (-10, 347), (-8, 373), (-2, 436),
+    (0, 432), (2, 449), (4, 465), (6, 458), (8, 425), (10, 392), (12, 284), (14, 227), (16, 203), (18, 169), (20, 105),
+    (22, 84), (24, 70), (26, 63), (28, 61), (30, 29), (32, -1), (34, -16), (36, -9), (38, 51), (40, 120), (42, 138), (44, 74),
+    (46, 33), (48, 7), (50, 0), (52, 13), (54, 75), (56, 87), (58, 68), (60, 71), (62, 72), (64, 22), (66, -1), (68, -8),
+    (70, -8), (72, 2), (74, 79), (76, 39), (78, 12), (90, 0),
 )
 TABLES = {"jupiter": JUPITER_WINDS, "saturn": SATURN_WINDS}
 SYSTEM_I_HALF_WIDTH = 9.0  # degrees of latitude either side of Jupiter's equator
