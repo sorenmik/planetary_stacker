@@ -364,3 +364,40 @@ def test_one_usable_frame_is_said_plainly():
     same = Memory(np.repeat(rec.frames, 30, 0))
     with pytest.raises(ValueError, match=r"Only one frame can be used.*\(29 double left out\)"):
         stack_recording(same)
+
+
+@pytest.mark.parametrize("kind", ["mono", "colour"])
+def test_the_stack_is_the_same_on_any_number_of_threads(kind, monkeypatch):
+    rec = recording(n=60, noise=0.02)[0] if kind == "mono" else colour_recording(n=60)[0]
+    a = analyse(rec)
+    pictures = []
+    for count in (1, 2, 4, 8, 16):
+        monkeypatch.setenv("PLANETARY_STACKER_THREADS", str(count))
+        monkeypatch.setattr(stacker, "TILE_PIXELS", 192 * (5 if count < 8 else 64))  # few rows at once, and many
+        st = stack_recording(rec, StackSettings(colour="raw" if kind == "colour" else "auto"), analysis=a)
+        assert st.info["threads"] == count
+        pictures.append((st.image, st.half_a, st.half_b, st.frames_used, st.settings.percent))
+    for image, half_a, half_b, used, percent in pictures[1:]:
+        assert used == pictures[0][3] and percent == pictures[0][4]
+        for got, first in ((image, pictures[0][0]), (half_a, pictures[0][1]), (half_b, pictures[0][2])):
+            assert np.abs(got - first).max() < 2e-6  # the frames are added in another order: rounding only
+
+
+def test_borrowed_memory_gives_the_same_field_and_frames():
+    rng = np.random.default_rng(2)
+    field = align.Field(SIZE, SIZE, 32, align.place_patches(planet(rng), 32, 0.01, 1, False, 0.1))
+    v = rng.standard_normal((field.ny, field.nx)).astype(np.float32)
+    kept = {}
+
+    def room(high: int, wide: int) -> np.ndarray:
+        kept["a"] = np.full((high + 3, wide + 5), np.nan, np.float32)
+        return kept["a"][:high, :wide]
+
+    for box in ((0, 0, SIZE, SIZE), (17, 40, 130, 99), (100, 3, SIZE, 60)):
+        assert np.array_equal(field.dense_part(v, 1.0, box, room=room), field.dense_part(v, 1.0, box))
+    rec = Memory(rng.integers(0, 256, (1, 40, 48)).astype(np.uint8), bayer="RGGB")
+    src = Source(rec, None, np.zeros((0, 2), np.int32))
+    f = src.frame(0)
+    out = np.empty((40, 48), np.float32)
+    assert src.luma(f, out) is out and np.array_equal(out, src.luma(f))
+    assert src.as_float(f, 2.0, out) is out and np.array_equal(out, src.as_float(f, 2.0))

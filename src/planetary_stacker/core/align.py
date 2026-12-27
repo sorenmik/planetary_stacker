@@ -504,9 +504,11 @@ class Field:
                                       cv2.BORDER_REPLICATE)
         return full[:out_h, :out_w]
 
-    def dense_part(self, v: np.ndarray, enlarge: float, box: tuple[int, int, int, int], smooth: bool = True) -> np.ndarray:
+    def dense_part(self, v: np.ndarray, enlarge: float, box: tuple[int, int, int, int], smooth: bool = True, room=None
+                   ) -> np.ndarray:
         """`dense` for a part of the picture only: box (x0, y0, x1, y1) in pixels of the enlarged picture. The same values,
-        made from the grid points around the box alone."""
+        made from the grid points around the box alone. room: room(high, wide) gives float32 memory to work in, of which
+        the result is then a part (quicker than new memory for every frame)."""
         x0, y0, x1, y1 = box
         s = self.step * enlarge
         step = int(round(s))
@@ -515,9 +517,12 @@ class Field:
         halo = 2 if smooth else 1
         i0, i1 = max(0, x0 // step - halo), min(self.nx, (x1 - 1) // step + halo + 1)
         j0, j1 = max(0, y0 // step - halo), min(self.ny, (y1 - 1) // step + halo + 1)
-        part = cv2.resize(np.ascontiguousarray(v[j0:j1, i0:i1]), ((i1 - i0) * step, (j1 - j0) * step),
+        wide, high = (i1 - i0) * step, (j1 - j0) * step
+        part = cv2.resize(np.ascontiguousarray(v[j0:j1, i0:i1]), (wide, high), dst=None if room is None else room(high, wide),
                           interpolation=cv2.INTER_CUBIC if smooth else cv2.INTER_LINEAR)
         ax, ay = x0 - i0 * step, y0 - j0 * step
+        if room is not None and part.shape[0] >= ay + y1 - y0 and part.shape[1] >= ax + x1 - x0:
+            return part[ay:ay + y1 - y0, ax:ax + x1 - x0]
         if part.shape[0] < ay + y1 - y0 or part.shape[1] < ax + x1 - x0:
             part = cv2.copyMakeBorder(part, 0, max(0, ay + y1 - y0 - part.shape[0]), 0, max(0, ax + x1 - x0 - part.shape[1]),
                                       cv2.BORDER_REPLICATE)

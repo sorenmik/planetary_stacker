@@ -178,13 +178,14 @@ class Source:
             a[y[some], x[some]] = np.round(v[some])
         return a
 
-    def as_float(self, f: np.ndarray, scale: float = 1.0) -> np.ndarray:
-        """What frame() gave as float32, 1.0 = full scale, times `scale`. A new array."""
+    def as_float(self, f: np.ndarray, scale: float = 1.0, out: np.ndarray | None = None) -> np.ndarray:
+        """What frame() gave as float32, 1.0 = full scale, times `scale`. A new array, or `out` (float32, of the frame's
+        shape) filled."""
         if f.dtype == np.float32:
-            return f * np.float32(scale)
-        return np.multiply(f, np.float32(scale / self.rec.full), dtype=np.float32)
+            return np.multiply(f, np.float32(scale), out=out)
+        return np.multiply(f, np.float32(scale / self.rec.full), dtype=np.float32, out=out)
 
-    def luma(self, f: np.ndarray) -> np.ndarray:
+    def luma(self, f: np.ndarray, out: np.ndarray | None = None) -> np.ndarray:
         """One brightness picture of the frame's own size, float32, 1.0 = full scale. For a colour sensor every pixel gets a
         quarter red, a half green and a quarter blue, so the pattern of the colour filters is gone. f: from raw() or frame()."""
         whole = f.dtype != np.float32
@@ -192,8 +193,8 @@ class Source:
             return cv2.transform(self.as_float(f) if whole else f, np.full((1, 3), 1 / 3, np.float32))
         if self.bayer:
             across = _SMOOTH * np.float32(1.0 / self.rec.full) if whole else _SMOOTH
-            return cv2.sepFilter2D(f, cv2.CV_32F, across, _SMOOTH, borderType=cv2.BORDER_REFLECT_101)
-        return self.as_float(f) if whole else f
+            return cv2.sepFilter2D(f, cv2.CV_32F, across, _SMOOTH, dst=out, borderType=cv2.BORDER_REFLECT_101)
+        return self.as_float(f, 1.0, out) if whole else f
 
     def planes(self, f: np.ndarray, scale: float = 1.0) -> np.ndarray:
         """The frame as a picture, times `scale`: (h, w) for a mono camera, (h, w, 3) red, green, blue (colour filters filled in

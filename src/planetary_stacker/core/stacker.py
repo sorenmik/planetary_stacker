@@ -264,7 +264,7 @@ class _Run:
             weight = ex[2]
         return ox, oy, vx, vy, weight
 
-    def maps_at(self, box: tuple[int, int, int, int], k: float, where: tuple
+    def maps_at(self, box: tuple[int, int, int, int], k: float, where: tuple, room=None
                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
         """For the pixels inside box (x0, y0, x1, y1) of a picture k times the recording's size: where each is found in the
         frame (x, y), and geometry's weight. where: what `place` gave for the frame."""
@@ -280,7 +280,11 @@ class _Run:
             mx, my = np.empty((y1 - y0, x1 - x0), np.float32), np.empty((y1 - y0, x1 - x0), np.float32)
             mx[:], my[:] = xs, ys[:, None]
         else:
-            mx, my = self.field.dense_part(vx, k, box), self.field.dense_part(vy, k, box)
+            if room is None:
+                mx, my = self.field.dense_part(vx, k, box), self.field.dense_part(vy, k, box)
+            else:
+                mx = self.field.dense_part(vx, k, box, room=lambda high, wide: room("x", high, wide))
+                my = self.field.dense_part(vy, k, box, room=lambda high, wide: room("y", high, wide))
             np.add(mx, xs, out=mx)
             np.add(my, ys[:, None], out=my)
         wt = None if weight is None else self.field.dense_part(weight, k, box, smooth=False)
@@ -296,18 +300,21 @@ class _Run:
         m = cv2.bitwise_and(cv2.inRange(mx, 1.0, self.w - 2.0), cv2.inRange(my, 1.0, self.h - 2.0))
         return m.astype(np.float32) * np.float32(1 / 255)
 
-    def read(self, i: int, what: str) -> tuple[np.ndarray, np.ndarray]:
+    def read(self, i: int, what: str, room=None) -> tuple[np.ndarray, np.ndarray]:
         """Frame i: its brightness picture for matching, and the picture to add up, times the frame's gain. what: "luma" (the
         brightness again), "colour" (the colours filled in between) or "sensor" (as the sensor has it)."""
         src, gain = self.src, float(self.gain[i])
         f = src.frame(i)
         if f.ndim == 2 and not src.bayer:
-            pic = src.as_float(f, gain)  # the gain does not matter for matching
+            # the gain does not matter for matching
+            pic = src.as_float(f, gain, None if room is None else room("frame", *f.shape))
             return pic, pic
-        lum = src.luma(f)
+        lum = src.luma(f, None if room is None or f.ndim != 2 else room("light", *f.shape))
         if what == "luma":
             return lum, lum * np.float32(gain)
-        return lum, (src.planes(f, gain) if what == "colour" else src.as_float(f, gain))
+        if what == "colour":
+            return lum, src.planes(f, gain)
+        return lum, src.as_float(f, gain, None if room is None or f.ndim != 2 else room("frame", *f.shape))
 
     # the passes that make the references -----------------------------------------------------------------------------------
 
@@ -531,13 +538,27 @@ class _Run:
         px, py = [int(round(c * cw / gx)) for c in range(gx + 1)], [int(round(c * chh / gy)) for c in range(gy + 1)]
         local = len(self.patches) > 0
         edge = cv2.BORDER_REPLICATE
-        locks = [[threading.Lock(), threading.Lock()] for _ in plans]
+        tile = int(np.clip(TILE_PIXELS // max(self.out_w, 1), 4, 256))  # rows that are moved and added at once
+        locks = [[threading.Lock() for _ in range(-(-self.out_h // tile))] for _ in range(2)]
+        counts = [[threading.Lock(), threading.Lock()] for _ in plans]
         area = float(self.out_h * self.out_w)
+
+        rooms: dict = {}
+
+        def room(p: int | str, high: int, wide: int) -> np.ndarray:
+            """This thread's own memory for one thing (the weights of plan p, a colour of the frame, ...): used again for
+            every frame. New memory for every large picture costs much more than the reckoning with it."""
+            key = (threading.get_ident(), p)
+            have = rooms.get(key)
+            if have is None or have.shape[0] < high or have.shape[1] < wide:
+                have = rooms[key] = np.empty((max(high, 0 if have is None else have.shape[0]),
+                                              max(wide, 0 if have is None else have.shape[1])), np.float32)
+            return have[:high, :wide]
 
         def work(i: int) -> None:
             hf = int(self.half[i])
             t0 = time.thread_time()
-            lum, f = self.read(i, "sensor" if raw else "colour")
+            lum, f = self.read(i, "sensor" if raw else "colour", room)
             t0 = self.clock("read", t0)
             where = self.place(i, lum, refs[hf], local, final=True)
             if a.surface and local and self.found_usual and self.found[i] < ELSEWHERE * self.found_usual:
@@ -545,38 +566,23 @@ class _Run:
                     self.elsewhere += 1
                 return
             boxes = _strips([(0, 0, gx, gy)] if everywhere[i] else _boxes(some[i] > 0), px, py, WORK_PIXELS)
-            planes = cv2.split(f) if shifted and not raw else None
+            if raw:
+                # the sensor's pixels of each colour, nothing between
+                parts = [cv2.multiply(f, masks[c], dst=room(-1 - c, f.shape[0], f.shape[1])) for c in range(3)]
+            elif shifted:
+                parts = cv2.split(f)
             share = [0.0] * len(plans)
             for cx0, cy0, cx1, cy1 in boxes:
                 box = (px[cx0], py[cy0], min(px[cx1], self.out_w), min(py[cy1], self.out_h))
                 bw, bh = box[2] - box[0], box[3] - box[1]
                 if bw <= 0 or bh <= 0:
                     continue
-                mx, my, wt = self.maps_at(box, self.k, where)
+                mx, my, wt = self.maps_at(box, self.k, where, room)
                 t0 = time.thread_time()
                 v = self.valid(mx, my)
                 if wt is not None:
                     v = wt if v is None else v * wt
-                cover = None
-                if shifted:
-                    at = [(mx, my) if c == 1 else (cv2.add(mx, float(self.shift[c, 0])), cv2.add(my, float(self.shift[c, 1])))
-                          for c in range(3)]
-                if raw:
-                    at = at if shifted else [(mx, my)] * 3
-                    warped = [cv2.remap(cv2.multiply(f, masks[c]), *at[c], cv2.INTER_LINEAR, borderMode=edge) for c in range(3)]
-                    cover = [cv2.remap(masks[c], *at[c], cv2.INTER_LINEAR, borderMode=edge) for c in (0, 2)]
-                    if shifted:
-                        cover.insert(1, cv2.remap(masks[1], *at[1], cv2.INTER_LINEAR, borderMode=edge))
-                    else:  # every pixel of the sensor has one of the three colours
-                        cover.insert(1, cv2.addWeighted(cover[0], -1.0, cover[1], -1.0, 1.0))
-                elif ch == 1:
-                    warped = [cv2.remap(f, mx, my, cv2.INTER_CUBIC, borderMode=edge)]
-                elif shifted:
-                    warped = [cv2.remap(planes[c], *at[c], cv2.INTER_CUBIC, borderMode=edge) for c in range(3)]
-                else:
-                    warped = cv2.split(cv2.remap(f, mx, my, cv2.INTER_CUBIC, borderMode=edge))
-                t0 = self.clock("move", t0)
-                rows, cols = slice(box[1], box[3]), slice(box[0], box[2])
+                todo = []  # for each plan that this box counts in: the weight of each pixel, or one weight for all
                 for p, (whole, cells) in enumerate(plans):
                     # with the cells around the box: its weights then go on smoothly into the next box's
                     hx0, hy0 = max(cx0 - 1, 0), max(cy0 - 1, 0)
@@ -585,40 +591,74 @@ class _Run:
                         scalar = float(whole[i]) if part is None else float(part.flat[0]) / 255
                         if scalar <= 0:
                             continue
-                        wv = None if v is None else v * np.float32(scalar)
+                        wv = None if v is None else cv2.multiply(v, scalar, dst=room(p, bh, bw))
                         share[p] += scalar * bw * bh / area if v is None else float(cv2.sumElems(wv)[0]) / area
                     else:
-                        wv = cv2.resize(part.astype(np.float32) * np.float32(1 / 255), (px[hx0 + part.shape[1]] - px[hx0],
-                                        py[hy0 + part.shape[0]] - py[hy0]), interpolation=cv2.INTER_LINEAR)
+                        wide, high = px[hx0 + part.shape[1]] - px[hx0], py[hy0 + part.shape[0]] - py[hy0]
+                        wv = cv2.resize(part.astype(np.float32) * np.float32(1 / 255), (wide, high), dst=room(p, high, wide),
+                                        interpolation=cv2.INTER_LINEAR)
                         top, left = py[cy0] - py[hy0], px[cx0] - px[hx0]
-                        wv = np.ascontiguousarray(wv[top:top + bh, left:left + bw])
+                        wv = wv[top:top + bh, left:left + bw]
                         if v is not None:
-                            cv2.multiply(wv, v, dst=wv)
+                            wv = cv2.multiply(wv, v, dst=wv)
                         scalar = 0.0
                         share[p] += float(cv2.sumElems(wv)[0]) / area
-                    s = sums[p][hf]
-                    with locks[p][hf]:
-                        if wv is None:  # the same weight everywhere
-                            for c in range(ch):
-                                cv2.scaleAdd(warped[c], scalar, s.num[c][rows, cols], dst=s.num[c][rows, cols])
-                            if raw:
-                                for c in range(3):
-                                    cv2.scaleAdd(cover[c], scalar, s.den[c][rows, cols], dst=s.den[c][rows, cols])
-                            else:
-                                s.den[0][rows, cols] += np.float32(scalar)
-                        else:
-                            for c in range(ch):
-                                cv2.accumulateProduct(warped[c], wv, s.num[c][rows, cols])
-                            if raw:
-                                for c in range(3):
-                                    cv2.accumulateProduct(cover[c], wv, s.den[c][rows, cols])
-                            else:
-                                cv2.accumulate(wv, s.den[0][rows, cols])
+                    todo.append((sums[p][hf], wv, scalar))
                 t0 = self.clock("add", t0)
+                cols = slice(box[0], box[2])
+                # A few rows at a time, moved and added at once: what is worked on then stays in the processor's own memory,
+                # and two threads only wait for each other when they are at the same rows of the same half.
+                first = box[1] // tile
+                count = -(-box[3] // tile) - first
+                for n in range(count):
+                    band = first + (n + i) % count  # every frame begins elsewhere
+                    y0, y1 = max(band * tile, box[1]), min((band + 1) * tile, box[3])
+                    here = slice(y0 - box[1], y1 - box[1])
+                    mxt, myt = mx[here], my[here]
+                    cover = None
+                    if shifted:
+                        at = [(mxt, myt) if c == 1 else
+                              (cv2.add(mxt, float(self.shift[c, 0])), cv2.add(myt, float(self.shift[c, 1]))) for c in range(3)]
+                    if raw:
+                        at = at if shifted else [(mxt, myt)] * 3
+                        warped = [cv2.remap(parts[c], *at[c], cv2.INTER_LINEAR, borderMode=edge) for c in range(3)]
+                        cover = [cv2.remap(masks[c], *at[c], cv2.INTER_LINEAR, borderMode=edge) for c in (0, 2)]
+                        if shifted:
+                            cover.insert(1, cv2.remap(masks[1], *at[1], cv2.INTER_LINEAR, borderMode=edge))
+                        else:  # every pixel of the sensor has one of the three colours
+                            cover.insert(1, cv2.addWeighted(cover[0], -1.0, cover[1], -1.0, 1.0))
+                    elif ch == 1:
+                        warped = [cv2.remap(f, mxt, myt, cv2.INTER_CUBIC, borderMode=edge)]
+                    elif shifted:
+                        warped = [cv2.remap(parts[c], *at[c], cv2.INTER_CUBIC, borderMode=edge) for c in range(3)]
+                    else:
+                        warped = cv2.split(cv2.remap(f, mxt, myt, cv2.INTER_CUBIC, borderMode=edge))
+                    t0 = self.clock("move", t0)
+                    rows = slice(y0, y1)
+                    with locks[hf][band]:
+                        for s, wv, scalar in todo:
+                            if wv is None:  # the same weight everywhere
+                                for c in range(ch):
+                                    cv2.scaleAdd(warped[c], scalar, s.num[c][rows, cols], dst=s.num[c][rows, cols])
+                                if raw:
+                                    for c in range(3):
+                                        cv2.scaleAdd(cover[c], scalar, s.den[c][rows, cols], dst=s.den[c][rows, cols])
+                                else:
+                                    s.den[0][rows, cols] += np.float32(scalar)
+                            else:
+                                wvt = wv[here]
+                                for c in range(ch):
+                                    cv2.accumulateProduct(warped[c], wvt, s.num[c][rows, cols])
+                                if raw:
+                                    for c in range(3):
+                                        cv2.accumulateProduct(cover[c], wvt, s.den[c][rows, cols])
+                                else:
+                                    cv2.accumulate(wvt, s.den[0][rows, cols])
+                    t0 = self.clock("add", t0)
             t = self.src.time(i)
             for p, part in enumerate(share):
                 if part > 0:
-                    with locks[p][hf]:
+                    with counts[p][hf]:
                         s = sums[p][hf]
                         s.frames += 1
                         if t is not None:
@@ -630,6 +670,7 @@ class _Run:
         return sums
 
 
+TILE_PIXELS = 131072  # about so many pixels of a frame are moved and added at once
 MANY_BOXES = 12  # a frame that counts in more places than this, or in more than BOX_SHARE of the picture, is moved as a whole
 BOX_SHARE = 0.7
 
@@ -900,7 +941,8 @@ def stack_recording(rec: Recording, settings: StackSettings | None = None, job: 
         tries = sorted(sorted(tries, key=lambda t: abs(np.log(t / max(s, 1.0))))[:keep])
     made = _Made(rec, settings, tries, job, analysis, calibration, geometry, False, workers)
     # each share's stack is made to see how well its halves agree, and let go again: only the best one is kept
-    parts = [job.part(0.98 + 0.02 * k / (len(tries) + 1), 0.98 + 0.02 * (k + 1) / (len(tries) + 1)) for k in range(len(tries) + 1)]
+    last = len(tries) + 1
+    parts = [job.part(0.98 + 0.02 * k / last, 0.98 + 0.02 * (k + 1) / last) for k in range(last)]
     bands = [made.stack(k, job=parts[k]).info["bands"] for k in range(len(tries))] if len(tries) > 1 else []
     which, scores = best_of([tuple(np.array(b[k]) for k in ("signal", "noise", "count")) for b in bands]) if bands else (0, [])
     best = made.stack(which, free=True, job=parts[-1])
