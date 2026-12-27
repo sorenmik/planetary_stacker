@@ -127,6 +127,8 @@ def night(a: argparse.Namespace) -> int:
     options = Options()
     if a.out:
         options.results = str(a.out)
+    if a.only_picture:
+        options.keep = "pictures"
     plan = make_plan(found, options)
     print(plan.as_text())
     if a.dry_run:
@@ -135,7 +137,7 @@ def night(a: argparse.Namespace) -> int:
         from .night.watch import watch
         return watch(folder, options, on_text=print)
     progress = Progress("night", quiet=a.quiet)
-    report = run_plan(plan, Job(progress), on_event=lambda e: progress.line(str(e)))
+    report = run_plan(plan, Job(progress), on_event=lambda e: progress.line(str(e)) if e.kind != "end" else None)
     progress.end(report.as_text())
     return 1 if report.failed else 0
 

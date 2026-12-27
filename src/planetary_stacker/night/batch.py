@@ -1,0 +1,495 @@
+"""N4 and N5: the plan carried out with nobody watching.
+
+    report = run_plan(plan, job, on_event=print)
+
+* One failed file does not stop the rest; its reason is kept in plain words.
+* Every finished work is remembered beside the results (state.py). After a crash, a restart or `job.stop()` the same call goes
+  on where it was; a work that was broken off is begun again.
+* The best recording of each object comes first. The settings found by themselves on it (sharpening, blur, colour balance,
+  black, white, gamma) are then used for all the others, so that they can be compared.
+* Works that need the stacks of others take them from the project files; when those are not to be kept, from `stacked/.work`,
+  which is emptied at the end.
+
+`on_event` is called in the thread of `run_plan`, for everything worth a line. In between, the rows and pieces of the plan
+itself tell how far it is (`Row.progress()`, `Piece.state`), and `job` gets the progress of the whole."""
+from __future__ import annotations
+
+import contextlib
+import errno
+import logging
+import math
+import os
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from ..jobs import Job, Stopped
+from ..model import FinishSettings, Stack
+from . import judge
+from .items import plural
+from .plan import SPARE, WORK, Piece, Plan, Row, free_bytes, recipe_of, size_text, time_text
+from .speed import Speeds
+from .state import BusyError, State, key_of
+
+log = logging.getLogger(__name__)
+
+THREADS_ENV = "PLANETARY_STACKER_THREADS"  # read by the core before each pass over the frames
+PAUSE_MAX_S = 1.0  # while a recording is made: as long a pause as the work before it took, at most this
+
+
+class CannotError(Exception):
+    """Why a piece of work cannot be made, in plain words."""
+
+
+@dataclass
+class Event:
+    """Something worth telling. `str(event)` is the line for the message list."""
+
+    kind: str  # "start" | "done" | "before" (made in an earlier run) | "failed" | "left out" | "note" | "stopped" | "end"
+    text: str
+    piece: Piece | None = None
+    row: Row | None = None
+    at: float = 0.0  # 0..1 of the whole plan
+    left_s: float = 0.0  # seconds still to go, estimated
+
+    def __str__(self) -> str:
+        return self.text
+
+
+@dataclass
+class Report:
+    """What came of it."""
+
+    plan: Plan
+    made: list[Piece] = field(default_factory=list)  # in this run
+    before: list[Piece] = field(default_factory=list)  # in an earlier one
+    failed: list[Piece] = field(default_factory=list)  # `piece.problem` says why
+    left_out: list[Piece] = field(default_factory=list)  # because what they need failed
+    stopped: bool = False  # by the user
+    halted: str = ""  # why the whole was given up (the disk is full, another program works here)
+    seconds: float = 0.0
+    page: Path | None = None  # the page about the night
+
+    @property
+    def files(self) -> list[Path]:
+        return [f for p in self.made for f in p.files.values()]
+
+    def as_text(self) -> str:
+        n = [f"{plural(len(self.made), 'work')} finished in {time_text(self.seconds)}" if self.made else "nothing new was made"]
+        n += [f"{plural(len(self.before), 'was', 'were')} finished before"] if self.before else []
+        n += [f"{len(self.failed)} failed"] if self.failed else []
+        n += [f"{len(self.left_out)} left out"] if self.left_out else []
+        out = [("Stopped: " if self.stopped else "") + ", ".join(n)]
+        out += [self.halted] if self.halted else []
+        out += [f"  ! {p.title}: {p.problem}" for p in self.failed + self.left_out]
+        out += [f"The page about the night: {self.page}"] if self.page else []
+        return "\n".join(out)
+
+
+def run_plan(plan: Plan, job: Job | None = None, on_event: Callable[[Event], None] | None = None, store=None,
+             speeds: Speeds | None = None, recording_now: Callable[[], bool] | None = None) -> Report:
+    """Never raises for a file that fails, nor when it is stopped: the report says so. store: the user's recipes
+    (finish.recipe.Store). recording_now: tells whether the computer is needed for a recording; None: found out by itself when
+    `options.slow_down` is on."""
+    return _Run(plan, job or Job(), on_event, store, speeds or Speeds(), recording_now).run()
+
+
+class _Run:
+    def __init__(self, plan: Plan, job: Job, on_event, store, speeds: Speeds, recording_now) -> None:
+        self.plan, self.job, self.on_event, self.store, self.speeds = plan, job, on_event, store, speeds
+        self.report = Report(plan)
+        self.pieces = [p for p in plan.pieces if not p.waits]
+        self.row_of = {id(p): r for r in plan.rows for p in r.pieces}
+        self.states: dict[Path, State] = {}
+        self.again: set[int] = set()  # made earlier, and now with more in it
+        self.total = sum(p.seconds for p in self.pieces) or 1.0
+        self.gone = 0.0  # of the total
+        if recording_now is None and plan.options.slow_down:
+            from .watch import Recorder
+            recording_now = Recorder(plan.night.folder)
+        self.pacer = _Pacer(recording_now)
+
+    # -- the whole ---------------------------------------------------------------------------------
+    def run(self) -> Report:
+        t0, r = time.perf_counter(), self.report
+        try:
+            self._sort_out()
+            self._best_first()
+            for p in self.pieces:
+                if not p.ended or self._out_of_date(p):
+                    self._one(p)
+                self.gone += p.seconds
+        except Stopped:
+            r.stopped = True
+            self._tell("stopped", "Stopped. The next run goes on from here")
+        except _Halt as e:
+            r.halted = str(e)
+            self._tell("note", str(e))
+        finally:
+            with contextlib.suppress(OSError):
+                self._clear_work()
+            for s in self.states.values():
+                s.close()
+        r.seconds = time.perf_counter() - t0
+        if self.plan.options.page and (r.made or r.before) and not r.stopped:
+            self._page()
+        if not r.stopped:
+            with contextlib.suppress(Stopped):
+                self.job.step(1.0, "Done")
+        self._tell("end", r.as_text())
+        return r
+
+    def _sort_out(self) -> None:
+        """What is there already, looked at again: the plan may be hours old."""
+        needed: set[int] = set()
+        for p in reversed(self.pieces):
+            if p.state != "waiting":
+                p.state = "waiting"
+                p.problem = ""
+            try:
+                state = self._state(p)
+                if state.take(key_of(p, self.plan.options, self.store), p, id(p) in needed):
+                    self.report.before.insert(0, p)
+                    continue
+            except OSError as e:
+                self._failed(p, e)
+                continue
+            needed |= {id(q) for q in p.needs}
+        if self.report.before:
+            self._tell("before", f"{plural(len(self.report.before), 'work was', 'works were')} finished in an earlier run")
+
+    def _best_first(self) -> None:
+        """The look is found on the first of the pictures that share it. Where nothing tells which recording is the best (files
+        of other programs), a few frames of each are looked at."""
+        for r in self.plan.rows:
+            groups: dict[str, list[Piece]] = {}
+            for p in r.pieces:
+                if p.what == "picture" and p.look and p.on and not p.waits:
+                    groups.setdefault(p.look, []).append(p)
+            for look, some in groups.items():
+                items = [p.sources[0] for p in some]
+                if len(some) < 2 or any(p.ended for p in some) or any(i.seeing or i.curve for i in items):
+                    continue
+                if self._state(some[0]).look(look, recipe_of(items[0], self.store)) is not None:
+                    continue
+                for i in items:
+                    self.job.step(0.0, f"{r.name}: looking for the best recording")
+                    if i.sharp is None:
+                        with contextlib.suppress(OSError, ValueError):  # (its own turn will tell what is wrong with it)
+                            i.sharp = judge.peek(i.path)
+                best = next(p for p in some if p.sources[0] is judge.rank(items)[0])
+                for pieces in (r.pieces, self.pieces):
+                    pieces.insert(min(pieces.index(p) for p in some), pieces.pop(pieces.index(best)))
+                self._tell("note", f"The best recording of {r.name} seems to be {best.sources[0].path.name}: it is made first",
+                           best)
+
+    def _out_of_date(self, p: Piece) -> bool:
+        """Made in an earlier run without a picture that failed then and is there now, or from one that has just been made
+        again."""
+        if p.state != "before" or not any(q.state == "done" and q.project and (q.stem in p.without or id(q) in self.again)
+                                          for q in p.needs):
+            return False
+        if any(q.project is None or not q.project.exists() for q in p.needs if q.stem not in p.without):
+            return False  # (the others were not kept: the older one with fewer in it stays)
+        self.again.add(id(p))
+        self.report.before.remove(p)
+        p.files, p.notes = {}, []
+        return True
+
+    def _state(self, p: Piece) -> State:
+        if p.folder not in self.states:
+            s = State(p.folder)
+            try:
+                s.open()
+            except BusyError as e:
+                raise _Halt(str(e)) from e
+            except OSError as e:
+                raise _Halt(f"The results cannot be written to {p.folder} ({e.strerror or e}). Choose another folder for "
+                            f"them") from e
+            self.states[p.folder] = s
+        return self.states[p.folder]
+
+    # -- one piece ---------------------------------------------------------------------------------
+    def _one(self, p: Piece) -> None:
+        self.job.step(self.gone / self.total, p.title)
+        why = self._cannot(p)
+        if why:
+            p.state, p.problem = "left out", why
+            self.report.left_out.append(p)
+            self._tell("left out", f"{p.title}: left out. {why}", p)
+            return
+        self._room_for(p)
+        state = self._state(p)
+        p.state, p.without = "running", [q.stem for q in p.needs if q.project is None]
+        self._tell("start", p.title, p)
+        t0 = time.perf_counter()
+        part = self.job.part(self.gone / self.total, min(1.0, (self.gone + p.seconds) / self.total))
+        try:
+            key = key_of(p, self.plan.options, self.store)
+            state.begin(key, p)
+            with self.pacer.threads():
+                getattr(self, f"_{p.what}")(p, self.pacer.job(part, p.title), state, key)
+            p.took = time.perf_counter() - t0
+            state.finish(key, p, p.project)
+        except Stopped:
+            p.state = "waiting"
+            with contextlib.suppress(OSError):
+                state.broken_off()
+            raise
+        except Exception as e:  # noqa: BLE001  (whatever it is, the others are still made)
+            with contextlib.suppress(OSError):
+                state.broken_off()
+            self._failed(p, e)
+            if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+                raise _Halt(f"The disk with {p.folder} is full. Make room and start again: what is finished stays") from e
+            return
+        p.state = "done"
+        self.report.made.append(p)
+        if not self.pacer.slowed:
+            self.speeds.learn(p.what, p.units, p.took)
+        said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else [])
+        self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({p.took:.0f} s)", *said]), p)
+
+    def _failed(self, p: Piece, e: BaseException) -> None:
+        p.state, p.problem = "failed", in_words(e)
+        self.report.failed.append(p)
+        log.log(logging.INFO if is_plain(e) else logging.ERROR, "%s failed", p.title, exc_info=e)
+        self._tell("failed", f"{p.title}: failed. {p.problem}", p)
+
+    def _cannot(self, p: Piece) -> str:
+        """Why what it needs is not there, "" when it is. A few missing ones do not matter to a derotated picture or an
+        animation."""
+        if not p.needs:
+            return ""
+        there = [q for q in p.needs if q.project is not None]
+        gone = [q for q in p.needs if q.project is None]
+        if p.what == "colour":
+            have = {q.sources[0].filter for q in there}
+            missing = [f for f in "RGB" if f not in have]
+            return f"There is no picture through {' and '.join(missing)}" if missing else ""
+        if len(there) < 2:
+            if gone:
+                return f"Only {len(there)} of its {len(p.needs)} pictures could be made"
+            return "It needs at least two pictures"
+        return ""
+
+    def _room_for(self, p: Piece) -> None:
+        free = free_bytes(p.folder)
+        if free is not None and free < p.bytes + SPARE / 5:
+            raise _Halt(f"Only {size_text(free)} are free on the disk with {p.folder}. Make room and start again: what is "
+                        f"finished stays")
+
+    # -- the kinds of work ---------------------------------------------------------------------------
+    def _picture(self, p: Piece, job: Job, state: State, key: str) -> None:
+        from .. import pipeline
+        i, recipe = p.sources[0], self._recipe(p, state)
+        stack, notes = pipeline.stack_file(i.path, recipe.stack, job.part(0.0, 0.9))
+        if i.object and not stack.meta.get_value("object"):  # (known here from the name of a folder)
+            stack.meta.put("object", i.object, "file")
+            notes += pipeline.place(stack)
+        self._finish(p, job.part(0.9, 1.0), state, key, stack, recipe, notes)
+
+    def _derotated(self, p: Piece, job: Job, state: State, key: str) -> None:
+        from ..geometry.derotate import derotate_if_it_helps
+        stacks, notes = [], []
+        for q, s in self._stacks(p, job.part(0.0, 0.2)):
+            if s.outline is None or s.time is None:
+                notes.append(f"{q.title} is not in it: the planet's outline was not found")
+            else:
+                stacks.append(s)
+        if len(stacks) < 2:
+            raise CannotError("The planet's outline was found on fewer than two of the pictures, so they cannot be turned")
+        notes += _which_way(stacks, job.part(0.2, 0.3))
+        joined, measured = derotate_if_it_helps(stacks, job=job.part(0.3, 0.8))
+        if measured is not None:
+            notes.insert(0, measured.sentence)
+        self._finish(p, job.part(0.8, 1.0), state, key, joined, self._recipe(p, state), notes)
+
+    def _colour(self, p: Piece, job: Job, state: State, key: str) -> None:
+        from ..geometry.mono import combine_filters
+        stacks, have = [], set()
+        for q, s in self._stacks(p, job.part(0.0, 0.2)):
+            s.meta.put("filter", q.sources[0].filter, "file")  # (the night may know it from the file's name alone)
+            have.add(q.sources[0].filter)
+            stacks.append(s)
+        notes = _which_way(stacks, job.part(0.2, 0.3))
+        joined = combine_filters(stacks, job=job.part(0.3, 0.8), sharp="L" if "L" in have else None)
+        notes += joined.info.get("notes", [])
+        self._finish(p, job.part(0.8, 1.0), state, key, joined, self._recipe(p, state), notes)
+
+    def _animation(self, p: Piece, job: Job, state: State, key: str) -> None:
+        from ..animate.make import AnimationSettings, animate_projects
+        there = sorted((q for q in p.needs if q.project is not None), key=lambda q: q.sources[0].start or 0.0)
+        path = animate_projects([q.project for q in there], AnimationSettings(), p.folder, job)
+        p.files = {"animation": Path(path)}
+        if len(there) < len(p.needs):
+            p.notes.append(f"{len(p.needs) - len(there)} of {len(p.needs)} pictures are missing in it")
+
+    def _mosaic(self, p: Piece, job: Job, state: State, key: str) -> None:
+        from ..mosaic.make import make_mosaic
+        tiles = [q for q in p.needs if q.project is not None]
+        files = [p.mosaic.file] if p.mosaic is not None and p.mosaic.file is not None else []
+        made = make_mosaic([*files, *(q.project for q in tiles)], p.folder, job)
+        p.files = {k: Path(f) for k, f in made.files.items()}
+        p.notes += list(getattr(made, "notes", []))
+        gone = [q.title for q in p.needs if q.project is None]
+        if gone:
+            p.notes.append(f"Missing in it: {', '.join(gone)}")
+
+    def _stacks(self, p: Piece, job: Job) -> Iterator[tuple[Piece, Stack]]:
+        there = [q for q in p.needs if q.project is not None]
+        for k, q in enumerate(there):
+            job.step(k / len(there), "Opening the stacks")
+            yield q, Stack.load(q.project)
+
+    # -- from a stack to files --------------------------------------------------------------------------
+    def _recipe(self, p: Piece, state: State):
+        """The object's recipe; its finish is the look that was found on the best recording, once there is one."""
+        recipe = recipe_of(p.sources[0], self.store)
+        found = state.look(p.look, recipe) if p.look else None
+        return replace(recipe, finish=FinishSettings.from_json(found)) if found else recipe
+
+    def _finish(self, p: Piece, job: Job, state: State, key: str, stack: Stack, recipe, notes: list[str]) -> None:
+        from .. import pipeline
+        job.step(0.0, "Sharpening")
+        picture = pipeline.finish_stack(stack, recipe.finish, job.part(0.0, 0.7))
+        plain = recipe_of(p.sources[0], self.store)
+        if p.look and state.look(p.look, plain) is None and "picture" in p.keep:
+            state.keep_look(p.look, plain, picture.settings)
+            recipe = replace(recipe, finish=picture.settings)
+        problems = [t for t in judge.look_at_stack(stack) if not any(t.kind == q.kind for i in p.sources for q in i.problems)]
+        for i in p.sources if p.what == "picture" else ():
+            i.problems += problems
+        p.notes += [*problems, *notes]
+        p.detail = picture.detail_arcsec if picture.detail_arcsec and math.isfinite(picture.detail_arcsec) else None
+        p.detail_px = not stack.scale
+        job.step(0.7, "Saving")
+        made = pipeline.Made([i.path for i in p.sources], stack, picture, notes=list(p.notes))
+        about = {"night": {"key": key, "what": p.what, "look": p.look}, "notes": list(p.notes)}
+        if p.keep:
+            pipeline.write_results(made, recipe, p.folder, p.stem, p.keep, about)
+            p.files = dict(made.files)
+        p.project = made.files.get("project")
+        if p.project is None and any(p in q.needs and not q.ended for q in self.pieces):
+            made.files = {}
+            pipeline.write_results(made, recipe, p.folder / WORK, p.stem, ("project",), about)
+            p.project = made.files["project"]
+        job.step(1.0)
+
+    def _clear_work(self) -> None:
+        """Stacks that were only needed on the way, once everything made from them is there."""
+        waiting = {id(q) for p in self.pieces if p.state not in ("done", "before", "left out") for q in p.needs}
+        for p in self.pieces:
+            if p.project is not None and p.project.parent.name == WORK and id(p) not in waiting:
+                p.project.unlink(missing_ok=True)
+                p.project = None
+        for folder in {p.folder / WORK for p in self.pieces}:
+            with contextlib.suppress(OSError):
+                folder.rmdir()  # (only when it is empty)
+
+    # -- telling ------------------------------------------------------------------------------------------
+    def _page(self) -> None:
+        from .report import write_page
+        try:
+            self.report.page = write_page(self.plan, self.report)
+        except Exception as e:  # noqa: BLE001  (the pictures are there; the page is an extra)
+            log.exception("the page about the night")
+            self._tell("note", f"The page about the night could not be written: {in_words(e)}")
+
+    def _tell(self, kind: str, text: str, p: Piece | None = None) -> None:
+        if self.on_event is None:
+            return
+        left = sum(self.speeds.seconds(q.what, q.units) for q in self.pieces if not q.ended and q.state != "running")
+        self.on_event(Event(kind, text, p, self.row_of.get(id(p)) if p else None, min(1.0, self.gone / self.total), left))
+
+
+def _which_way(stacks: list[Stack], job: Job) -> list[str]:
+    """Which way the planet turns on the picture cannot always be told from one stack (recordings of other programs). It is
+    found from how the detail moves between the first and the last, and written into the outlines."""
+    if all((s.info.get("outline") or {}).get("turn_known", True) for s in stacks):
+        return []
+    from ..geometry.fit import find_orientation
+    job.step(0.0, "Finding which way the planet turns")
+    mirrored = next((v for s in stacks if (v := s.meta.get_value("mirrored")) is not None), None)
+    return [find_orientation(stacks, mirrored=mirrored).sentence]
+
+
+class _Halt(Exception):
+    """The rest would fail as well."""
+
+
+class _Pacer:
+    """Leaves the computer to the imager while it records: fewer threads, and pauses between the pieces of the work."""
+
+    def __init__(self, recording_now: Callable[[], bool] | None) -> None:
+        self.now = recording_now
+        self.slowed = False  # in the piece of work that runs
+
+    @contextlib.contextmanager
+    def threads(self):
+        self.slowed = self.now is not None and self.now()
+        before = os.environ.get(THREADS_ENV)
+        if self.slowed:
+            os.environ[THREADS_ENV] = str(max(1, (os.cpu_count() or 4) // 4))
+        try:
+            yield
+        finally:
+            if self.slowed or os.environ.get(THREADS_ENV) != before:
+                if before is None:
+                    os.environ.pop(THREADS_ENV, None)
+                else:
+                    os.environ[THREADS_ENV] = before
+
+    def job(self, outer: Job, title: str) -> Job:
+        """A job for one piece: its progress goes on to `outer`, which also stops it; while a recording is made it pauses."""
+        last = time.monotonic()
+
+        def on(done: float, text: str) -> None:
+            nonlocal last
+            outer.step(done, f"{title}: {text}" if text else title)
+            if self.now is not None and self.now():
+                self.slowed = True
+                end = time.monotonic() + min(PAUSE_MAX_S, time.monotonic() - last)
+                while (left := end - time.monotonic()) > 0:
+                    time.sleep(min(0.2, left))
+                    outer.step(done)
+            last = time.monotonic()
+
+        inner = Job(on)
+        inner._stop = outer._stop  # (for work that asks `job.stopped`; as Job.part does)
+        return inner
+
+
+# --- words --------------------------------------------------------------------------------------------------------------------
+
+
+def judge_text(p: Piece) -> str:
+    if not p.detail:
+        return ""
+    return f"detail to {p.detail:.1f} px" if p.detail_px else f"detail to {p.detail:.2f}″"
+
+
+def is_plain(e: BaseException) -> bool:
+    """The other parts' own errors, and ValueErrors, are written for the user."""
+    return isinstance(e, (OSError, MemoryError, ValueError)) or (type(e).__module__.startswith("planetary_stacker")
+                                                                 and type(e).__name__.endswith("Error"))
+
+
+def in_words(e: BaseException) -> str:
+    """An error as the user should read it: what happened, and what to do."""
+    if isinstance(e, MemoryError):
+        return "There is not enough memory. Close other programs, or enlarge less"
+    if isinstance(e, PermissionError):
+        return f"No permission to read or write {e.filename or 'a file'}. Is it open in another program?"
+    if isinstance(e, FileNotFoundError):
+        return f"{e.filename or 'A file'} is not there any more. Was it moved, or the disk taken out?"
+    if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+        return "The disk is full"
+    if isinstance(e, OSError):
+        return e.strerror or str(e)
+    if isinstance(e, ImportError):
+        return f"This part of the program is not there yet ({e.name or e})"
+    if is_plain(e):
+        return str(e)
+    return f"An error inside the program ({type(e).__name__}: {e})"

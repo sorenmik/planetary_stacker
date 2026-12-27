@@ -1,0 +1,576 @@
+"""N3: what will be made from a night, before it starts, with the time and the disk space it needs.
+
+    plan = make_plan(scan_folder(folder), Options())
+    print(plan.as_text())
+
+One `Row` for each object of each night (a mosaic has its own), as in the table of the window; a row's `Piece`s are the single
+works, in the order they are done. Switch things off with the options, or set `row.on` / `piece.on` to False before
+`run_plan`."""
+from __future__ import annotations
+
+import hashlib
+import shutil
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from statistics import median
+
+from . import judge
+from .groups import runs
+from .items import FilterSet, Item, Mosaic, Night, Span, body_name, plural, utc_hm
+from .quick import stem_of
+from .speed import Speeds
+
+ANIMATE = 10  # recordings: from so many an animation is made
+# how long the recordings may take together that are turned to one moment and added up, seconds. The faster it turns, the more
+# of one
+# end is out of sight at the other
+TOGETHER_S = {"jupiter": 20 * 60.0, "saturn": 30 * 60.0, "mars": 40 * 60.0}
+TOGETHER_ELSE_S = 60 * 60.0
+MANY = 4  # recordings with the same problem: from more than so many one line is written about all of them
+SPARE = 500e6  # bytes that should stay free on the disk
+
+STACKS, PICTURES = "stacks", "pictures"  # Options.keep
+WHAT = ("picture", "colour", "derotated", "animation", "mosaic")
+WORK = ".work"  # inside the results folder: stacks that are needed on the way and not kept
+
+
+@dataclass
+class Options:
+    """The Batch tab. The names are those of the window's settings, so `Options.from_json(asdict(settings))` works."""
+
+    make_pictures: bool = True  # a sharpened picture of every recording
+    make_derotated: bool = True  # recordings close in time: derotate and add up
+    make_animation: bool = True  # an animation of 10 or more recordings
+    make_colour: bool = True  # R, G and B: one colour picture
+    make_mosaic: bool = True  # mosaic tiles: one mosaic
+    # "object": settings found once for each object, on its best recording | "each": for every recording
+    same_look: str = "object"
+    watch: bool = False  # go on with what is new in the folder
+    slow_down: bool = True  # while a recording is being made
+    results: str = ""  # a folder; "": beside the recordings, in "stacked"
+    keep: str = STACKS  # "stacks": stacks, finished pictures and project files | "pictures": finished pictures only
+    page: bool = True  # a page about the night at the end
+    off: list[str] = field(default_factory=list)  # rows not to make, by Row.id
+    skip: list[str] = field(default_factory=list)  # recordings to leave out, by Item.name
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, d: dict) -> Options:
+        d = dict(d)
+        if d.get("results") in ("beside", "folder"):  # (as the window keeps it, in two settings)
+            d["results"] = str(d.get("results_folder") or "") if d["results"] == "folder" else ""
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__ and v is not None})
+
+    @property
+    def kept(self) -> tuple[str, ...]:
+        """In the words of `pipeline`: which files are kept of a finished piece of work."""
+        return ("picture",) if self.keep == PICTURES else ("project", "stack", "picture")
+
+
+@dataclass(eq=False)
+class Piece:
+    """One work: from recordings (and earlier pieces) to one picture, animation or mosaic."""
+
+    what: str  # one of WHAT
+    title: str  # "Jupiter 22:15"
+    sources: list[Item]
+    folder: Path  # where its files go
+    stem: str  # their name, unless it is taken
+    keep: tuple[str, ...]  # which files; (): only needed by another piece
+    needs: list[Piece] = field(default_factory=list)  # whose stacks it is made from
+    look: str = ""  # pieces with the same look get the same settings; "": each its own
+    mosaic: Mosaic | None = None
+    units: float = 0.0  # how much work, see `units_of`
+    seconds: float = 0.0  # estimated
+    bytes: float = 0.0  # estimated: what it leaves on the disk
+    on: bool = True
+    waits: str = ""  # why it is not made yet although it is on (watching: more recordings may belong to it)
+    # filled in by run_plan
+    state: str = "waiting"  # "waiting" | "running" | "done" | "before" (made in an earlier run) | "failed" | "left out"
+    problem: str = ""  # why it failed or was left out
+    files: dict[str, Path] = field(default_factory=dict)  # those that are kept: "picture", "stack", "project"; "animation"
+    project: Path | None = None  # the stack for the pieces made from it, kept or not
+    notes: list[str] = field(default_factory=list)
+    detail: float | None = None  # the finest detail that is real, arcsec (px when `detail_px`)
+    detail_px: bool = False
+    took: float = 0.0  # seconds
+    without: list[str] = field(default_factory=list)  # names (`stem`) of the needed pieces that failed and are not in it
+
+    @property
+    def ended(self) -> bool:
+        return self.state in ("done", "before", "failed", "left out")
+
+
+@dataclass(eq=False)
+class Row:
+    """One line of the table: an object of one night, or a mosaic."""
+
+    id: str
+    object: str | None
+    name: str  # "Jupiter"
+    night: str  # "2026-12-26"
+    items: list[Item]
+    recorded: str = ""  # "36 recordings, every 4 min"
+    becomes: str = ""  # "36 stacks → 8 derotated and an animation"
+    pieces: list[Piece] = field(default_factory=list)
+    on: bool = True
+    mosaic: Mosaic | None = None
+
+    @property
+    def start(self) -> float | None:
+        return min((i.start for i in self.items if i.start is not None), default=None)
+
+    @property
+    def end(self) -> float | None:
+        return max((i.end or i.start for i in self.items if i.start is not None), default=None)
+
+    def clock(self, t: float | None) -> str:
+        """The time of day, with seconds when some recordings are less than a minute apart."""
+        starts = sorted(i.start for i in self.items if i.start is not None)
+        return utc_hm(t, any(b - a < 60 for a, b in zip(starts, starts[1:])))
+
+    @property
+    def when(self) -> str:
+        """"17:57–18:20"."""
+        a, b = utc_hm(self.start), utc_hm(self.end)
+        return a if a == b else f"{a}–{b}"
+
+    @property
+    def size(self) -> int:
+        return sum(i.size for i in self.items)
+
+    @property
+    def seconds(self) -> float:
+        return sum(p.seconds for p in self.pieces if p.on and not p.ended) if self.on else 0.0
+
+    @property
+    def bytes(self) -> float:
+        return sum(p.bytes for p in self.pieces if p.on and not p.ended) if self.on else 0.0
+
+    @property
+    def warning(self) -> str:
+        """The first thing worth looking at, for the table: "Look at this: over-exposed"."""
+        if any(p.state == "failed" for p in self.pieces):
+            return "Look at this: failed"
+        bad = [p for i in self.items for p in i.problems if p.kind in ("over-exposed", "cut off", "out of focus")]
+        return f"Look at this: {bad[0].kind}" if bad else ""
+
+    def progress(self) -> tuple[float, str]:
+        """(0..1, "Stacking 14 of 36")."""
+        todo = [p for p in self.pieces if p.on]
+        if not self.on or not todo:
+            return 0.0, "Off"
+        ended = [p for p in todo if p.ended]
+        if len(ended) == len(todo):
+            failed = sum(p.state == "failed" for p in todo)
+            return 1.0, f"{failed} of {len(todo)} failed" if failed else "Done"
+        total = sum(p.seconds for p in todo) or 1.0
+        at = sum(p.seconds for p in ended) / total
+        now = next((p for p in todo if p.state == "running"), None)
+        if now is None:
+            return at, "Waiting"
+        same = [p for p in todo if p.what == now.what]
+        return at, f"{DOING[now.what]} {same.index(now) + 1} of {len(same)}"
+
+
+DOING = {"picture": "Stacking", "colour": "Colour picture", "derotated": "Derotating", "animation": "Animation",
+         "mosaic": "Mosaic"}
+
+
+@dataclass
+class Plan:
+    night: Night
+    options: Options
+    rows: list[Row] = field(default_factory=list)
+    left_out: list[tuple[Item, str]] = field(default_factory=list)  # recordings that cannot be used, and why
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def pieces(self) -> list[Piece]:
+        """What is switched on, in the order it is done."""
+        return [p for r in self.rows if r.on for p in r.pieces if p.on]
+
+    @property
+    def seconds(self) -> float:
+        return sum(r.seconds for r in self.rows)
+
+    @property
+    def bytes(self) -> float:
+        return sum(r.bytes for r in self.rows)
+
+    def space_problem(self) -> str:
+        """Why the disk is too small for the results, "" when it is not."""
+        need: dict[str, tuple[Path, float]] = {}
+        for p in self.pieces:
+            if not p.ended:
+                there = _existing(p.folder)
+                key = there.anchor or "/"
+                need[key] = need.get(key, (there, 0.0))[0], need.get(key, (there, 0.0))[1] + p.bytes
+        for there, much in need.values():
+            free = free_bytes(there)
+            if free is not None and much > free - SPARE:
+                return (f"The results need about {size_text(much)}, but only {size_text(free)} are free "
+                        f"on {there.anchor or there}. "
+                        "Make room, choose another folder for the results, or keep the finished pictures only")
+        return ""
+
+    def row(self, id_: str) -> Row | None:
+        return next((r for r in self.rows if r.id == id_), None)
+
+    def as_text(self) -> str:
+        n = self.night
+        out = [f"{n.folder}: {plural(len(n.recordings), 'recording')}, {size_text(n.size)}"]
+        table = [("", "Object", "Time (UT)", "Recorded", "Size", "Becomes", "Takes about")]
+        for r in self.rows:
+            when = f"{r.night} {r.when}" if r.start is not None else ""
+            ended = [p for p in r.pieces if p.on and p.state == "before"]
+            todo = [p for p in r.pieces if p.on and not p.ended]
+            takes = time_text(r.seconds) if todo else "made already" if ended else "nothing to do"
+            takes = takes if r.on else "off"
+            table.append(("", r.name, when, r.recorded, size_text(r.size), r.becomes, takes))
+        widths = [max(len(line[k]) for line in table) for k in range(7)]
+        out += ["  ".join(c.rjust(w) if k == 4 else c.ljust(w) for k, (c, w) in enumerate(zip(line, widths))).rstrip()
+                for line in table]
+        for i, why in self.left_out:
+            out.append(f"  ! {i.name}: {why}")
+        out += [f"  ! {t}" for t in [*self._problems(), *n.notes, *self.notes]]
+        if self.pieces and all(p.ended for p in self.pieces):
+            out.append("Everything is made already")
+        elif self.pieces:
+            out.append(f"About {time_text(self.seconds)} and {size_text(self.bytes)} of disk space for the results")
+        if problem := self.space_problem():
+            out.append(f"  ! {problem}")
+        return "\n".join(out)
+
+
+    def _problems(self) -> list[str]:
+        """What is wrong with the recordings that are used; the same thing with many of them in one line."""
+        kinds: dict[str, list[tuple[Item, str]]] = {}
+        for i in {id(i): i for r in self.rows for i in r.items}.values():
+            for p in i.problems:
+                kinds.setdefault(p.kind, []).append((i, str(p)))
+        out = []
+        for kind, some in kinds.items():
+            if len(some) > MANY:
+                out.append(f"{len(some)} recordings: {kind}. The first: {some[0][0].name}: {some[0][1]}")
+            else:
+                out += [f"{i.name}: {text}" for i, text in some]
+        return out
+
+
+# --- the plan -----------------------------------------------------------------------------------------------------------------
+
+
+def make_plan(night: Night, options: Options | None = None, store=None, speeds: Speeds | None = None) -> Plan:
+    """store: the user's recipes (finish.recipe.Store); None: those that come with the program. Nothing is written."""
+    options, speeds = options or Options(), speeds or Speeds()
+    plan = Plan(night, options)
+    for i in night.recordings:
+        if not i.usable and i.name not in options.skip:
+            plan.left_out.append((i, str(next((p for p in i.problems if p.kind == "broken"), "there are no frames in it"))))
+    tiles = {id(i) for m in night.mosaics for i in m.items} if options.make_mosaic else set()
+    for span in night.nights:
+        rows = _rows_of(span, night, options, tiles)
+        rows += [_mosaic_row(m, span, night, options) for m in night.mosaics
+                 if options.make_mosaic and m.items[0] in span.items]
+        plan.rows += sorted(rows, key=lambda r: r.start or 0.0)
+    seen: dict[str, int] = {}
+    for r in plan.rows:
+        seen[r.id] = n = seen.get(r.id, 0) + 1  # (two nights that began on one date)
+        r.id += f" ({n})" if n > 1 else ""
+        r.on = r.id not in options.off
+        for p in r.pieces:
+            p.units = units_of(p, store)
+            p.seconds = speeds.seconds(p.what, p.units)
+            p.bytes = bytes_of(p, store)
+    from .state import mark_finished
+    mark_finished(plan, store)
+    if not speeds.measured and plan.pieces:
+        plan.notes.append("The time is a guess: this computer's speed is measured on the first recording")
+    return plan
+
+
+def _rows_of(span: Span, night: Night, options: Options, tiles: set[int]) -> list[Row]:
+    skip = set(options.skip)
+    by_object: dict[str, list[Item]] = {}
+    for i in span.items:
+        if i.light and i.usable and id(i) not in tiles and i.name not in skip:
+            by_object.setdefault(i.object or i.target, []).append(i)
+    rows = []
+    for who, items in by_object.items():
+        name = body_name(items[0].object) or items[0].target or "Not known"
+        row = Row(f"{who or 'unknown'} {span.label}", items[0].object, name, span.label, items)
+        _fill(row, night, options)
+        rows.append(row)
+    return rows
+
+
+def _fill(row: Row, night: Night, options: Options) -> None:
+    here = {id(i) for i in row.items}
+    looks: dict[tuple, list[Item]] = {}
+    for i in row.items:
+        looks.setdefault(i.optics, []).append(i)
+    singles: dict[int, Piece] = {}
+    for optics, same in looks.items():
+        look = _look(row, optics, "picture", options)
+        best = judge.rank(same)[0]
+        for i in [best, *(i for i in same if i is not best)]:
+            singles[id(i)] = Piece("picture", _title(row, i), [i], _folder(i, row, options), _name_of(i),
+                                   options.kept if options.make_pictures else (), look=look)
+    sets = [s for s in night.filter_sets if s.colour and all(id(i) in here for i in s.items)]
+    sets = sets if options.make_colour and _turns(row.object) else []  # (they are turned to one moment, which needs a planet)
+    colours = [_colour(row, s, singles, options) for s in sets]
+    in_sets = {id(i) for s in sets for i in s.items}
+    # what can be turned and put together: the colour pictures, and the recordings that are in none
+    series = [(("colour",), colours)] if colours else []
+    series += [(optics, [singles[id(i)] for i in same if id(i) not in in_sets]) for optics, same in looks.items()]
+    turned: list[Piece] = []
+    films: list[Piece] = []
+    for optics, members in series:
+        a, b = _together(row, sorted(members, key=_begins), options, _look(row, optics, "derotated", options))
+        turned += a
+        films += b
+    wanted = [p for p in singles.values() if p.keep or any(p in q.needs for q in colours + turned + films)]
+    row.pieces = wanted + colours + turned + films
+    row.recorded = recorded_text(row, night)
+    row.becomes = becomes_text(row)
+
+
+def _look(row: Row, optics: tuple, what: str, options: Options) -> str:
+    """A name for the settings that these pictures share, the same in every run."""
+    return f"{row.id}|{what}|{hashlib.sha256(repr(optics).encode()).hexdigest()[:8]}" if options.same_look == "object" else ""
+
+
+def _name_of(i: Item) -> str:
+    return stem_of(i.path).lstrip(".")
+
+
+def _begins(p: Piece) -> float:
+    return min((i.start for i in p.sources if i.start is not None), default=0.0)
+
+
+def _title(row: Row, i: Item) -> str:
+    if i.start is None:
+        return i.path.stem
+    return f"{row.name} {row.clock(i.mid or i.start)}{' ' + i.filter if i.filter and i.mono else ''}"
+
+
+def _folder(i: Item, row: Row, options: Options) -> Path:
+    from ..pipeline import results_folder
+    if not options.results:
+        return results_folder(i.path)
+    from planetary_imager.capture.naming import safe
+    return Path(options.results) / safe(row.name) / safe(row.night)
+
+
+def _stem(pieces_items: list[Item], row: Row, tag: str) -> str:
+    """As WinJUPOS names pictures: by the middle of their time."""
+    from planetary_imager.capture.naming import safe, winjupos_stem
+    starts = [i.start for i in pieces_items if i.start is not None]
+    if not starts:
+        return f"{safe(row.name)}-{tag}"
+    ends = [i.end or i.start for i in pieces_items if i.start is not None]
+    return winjupos_stem(row.name, (min(starts) + max(ends)) / 2, tag)
+
+
+def _colour(row: Row, s: FilterSet, singles: dict[int, Piece], options: Options) -> Piece:
+    items = s.items
+    names = "".join(f for f in ("L", "R", "G", "B", "IR") if f in s.by_filter)
+    return Piece("colour", f"{row.name} {row.clock(items[len(items) // 2].start)} {names}", items,
+                 _folder(items[0], row, options),
+                 _stem(items, row, names), options.kept, [singles[id(i)] for i in items],
+                 look=_look(row, ("colour",), "colour", options))
+
+
+def _together(row: Row, members: list[Piece], options: Options, look: str) -> tuple[list[Piece], list[Piece]]:
+    """(derotated pictures, animations) from pictures that can be compared, in order of time."""
+    members = [m for m in members if all(i.start is not None for i in m.sources)]
+    if len(members) < 2:
+        return [], []
+    planet = _turns(row.object)
+    of = {id(m.sources[0]): m for m in members}
+    longest = TOGETHER_S.get(row.object or "", TOGETHER_ELSE_S)
+    turned, films = [], []
+
+    def derotated(some: list[Piece], tag: str = "derotated") -> Piece:
+        items = [i for m in some for i in m.sources]
+        when = row.clock((_begins(some[0]) + _ends(some[-1])) / 2)
+        return Piece("derotated", f"{row.name} {when}, {len(some)} together", items, some[0].folder, _stem(items, row, tag),
+                     options.kept,
+                     list(some), look=look)
+
+    for run in runs([m.sources[0] for m in members]):
+        some = [of[id(i)] for i in run]
+        if planet and options.make_derotated:
+            turned += _best_first([derotated(g) for g in _close(some, longest) if len(g) > 1])
+        if options.make_animation and len(some) >= ANIMATE:
+            # (from the single stacks: the animation turns and adds up the neighbours of each moment itself, and leaves out the
+            # bad ones)
+            items = [i for m in some for i in m.sources]
+            films.append(Piece("animation", f"{row.name}, animation of {len(some)}", items, some[0].folder,
+                               _stem(items, row, "animation"),
+                               ("animation",), list(some)))
+    return turned, films
+
+
+def _ends(p: Piece) -> float:
+    return max((i.end or i.start for i in p.sources if i.start is not None), default=0.0)
+
+
+def _turns(body: str | None) -> bool:
+    from planetary_imager.bodies.catalog import BODIES
+    return body in BODIES and BODIES[body].kind == "planet"
+
+
+def _close(some: list[Piece], longest: float) -> list[list[Piece]]:
+    """Groups that take no longer than `longest` from the first frame to the last; of nearly equal size."""
+    total = _ends(some[-1]) - _begins(some[0])
+    parts = max(1, -int(-total // longest))
+    share = total / parts
+    out: list[list[Piece]] = [[] for _ in range(parts)]
+    for m in some:
+        middle = (_begins(m) + _ends(m)) / 2 - _begins(some[0])
+        out[min(parts - 1, int(middle // share)) if share > 0 else 0].append(m)
+    return [g for g in out if g]
+
+
+def _best_first(pieces: list[Piece]) -> list[Piece]:
+    """The piece made from the best recordings first: the look of the others is found on it."""
+    if len(pieces) < 2:
+        return pieces
+    every = [i for p in pieces for i in p.sources]
+    best = max(pieces, key=lambda p: sum(judge.score(i, every) for i in p.sources) / len(p.sources))
+    return [best, *(p for p in pieces if p is not best)]
+
+
+def _mosaic_row(m: Mosaic, span: Span, night: Night, options: Options) -> Row:
+    first = m.items[0]
+    row = Row(f"{first.object or 'unknown'} mosaic {span.label} {utc_hm(first.start)}", first.object,
+              body_name(first.object) or first.target or "Not known", span.label, m.items, mosaic=m)
+    skip = set(options.skip)
+    keep = tuple(k for k in options.kept if k != "picture")  # (a tile alone is nothing to look at)
+    tiles = [Piece("picture", f"Tile {t.index + 1} of {len(m.tiles)}", [t.best], _folder(t.best, row, options),
+                   _name_of(t.best), keep)
+             for t in m.tiles if t.best is not None and t.best.name not in skip]
+    items = [i for p in tiles for i in p.sources]
+    row.pieces = list(tiles)
+    if len(tiles) > 1:
+        row.pieces.append(Piece("mosaic", f"{row.name}, mosaic of {plural(len(tiles), 'tile')}", items, tiles[0].folder,
+                                _stem(items, row, "mosaic"), options.kept, list(tiles), mosaic=m))
+    row.recorded = recorded_text(row, night)
+    row.becomes = becomes_text(row)
+    return row
+
+
+# --- words --------------------------------------------------------------------------------------------------------------------
+
+
+def recorded_text(row: Row, night: Night) -> str:
+    mine = {id(i) for i in row.items}
+    n = plural(len(row.items), "recording")
+    if row.mosaic is not None:
+        text = f"mosaic, {plural(sum(bool(t.items) for t in row.mosaic.tiles), 'tile')}"
+        again = sum(len(t.items) > 1 for t in row.mosaic.tiles)
+        text += f", {again} taken twice" if again else ""
+        kinds = {c.kind for c in night.calibration if any(c.path.parent == i.path.parent for i in row.items)}
+        return text + "".join(f" + {k}" for k in ("flat", "dark") if k in kinds)
+    sets = [s for s in night.filter_sets if all(id(i) in mine for i in s.items)]
+    if sets:
+        names = ", ".join(f for f in ("L", "R", "G", "B", "IR", "CH4", "UV") if any(f in s.by_filter for s in sets))
+        times = {1: "", 2: " twice"}.get(len(sets), f" {len(sets)} times")
+        return f"{n} ({names}{times})"
+    cut = [c for c in night.captures if all(id(i) in mine for i in c.items)]
+    if cut and sum(len(c.items) for c in cut) == len(row.items):
+        return f"{plural(len(cut), 'recording')} cut into {len(row.items)} files"
+    seqs = [s for s in night.sequences if s.interval_s and sum(id(i) in mine for i in s.items) >= 0.8 * len(row.items)]
+    if seqs and len(row.items) > 2:
+        return f"{n}, every {_steps(seqs[0].interval_s)}"
+    lengths = [i.seconds for i in row.items if i.seconds]
+    filters = sorted({i.filter for i in row.items if i.filter and i.mono})
+    text = n + (f", {', '.join(filters)}" if filters else "")
+    return f"{text}, {_steps(median(lengths))}{' each' if len(row.items) > 1 else ''}" if lengths else text
+
+
+def _steps(s: float) -> str:
+    if s < 90:
+        return f"{s:.0f} s"
+    return f"{s / 60:.0f} min" if abs(s / 60 - round(s / 60)) < 0.1 else f"{s / 60:.1f} min"
+
+
+def becomes_text(row: Row) -> str:
+    n = {w: sum(p.what == w for p in row.pieces if p.on) for w in WHAT}
+    parts = [plural(n["picture"], "stack")] if n["picture"] else []
+    parts += [plural(n["colour"], "colour picture")] if n["colour"] else []
+    last = [f"{n['derotated']} derotated"] if n["derotated"] else []
+    last += ["an animation" if n["animation"] == 1 else f"{n['animation']} animations"] if n["animation"] else []
+    parts += [" and ".join(last)] if last else []
+    parts += ["one mosaic"] if n["mosaic"] else []
+    return " → ".join(parts)
+
+
+def size_text(b: float) -> str:
+    for unit, k in (("TB", 1e12), ("GB", 1e9), ("MB", 1e6)):
+        if b >= k:
+            return f"{b / k:.0f} {unit}" if b >= 20 * k else f"{b / k:.1f} {unit}"
+    return f"{b / 1e3:.0f} kB"
+
+
+def time_text(s: float) -> str:
+    if s < 60:
+        return "a minute"
+    m = round(s / 60)
+    return f"{m} min" if m < 60 else f"{m // 60} h {m % 60:02d} min"
+
+
+# --- estimates ----------------------------------------------------------------------------------------------------------------
+
+
+def recipe_of(i: Item, store=None):
+    """The recipe a recording is stacked and finished with; as `pipeline.recipe_for`, but with what the night knows about it
+    (the object from a folder's name)."""
+    from ..finish.recipe import built_in
+    m = i.meta.get_value
+    return store.best(i.object, m("telescope"), m("camera")) if store is not None else built_in(i.object)
+
+
+def _out_px(i: Item, store) -> float:
+    """Millions of numbers in the picture made from it: pixels × colours."""
+    h, w = i.shape or (1000, 1000)
+    return h * w * recipe_of(i, store).stack.enlarge ** 2 * (1 if i.mono else 3) / 1e6
+
+
+def units_of(p: Piece, store=None) -> float:
+    """How much work it is: the millions of pixels read, or of numbers in the pictures that go into it."""
+    if p.what == "picture":
+        i = p.sources[0]
+        h, w = i.shape or (1000, 1000)
+        return i.frames * h * w * (3 if i.sensor == "RGB" else 1) / 1e6
+    return sum(_out_px(q.sources[0], store) * (3 if q.what == "colour" else 1) for q in p.needs)
+
+
+def bytes_of(p: Piece, store=None) -> float:
+    """What it leaves on the disk. The project file holds the stack and its halves (4 bytes a number) and one weight a pixel."""
+    out = _out_px(p.sources[0], store) * (3 if p.what == "colour" else 1) * 1e6
+    if p.what == "mosaic":
+        out *= 0.75 * len(p.needs)  # (they overlap)
+    if p.what == "animation":
+        return 0.5 * out * len(p.needs)
+    project = out * 12 + out / (1 if p.sources[0].mono and p.what != "colour" else 3) * 4
+    keep = p.keep or ("project",)  # (a stack needed on the way takes the room for a while)
+    return sum({"project": project, "stack": 2 * out, "picture": 2 * out}.get(k, 0.0) for k in keep)
+
+
+def _existing(folder: Path) -> Path:
+    for p in (folder, *folder.parents):
+        if p.exists():
+            return p
+    return folder
+
+
+def free_bytes(folder: Path) -> float | None:
+    try:
+        return float(shutil.disk_usage(_existing(folder)).free)
+    except OSError:
+        return None

@@ -1,0 +1,188 @@
+"""What the batch has finished, remembered beside the results: after a crash, a restart or a second run nothing is done twice.
+
+One small file in each results folder, `planetary-stacker-night.json`. A work is known by `pipeline.work_key`: the same files
+with the same settings and the same program version."""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+from .plan import WORK, Piece, Plan, recipe_of
+
+log = logging.getLogger(__name__)
+
+FILE = "planetary-stacker-night.json"
+LOCK = "planetary-stacker-night.lock"
+
+
+class BusyError(Exception):
+    """Another Planetary Stacker works in this folder; the text says so."""
+
+
+def key_of(p: Piece, options, store=None) -> str:
+    """Raises OSError when a recording is gone. What is made from stacks goes on without that one."""
+    from ..pipeline import work_key
+    r = recipe_of(p.sources[0], store)
+    files = [i.path for i in p.sources if not p.needs or i.path.exists()]
+    return work_key(files, {"what": p.what, "stack": r.stack.to_json(), "finish": r.finish.to_json(),
+                                                  "keep": sorted(p.keep), "same look": options.same_look if p.look else "each"})
+
+
+def recipe_mark(recipe) -> str:
+    return hashlib.sha256(json.dumps([recipe.stack.to_json(), recipe.finish.to_json()],
+                                     sort_keys=True).encode()).hexdigest()[:12]
+
+
+class State:
+    """The file of one results folder. `open` it before writing: that keeps a second program out and tidies up after a crash."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.made: dict[str, dict] = {}
+        self.looks: dict[str, dict] = {}
+        self.working: dict | None = None
+        self._lock = None
+        self.read()
+
+    def read(self) -> None:
+        try:
+            d = json.loads((self.folder / FILE).read_text(encoding="utf-8"))
+            self.made, self.looks, self.working = dict(d["made"]), dict(d["looks"]), d.get("working")
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.warning("%s cannot be read, so its works are done again: %s", self.folder / FILE, e)
+
+    def save(self) -> None:
+        part = self.folder / (FILE + ".part")
+        part.write_text(json.dumps({"program": "Planetary Stacker", "made": self.made, "looks": self.looks,
+                                    "working": self.working},
+                                   indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+        for wait in (0.05, 0.2, 0.5, None):  # (a virus scanner may hold the old file for a moment)
+            try:
+                part.replace(self.folder / FILE)
+                return
+            except PermissionError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+
+    # -- one program at a time -----------------------------------------------------------------
+    def open(self) -> None:
+        if self._lock is not None:
+            return
+        self.folder.mkdir(parents=True, exist_ok=True)
+        f = open(self.folder / LOCK, "a+b")  # noqa: SIM115  (held until close; the system lets go of it when the program dies)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            f.close()
+            raise BusyError(f"Another Planetary Stacker is working in {self.folder}. Wait until it has finished, or stop "
+                            f"it") from e
+        self._lock = f
+        self.read()
+        if self.working is not None:  # the last run ended in the middle of this
+            self.tidy()
+            self.working = None
+            self.save()
+
+    def close(self) -> None:
+        if self._lock is not None:
+            self._lock.close()
+            self._lock = None
+            with contextlib.suppress(OSError):
+                (self.folder / LOCK).unlink()
+
+    # -- one piece of work -----------------------------------------------------------------------
+    def begin(self, key: str, p: Piece) -> None:
+        self.working = {"key": key, "title": p.title, "stem": p.stem, "what": p.what, "since": time.time()}
+        self.save()
+
+    def tidy(self) -> None:
+        """Deletes the half-written files of the work that was broken off: `.part` in the name, begun since then, and named as
+        ours are."""
+        w = self.working or {}
+        stem, what = w.get("stem"), w.get("what")
+        if not stem:
+            return
+        for folder in (self.folder, self.folder / WORK):
+            for f in folder.iterdir() if folder.is_dir() else ():
+                name = f.name
+                half = name.endswith(".part") or Path(name).stem.endswith(".part")  # (videos: film.part.mp4)
+                # (those choose their names)
+                ours = name.startswith(stem) or (what in ("animation", "mosaic") and f"-{what}" in name)
+                with contextlib.suppress(OSError):
+                    if half and ours and not name.startswith(".") and f.is_file() and f.stat().st_mtime > w.get("since", 0) - 5:
+                        f.unlink()
+
+    def broken_off(self) -> None:
+        self.tidy()
+        self.working = None
+        self.save()
+
+    def finish(self, key: str, p: Piece, project: Path | None) -> None:
+        self.made[key] = {
+            "what": p.what, "title": p.title, "sources": [i.path.name for i in p.sources],
+            "files": {k: self._name(f) for k, f in p.files.items()}, "project": self._name(project) if project else None,
+            "made": time.time(), "seconds": round(p.took, 1), "notes": p.notes, "detail": p.detail, "detail_px": p.detail_px,
+            "without": p.without}
+        self.working = None
+        self.save()
+
+    def _name(self, f: Path) -> str:
+        try:
+            return f.relative_to(self.folder).as_posix()
+        except ValueError:
+            return str(f)
+
+    def take(self, key: str, p: Piece, need_project: bool) -> bool:
+        """Whether it was made earlier and is still there; then `p` gets what is known about it."""
+        rec = self.made.get(key)
+        if rec is None:
+            return False
+        files = {k: self.folder / f for k, f in rec.get("files", {}).items()}
+        there = {k: f for k, f in files.items() if f.exists()}
+        project = self.folder / rec["project"] if rec.get("project") else None
+        if (files and not there) or (need_project and (project is None or not project.exists())):
+            return False
+        p.files, p.project = there, project
+        p.notes, p.detail, p.detail_px = list(rec.get("notes", [])), rec.get("detail"), bool(rec.get("detail_px"))
+        p.took, p.without = float(rec.get("seconds") or 0.0), list(rec.get("without", []))
+        p.state = "before"
+        return True
+
+    # -- one look for the night --------------------------------------------------------------------
+    def look(self, name: str, recipe) -> dict | None:
+        rec = self.looks.get(name)
+        return rec["finish"] if rec and rec.get("recipe") == recipe_mark(recipe) else None
+
+    def keep_look(self, name: str, recipe, finish) -> None:
+        self.looks[name] = {"recipe": recipe_mark(recipe), "finish": finish.to_json(), "found": time.time()}
+        self.save()
+
+
+def mark_finished(plan: Plan, store=None) -> None:
+    """Pieces that were made in an earlier run get the state "before". From the last to the first: whether a stack is still
+    needed is known only when the works made from it have been looked at."""
+    states: dict[Path, State] = {}
+    needed: set[int] = set()
+    for p in reversed([p for r in plan.rows for p in r.pieces]):
+        if p.folder not in states:
+            states[p.folder] = State(p.folder)
+        try:
+            done = states[p.folder].take(key_of(p, plan.options, store), p, id(p) in needed)
+        except OSError:
+            done = False
+        if not done and p.on and not p.waits:
+            needed |= {id(q) for q in p.needs}

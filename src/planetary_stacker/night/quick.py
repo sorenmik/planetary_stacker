@@ -1,0 +1,234 @@
+"""The facts about one recording without looking at its pictures: header, frame times, .txt and .csv. A few milliseconds each,
+so that a night of hundreds of recordings is there at once.
+
+The facts are those of `io.recording.open_recording`, found by the same code; only what needs the pictures (the real bit depth)
+is left out, and of the frame log only some lines are read."""
+from __future__ import annotations
+
+import math
+import os
+import re
+from collections.abc import Iterable
+from pathlib import Path
+
+import numpy as np
+
+from ..io import recording as reader
+from ..io import sidecar
+from ..io.names import filter_of, object_of
+from .items import BROKEN, CLOUDS, CUT, DROPPED, LIGHT, OTHER, TIMES, Curve, Item, Problem
+
+ROWS = 600  # so many lines of a frame log are looked at, evenly spread
+POINTS = 60  # so many points has the curve made from them
+DIM = 0.7  # less light than this share of the brightest frames': something is in front of the planet
+PART = ".ser.part"  # the imager's file while it records: .recording-….ser.part
+
+# what the reader says about a file, told as a problem when it has these words in it
+SERIOUS_NOTES = (
+    ("name says", TIMES), ("clock was set back", TIMES), ("make no sense", TIMES), ("in the future", TIMES),
+    ("have the same time", TIMES),
+    ("type the time in", TIMES), ("date of the file itself", TIMES), ("Frames are missing", DROPPED), ("was cut off", OTHER))
+HARMLESS_NOTES = ("probably local time",)  # (a name in local time is usual)
+FILTERS = {"R", "G", "B", "L", "IR", "UV", "CH4", "Ha", "CaK"}
+
+
+def stem_of(path: Path) -> str:
+    name = path.name
+    return name[:-len(PART)] if name.lower().endswith(PART) else path.stem
+
+
+def files_of(path: Path) -> list[Path]:
+    """The recording with the files that tell about it."""
+    log = path.with_name(path.name.replace(".ser", ".csv")) if path.name.lower().endswith(PART) else path.with_suffix(".csv")
+    return [path, *(p for p in sidecar.candidates(path) if p != path), log]
+
+
+def stamp_of(path: Path) -> tuple:
+    """Sizes and dates of the recording and the files that tell about it. Raises OSError when the recording is not there."""
+    out = []
+    for k, p in enumerate(files_of(path)):
+        try:
+            st = os.stat(p)
+        except OSError:
+            if k == 0:
+                raise
+            continue
+        out.append((p.name, st.st_size, st.st_mtime_ns))
+    return tuple(out)
+
+
+def read_item(path: Path, name: str, places: Iterable[str] = ()) -> Item:
+    """What the files of one recording say. places: names of the folders it is in, the nearest first: they may tell the object.
+    Never raises for a bad file: that is a problem of the item. OSError when it is not there any more."""
+    path = Path(path)
+    item = Item(path, name, stamp=stamp_of(path))
+    item.size = sum(s[1] for s in item.stamp)
+    found: list[Problem] = []
+    rec = None
+    try:
+        rec = _open(path)
+    except reader.RecordingError as e:
+        found.append(Problem(str(e), BROKEN))
+    if rec is not None:
+        with rec:
+            _facts(item, rec, found)
+        item.curve = _curve(item, found)
+    _names(item, places)
+    item.found = tuple(found)
+    item.problems = list(found)
+    return item
+
+
+class _Headers(reader.SerRecording):
+    """A SER file of which only the header and the times are read."""
+
+    def _numbers(self, said: int, camera: str | None) -> None:
+        self.full = 255.0 if self._type.itemsize == 1 else 65535.0
+
+    def raw(self, i: int) -> np.ndarray:
+        return np.zeros((2, 2), np.uint8)
+
+
+def _open(path: Path) -> reader.Recording:
+    if not path.name.lower().endswith((".ser", PART)):
+        return reader.open_recording(path)
+    side = None
+    for p in sidecar.candidates(path):
+        if p != path and p.is_file() and (text := sidecar._read_text(p)) is not None and (side := sidecar.parse_settings(text)):
+            break
+    if side is None and _is_log(files_of(path)[-1]):  # (the imager's .txt was lost)
+        side = sidecar.SideFiles(program="imager", source="imager")
+    try:
+        rec = _Headers(path, side.meta.get_value("camera") if side else None)
+    except OSError as e:
+        raise reader.RecordingError(f"{path.name} could not be opened ({e.strerror or e}). Is it open in another "
+                                    f"program?") from e
+    reader._describe(rec, side)
+    return rec
+
+
+def _is_log(path: Path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return f.read(13) == b"frame,utc,t_s"
+    except OSError:
+        return False
+
+
+def _facts(item: Item, rec: reader.Recording, found: list[Problem]) -> None:
+    item.meta, m = rec.meta, rec.meta.get_value
+    item.frames, item.shape = rec.n, (rec.height, rec.width)
+    item.sensor = "RGB" if rec.colour else rec.bayer or "mono"
+    item.bits = 16 if rec.full > 255 else 8
+    item.start, item.mid, item.end = m("start"), m("mid"), m("end")
+    if item.start is None:
+        item.start = item.end = item.mid  # (roughly when it was, and nobody knows how long)
+    item.kind, item.object, item.target = m("kind") or LIGHT, m("object"), str(m("target") or "")
+    item.seeing, item.filter = m("seeing"), m("filter")
+    for note in rec.notes:
+        kind = next((k for words, k in SERIOUS_NOTES if words in note), None)
+        if kind is None or any(words in note for words in HARMLESS_NOTES):
+            item.notes.append(note)
+        else:
+            found.append(Problem(note, kind))
+    if item.path.name.lower().endswith(PART):
+        found.insert(0, Problem(f"The recording was broken off before it was finished; {item.frames:,} frames can still be "
+                                f"read", OTHER))
+    dropped = m("dropped")
+    if dropped and dropped > 0.02 * (item.frames + dropped):
+        found.append(Problem(f"{dropped:,} frames were lost while recording ({100 * dropped / (item.frames + dropped):.0f} %): "
+                             "the disk or the USB connection was too slow", DROPPED))
+
+
+# --- names --------------------------------------------------------------------------------------------------------------------
+
+
+def _names(item: Item, places: Iterable[str]) -> None:
+    """Object and filter from the names of the file and its folders, when nothing better is known."""
+    stem, places = stem_of(item.path), list(places)
+    if item.object is None:
+        item.object = next((b for b in map(object_of, (stem, *places)) if b), None)
+        item.meta.put("object", item.object, "assumed")
+    if item.object is None and not item.target:
+        item.target = next((p for p in places if re.search(r"[^\W\d_]{3}", p)), "")
+    if item.filter is None and item.sensor == "mono":
+        item.filter = filter_in(stem)
+        item.meta.put("filter", item.filter, "file")
+
+
+def filter_in(stem: str) -> str | None:
+    """The filter between the marks of a file name: "Jup_213045_R" -> "R", "…-Jupiter-IR685" -> "IR". One letter counts as a
+    capital only, and numbers alone say nothing."""
+    stem = re.sub(r"UV[ _/-]*IR[ _-]*(cut|block)([ _-]*L(?![a-z]))?", "L", stem, flags=re.IGNORECASE)
+    for part in reversed(re.split(r"[ _.\-+()]+", stem)):
+        # (that is an UV filter by one maker)
+        if part.isdigit() or (len(part) == 1 and not part.isupper()) or object_of(part) == "venus":
+            continue
+        if filter_of(part) in FILTERS:
+            return filter_of(part)
+    return None
+
+
+# --- the frame log ------------------------------------------------------------------------------------------------------------
+
+
+def _curve(item: Item, found: list[Problem]) -> Curve | None:
+    """The .csv in short, and what it shows: clouds, a planet that left the picture."""
+    log = files_of(item.path)[-1]
+    try:
+        names, rows = _sample(log.read_bytes())
+    except (OSError, ValueError):  # (there is none, or it is somebody else's)
+        return None
+    col = {n: rows[:, k] for k, n in enumerate(names)}
+    if len(rows) < 3 or not np.isfinite(col["sharpness"]).any():
+        return None
+    t = col["t_s"]
+    if item.start is not None and np.isfinite(t).all():
+        t = item.start + t
+    elif item.start is not None and item.end is not None:
+        t = np.linspace(item.start, item.end, len(rows))
+    sharp, level = col["sharpness"], col.get("level", np.full(len(rows), np.nan))
+    lit = level[np.isfinite(level)]
+    bright = float(np.percentile(lit, 90)) if len(lit) else 0.0
+    dim = float((lit < DIM * bright).mean()) if bright > 0 else 0.0
+    x, y = col.get("x"), col.get("y")
+    lost, reach = 0.0, None
+    if x is not None and y is not None:
+        there = np.isfinite(x) & np.isfinite(y)
+        if there.any():  # (never any: the Moon, the Sun, or no planet was looked for)
+            lost = float(1 - there[np.isfinite(sharp)].mean())
+            reach = tuple(float(v) for v in (*np.percentile(x[there], (10, 90)), *np.percentile(y[there], (10, 90))))
+    good = sharp[np.isfinite(sharp)]
+    parts = [p for p in np.array_split(np.arange(len(rows)), min(POINTS, len(rows))) if len(p)]
+    c = Curve([float(np.mean(t[p])) for p in parts], [_mid(sharp[p]) for p in parts], [_mid(level[p]) for p in parts],
+              float(np.median(good)), float(np.percentile(good, 90)), bright, dim, lost, reach)
+    if dim > 0.1:
+        found.append(Problem(f"Clouds: {100 * dim:.0f} % of the recording is much darker than the rest", CLOUDS))
+    if lost > 0.1:
+        found.append(Problem(f"The planet was out of the picture for {100 * lost:.0f} % of the recording", CUT))
+    return c
+
+
+def _mid(a: np.ndarray) -> float:
+    a = a[np.isfinite(a)]
+    return float(np.median(a)) if len(a) else math.nan
+
+
+def _sample(data: bytes) -> tuple[list[str], np.ndarray]:
+    """The columns' names, and some 600 lines as numbers (text and empty fields: NaN)."""
+    lines = data.splitlines()
+    names = lines[0].decode("utf-8-sig", "replace").strip().split(",") if lines else []
+    if names[:3] != ["frame", "utc", "t_s"] or "sharpness" not in names:
+        raise ValueError("not a frame log of the imager")
+    body = lines[1:]
+    picked = [body[int(k)] for k in np.linspace(0, len(body) - 1, min(ROWS, len(body)))] if body else []
+    picked = [s for s in picked if s.count(b",") == len(names) - 1]  # (the last one is cut off when the program was killed)
+    out = np.full((len(picked), len(names)), np.nan)
+    for r, line in enumerate(picked):
+        for c, text in enumerate(line.split(b",")):
+            if text and c != 1:
+                try:
+                    out[r, c] = float(text)
+                except ValueError:
+                    pass
+    return names, out
