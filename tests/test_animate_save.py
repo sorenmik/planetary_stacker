@@ -175,3 +175,40 @@ def test_palette_mixes_steadily():
     assert np.abs(soft(a) - soft(ramp)).max() < 3  # no bands: on average the colour is right
     black = np.zeros((16, 16, 3), np.uint8)
     assert not p.reduce(black).any()
+
+
+def test_apng_long_pause_is_not_cut_short(tmp_path):
+    """A picture shown for longer than 65.535 s cannot be said in milliseconds (16 bits): hundredths, not whole seconds cut
+    off."""
+    path = save.save_animation(tmp_path / "a", pictures(2), [(0, 0.04), (1, 100.9)], "apng")
+    data, pos, shown = path.read_bytes(), 8, []
+    while pos < len(data):  # the chunks themselves, not what a reader makes of them
+        n = int.from_bytes(data[pos:pos + 4], "big")
+        if data[pos + 4:pos + 8] == b"fcTL":
+            num, den = int.from_bytes(data[pos + 28:pos + 30], "big"), int.from_bytes(data[pos + 30:pos + 32], "big")
+            shown.append(num / den)
+        pos += 12 + n
+    assert shown[0] == 0.04 and abs(shown[1] - 100.9) <= 0.005
+
+
+def test_colours_are_only_written_into_key_pictures(tmp_path):
+    """The four bytes that begin a key picture also turn up by chance inside the packed pictures (once in some hundred films):
+    nothing is changed there. A real key picture says the film's size next, the same every time."""
+    start, size, other = b"\x82\x49\x83\x42", b"\x00\x07\x70\x05\x90", b"\x0c\xa1\x5e\x33\x08"
+    data = b"head" + start + size + b"packed" * 9 + start + other + b"more" * 5 + start + size + b"end"
+    path = tmp_path / "film.ivf"
+    path.write_bytes(data)
+    save._say_colours(path)
+    want = data.replace(start + size, start + b"\x20" + size[1:])
+    assert path.read_bytes() == want and want.count(start + other) == 1
+
+
+@pytest.mark.parametrize("kind", ["webp", "gif", "apng", "png", "mp4", "webm"])
+def test_stopped_at_the_last_picture_leaves_nothing(tmp_path, kind):
+    """Stopped is not raised with the finished film left behind under its real name."""
+    if kind in ("mp4", "webm") and not save.can_write_video():
+        pytest.skip("this OpenCV has no VP9")
+    job = Job(lambda done, text: job.stop() if done >= 0.8 else None)
+    with pytest.raises(Stopped):
+        save.save_animation(tmp_path / "a", pictures(), [(i, 0.1) for i in range(5)], kind, job=job, info={"x": 1}, workers=1)
+    assert not list(tmp_path.iterdir())

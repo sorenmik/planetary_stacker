@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from .. import __version__
@@ -106,7 +107,7 @@ class AnimationSettings:
             if t not in text.KINDS:
                 raise ValueError(f"'text' is made of {', '.join(text.KINDS)}, not {t}")
         for name, low, high in (("fps", 0.2, 120), ("between", 0, 1000), ("each", 1, 50), ("quality", 1, 100),
-                                ("piece", 1, 1e6), ("every", 0.1, 1e6)):
+                                ("loops", 0, 65535), ("piece", 1, 1e6), ("every", 0.1, 1e6)):
             if not low <= getattr(self, name) <= high:
                 raise ValueError(f"'{name}' is a number from {low:g} to {high:g}")
         if self.seconds is not None and not 0.1 <= self.seconds <= 3600:
@@ -148,9 +149,11 @@ def make_plan(used: Sequence[float], left: Sequence[float], s: AnimationSettings
     times = used.copy() if n == 0 else np.linspace(used[0], used[-1], n)
     gaps = [(a, b) for a, b in zip(used, used[1:]) if b - a > 1.6 * usual]
     drop = np.zeros(len(times), bool)
+    jumps = []  # the last recording before each gap that is not filled
     for a, b in gaps:
         wide = turns and deg_per_s * (b - a) > FARTHEST
         if not s.fill_gaps or wide:
+            jumps.append(float(a))
             drop |= (times > a + 0.5) & (times < b - 0.5)
             # (the last picture before and the first after the gap are the recordings themselves)
             notes.append(f"There is a gap of {_minutes(b - a)} after {_clock(a)}; the animation jumps there"
@@ -159,7 +162,14 @@ def make_plan(used: Sequence[float], left: Sequence[float], s: AnimationSettings
     if len(gaps) and n:
         ends = [t for a, b in gaps for t in (a, b) if drop.any() and np.abs(times - t).min() > 0.25 * usual]
         times = np.sort(np.concatenate([times, ends])) if ends else times
-    parts = [_shares(float(t), used, s, turns or laid and s.still == "fade", quality) for t in times]
+    # nothing is mixed across a jump: each side is made of its own recordings
+    sides = [0, *(int(np.searchsorted(used, a, "right")) for a in jumps), len(used)]
+    several, parts = turns or laid and s.still == "fade", []
+    for t in times:
+        k = sum(t > a + 0.5 for a in jumps)
+        lo, hi = sides[k], sides[k + 1]
+        near = _shares(float(t), used[lo:hi], s, several, None if quality is None else quality[lo:hi])
+        parts.append([(lo + i, w) for i, w in near])
     filled = [bool(len(left)) and float(np.abs(np.asarray(left) - t).min()) < float(np.abs(used - t).min()) for t in times]
     return Plan([float(t) for t in times], parts, filled, notes)
 
@@ -170,6 +180,8 @@ def _shares(t: float, used: np.ndarray, s: AnimationSettings, several: bool,
     the `each` nearest count fully, the next ones fade in and out, so that nothing jumps from one picture to the next. With only
     two at a time the noise would come and go: it is strong on a recording and weak between two.
     several: more than two may be mixed, as each place is where it belongs in all of them."""
+    if len(used) == 1:
+        return [(0, 1.0)]
     pos = float(np.interp(t, used, np.arange(len(used))))
     if not several:
         if s.still == "hold":
@@ -278,6 +290,11 @@ class Frames(Sequence):
         shots = painter.shots
         self.made_from = [[(shots[i].name, share, shots[i].time - t) for i, share in p] for t, p in zip(plan.times, plan.parts)]
         self.size = painter.canvas.size
+        self._letters, self._strip = text.letter_height(min(self.size)), 0
+        if len(self.times):
+            self._strip = _strip_for(painter.canvas, settings.corner, self._letters,
+                                     [words(self.times[0]), words(self.times[-1])])
+            self.size = (self.size[0], self.size[1] + self._strip)
         self._made = Shelf(0.6e9)
 
     def __len__(self) -> int:
@@ -297,12 +314,22 @@ class Frames(Sequence):
         return img
 
     def deep(self, i: int) -> np.ndarray:
-        img = self._painter.picture(self.times[i], self._plan.parts[i])
-        img = text.draw(img, self._words(self.times[i]), self.settings.corner).astype(np.float32, copy=False)
+        words = self._words(self.times[i])
+        if self._strip and self._top:
+            words.names = [(x, y + self._strip, name) for x, y, name in words.names]
+        img = text.draw(self.without_words(i), words, self.settings.corner, self._letters).astype(np.float32, copy=False)
         return np.clip(img, 0, 1, out=img)
 
+    @property
+    def _top(self) -> bool:
+        return self.settings.corner.startswith("top")
+
     def without_words(self, i: int) -> np.ndarray:
-        return self._painter.picture(self.times[i], self._plan.parts[i])
+        img = self._painter.picture(self.times[i], self._plan.parts[i])
+        if self._strip:  # the words' own strip of sky (see _strip_for)
+            img = cv2.copyMakeBorder(img, self._strip if self._top else 0, 0 if self._top else self._strip, 0, 0,
+                                     cv2.BORDER_CONSTANT, value=0)
+        return img
 
     @property
     def play(self) -> list[tuple[int, float]]:
@@ -725,6 +752,23 @@ def _canvas(shots: list[Shot], s: AnimationSettings, body: str | None) -> Canvas
     size, k = _canvas_size(reach[0], reach[1], largest, s, body)
     out = Outline((size[0] - 1) / 2, (size[1] - 1) / 2, largest * k, o.ratio, pole % 360.0, mirrored)
     return Canvas(size, mid.view.with_outline(out))
+
+
+def _strip_for(canvas: Canvas, corner: str, letters: int, examples: list) -> int:
+    """How many rows of sky a planet's picture gets below (above, for the upper corners) so that the lines in the corner do
+    not run over the planet: 0 when they have room as it is. In a tight frame the limb comes closer to the edge than the lines
+    are high, in every corner alike. examples: the words of some of the pictures (text.Words)."""
+    lines = max((len(w.lines) for w in examples), default=0)
+    if canvas.view is None or not lines:
+        return 0
+    wide = max(text._mask(line, letters).shape[1] for w in examples for line in w.lines)
+    (w, h), edge, step = canvas.size, max(6, round(0.9 * letters)), round(1.4 * letters)  # as text.draw lays them out
+    o = canvas.view.outline
+    reach = o.radius * (2.3 if canvas.view.body.key == "saturn" else 1.0) + 0.5 * letters  # (the rings, wherever they point)
+    x0, x1 = (edge - 3, edge - 3 + wide) if corner.endswith("left") else (w - edge + 3 - wide, w - edge + 3)
+    y0, y1 = (edge, edge + step * lines) if corner.startswith("top") else (h - edge - step * lines, h - edge)
+    dx, dy = max(x0 - o.cx, 0.0, o.cx - x1), max(y0 - o.cy, 0.0, o.cy - y1)  # from the planet's middle to the lines' box
+    return 0 if dx * dx + dy * dy >= reach * reach else -(-int(step * lines + edge) // 2) * 2  # (even: the sides stay even)
 
 
 def _words(canvas: Canvas, s: AnimationSettings, who: str, timed: bool):

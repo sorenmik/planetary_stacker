@@ -130,6 +130,19 @@ def test_order_of_making_does_not_matter(frames):
     assert all(np.array_equal(again.picture(frames.times[i], frames._plan.parts[i]), late[i]) for i in some)
 
 
+def test_moon_masks_do_not_pile_up(frames):
+    """A mask as large as the picture for every recording: with hundreds of recordings that is gigabytes. Only those in use
+    are kept, and the pictures are the same."""
+    p = frames._painter
+    few = Painter(p.shots, p.shelf, p.canvas, p.gamma, p.rotation, keep=3)
+    for i in range(len(frames)):
+        got = few.picture(frames.times[i], frames._plan.parts[i])
+        if i in (2, 11, 20):
+            assert np.array_equal(got, p.picture(frames.times[i], frames._plan.parts[i]))
+        assert len(few._moons._d) <= max(3, len(frames._plan.parts[i]))
+    assert len(p.shots) > 5
+
+
 def test_words_and_list(frames):
     a, b = frames.without_words(3), frames.deep(3)
     assert a.shape == b.shape == (*frames.size[::-1], 3)
@@ -348,6 +361,25 @@ def test_plan_shares_change_smoothly():
     assert len(plan.times) == 50
 
 
+def test_nothing_is_mixed_across_a_gap_that_is_not_filled():
+    """Where the animation jumps, the pictures on either side are made of their own side's recordings only: the others show
+    the planet (and its moons) as it was an hour or more away."""
+    used = [0.0, 240.0, 480.0, 6000.0, 6240.0, 6480.0, 20000.0]  # 92 minutes, then one recording alone
+    jumps = AnimationSettings(between=3, fill_gaps=False)
+    for s, turns, laid in ((AnimationSettings(between=3), True, False), (jumps, True, False), (jumps, False, True),
+                           (jumps, False, False), (AnimationSettings(between=0, fill_gaps=False, each=5), True, False)):
+        plan = make_plan(used, [], s, turns, 870.5 / 86400, [1.0, 0.5, 0.9, 0.8, 1.0, 0.7, 0.6], laid)
+        assert len(plan.notes) == 2 and all(np.abs(np.array(plan.times) - t).min() < 61 for t in (480, 6000, 6480, 20000))
+        for t, parts in zip(plan.times, plan.parts):
+            side = 0 if t < 3000 else 1 if t < 10000 else 2
+            assert all((0 if used[i] < 3000 else 1 if used[i] < 10000 else 2) == side for i, _ in parts), (t, parts)
+            assert abs(sum(w for _, w in parts) - 1) < 1e-9
+        assert plan.parts[-1] == [(6, 1.0)]
+    # a gap that is filled is made of both sides, as before
+    plan = make_plan([0.0, 240.0, 480.0, 1500.0, 1740.0], [], AnimationSettings(between=3), True, 870.5 / 86400)
+    assert not plan.notes and any({i for i, _ in p} >= {2, 3} for p in plan.parts)
+
+
 def test_settings_of_the_window():
     from types import SimpleNamespace
     w = SimpleNamespace(anim_fps=12, anim_between=1, anim_each=2, anim_end="pause", anim_hold=False, anim_size=700,
@@ -362,7 +394,8 @@ def test_settings_travel_and_are_checked():
     s = AnimationSettings(seconds=4.0, text=["time"], crop=1.5)
     assert AnimationSettings.from_json(json.loads(json.dumps(s.to_json())) | {"new": 1}) == s
     assert replace(s, text="time, scale").text == ["time", "scale"]
-    for bad in ({"end": "x"}, {"text": ["weather"]}, {"fps": 0}, {"format": "mov"}, {"crop": 0.01}):
+    for bad in ({"end": "x"}, {"text": ["weather"]}, {"fps": 0}, {"format": "mov"}, {"crop": 0.01}, {"loops": -1},
+                {"loops": 70000}):
         with pytest.raises(ValueError):
             replace(s, **bad).check()
     with pytest.raises(ValueError, match="at least two"):
@@ -442,3 +475,59 @@ def test_words():
         assert len(first[0])
     assert text.draw(img, text.Words()) is img
     assert Outline(0, 0, 1).radius == 1
+
+
+def test_words_get_a_strip_of_their_own_when_they_would_touch_the_planet(night):
+    """In a tight frame the limb is nearer to the edge than the lines are high: they ran over the planet."""
+    pics = [plain(s) for s in night[:3]]
+    with make_frames(pics, AnimationSettings(between=0)) as bare:
+        size = bare.size
+        want = bare.without_words(1)
+    for corner in ("bottom left", "top right"):
+        with make_frames(pics, AnimationSettings(between=0, text=["time"], corner=corner)) as f:
+            strip = f.size[1] - size[1]
+            assert f.size[0] == size[0] and strip >= 20 and f[1].shape[:2] == f.size[::-1]
+            got, clean = f.deep(1), f.without_words(1)
+            rows = slice(strip, None) if corner.startswith("top") else slice(0, size[1])
+            ink = np.abs(got - np.clip(clean, 0, 1)).max(axis=2)
+            assert np.array_equal(clean[rows], want) and ink[rows].max() < 0.02  # nothing is written on the picture itself ...
+            assert (ink > 0.3).sum() > 100  # ... but in the strip, which is sky
+    # with room around the planet the words stand on the picture as before
+    with make_frames(pics, AnimationSettings(between=0, text=["time"], crop=3.0)) as f, \
+            make_frames(pics, AnimationSettings(between=0, crop=3.0)) as bare:
+        assert f.size == bare.size and np.abs(f.deep(1) - bare.deep(1)).max() > 0.3
+
+
+def test_a_shadow_at_the_limb_brings_no_globe_onto_the_sky(monkeypatch):
+    """Io's shadow as it comes onto the disk. Drawn from the recordings in which it is well inside, it brought a round piece
+    of their globe along, out over the limb: ten times the light of the sky there."""
+    import sys
+
+    from planetary_stacker.geometry.moons import moons_at
+    monkeypatch.setattr(sys.modules[__name__], "SIZE", (300, 280))  # a large, sharp Jupiter: the shadow stands out
+    rng = np.random.default_rng(7)
+    view = PlanetView.for_time("jupiter", T0, stack_at(T0, rng, scale=0.2).outline)
+    best = None  # the moment a shadow is nearest to the limb, within three hours around T0
+    for dt in range(-5400, 5400, 30):
+        for m in moons_at(view.at(T0 + dt)):
+            if m.kind == "shadow" and m.visible and m.on_disk:
+                rho = float(view.at(T0 + dt).body_points(np.array([[m.x]]), np.array([[m.y]]))[2][0, 0])
+                if rho < 0.985 and (best is None or rho > best[0]):
+                    best = (rho, T0 + dt, m.key)
+    assert best is not None and best[0] > 0.93
+    _, t, key = best
+    stacks = [stack_at(t + 300 * i, rng, blur=0.9, scale=0.2) for i in (-1, 0, 1, 2)]
+    with make_frames([plain(s) for s in stacks], AnimationSettings(between=1, each=3, leave_out=False)) as f:
+        looked = 0
+        for i in np.nonzero(np.abs(np.array(f.times) - t) < 200)[0]:
+            got = f.without_words(int(i))
+            v = f._painter.canvas.view_at(f.times[i])
+            m = next(p for p in moons_at(v) if p.key == key)
+            yy, xx = np.mgrid[:f.size[1], :f.size[0]]
+            out = v.body_points(xx[:1], yy[:, :1])[2]
+            ring = (out > 1.02) & (out < 1.06)  # just outside the limb: the same all the way round
+            near, far = ring & (np.hypot(xx - m.x, yy - m.y) < 12), ring & (np.hypot(xx - m.x, yy - m.y) > 25)
+            if near.sum() > 10:
+                looked += 1
+                assert got[near].max() < got[far].max() + 0.01, (i, got[near].max(), got[far].max())
+        assert looked >= 2

@@ -52,7 +52,7 @@ class Painter:
         self._off: dict[str, np.ndarray] | None = None
         self._lock = threading.Lock()
         self._ready = Recent(self._make_ready, max(3, keep))
-        self._moons = Recent(self._find_moons, len(self.shots))
+        self._moons = Recent(self._find_moons, max(3, keep))  # (each has a mask as large as the picture; made anew in 4 ms)
         self._shade = Recent(self._make_shade, 4)
         self._still = Recent(self._make_still, 2)
 
@@ -207,23 +207,37 @@ class Painter:
             if x1 <= x0 or y1 <= y0:
                 continue
             acc = np.zeros((y1 - y0, x1 - x0) + out.shape[2:], np.float32)
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            far = np.hypot(xx - tx, yy - ty)
+            # In front of the globe the piece is drawn with the light that is around its new place, not with the light that
+            # was around it in its recording: else it brings that globe along, and at the limb that is a round patch of globe
+            # on the sky, with a ring where it ends.
+            around = np.clip((far - p.radius) / (1.5 * max(1.0, self.light.blur)) - 1.0, 0.0, 1.0).astype(np.float32)
+            wide_ = (lambda a: a) if out.ndim == 2 else (lambda a: a[..., None])
+            sigma = 0.5 * reach
+
+            def light_around(img: np.ndarray) -> np.ndarray:
+                """What is around the moon or shadow, drawn on across it."""
+                cover = cv2.GaussianBlur(around, (0, 0), sigma, borderType=cv2.BORDER_REPLICATE)
+                blurred = cv2.GaussianBlur(img * wide_(around), (0, 0), sigma, borderType=cv2.BORDER_REPLICATE)
+                return blurred / wide_(np.maximum(cover, 1e-3))
+
+            was = np.zeros_like(acc)
             for s, share, f in group:
                 a = s.to_canvas(self.canvas)[:, :2]
                 shift = np.array([f.x, f.y]) - a @ np.array([tx - x0, ty - y0])
                 gain = s.gain[:s.colours] if s.colours > 1 else s.gain.mean()
                 m = np.hstack([a, shift[:, None]])
                 piece = warp(self.shelf.get(s.key), m, (x1 - x0, y1 - y0), CUBIC, cv2.BORDER_REPLICATE)
-                acc += np.float32(share / total) * piece * gain * (_light_ratio(s.view, to, f, tx, ty) if p.on_disk else 1.0)
-            yy, xx = np.mgrid[y0:y1, x0:x1]
-            alpha = np.clip((reach - np.hypot(xx - tx, yy - ty)) / max(1.0, 0.4 * reach), 0.0, 1.0).astype(np.float32)
+                piece = np.float32(share / total) * piece * gain
+                acc += piece
+                if p.on_disk:
+                    was += light_around(piece)
+            if p.on_disk:
+                low = 0.02 * float(was.max()) + 1e-6
+                acc *= np.clip((light_around(out[y0:y1, x0:x1]) + low) / (was + low), 0.0, 2.0)
+                if p.kind == "shadow":  # (a shadow makes nothing brighter: the limb stays as sharp as it is)
+                    np.minimum(acc, out[y0:y1, x0:x1], out=acc)
+            alpha = np.clip((reach - far) / max(1.0, 0.4 * reach), 0.0, 1.0).astype(np.float32)
             alpha = alpha * alpha * (3 - 2 * alpha)
-            alpha = alpha if out.ndim == 2 else alpha[..., None]
-            out[y0:y1, x0:x1] = out[y0:y1, x0:x1] * (1 - alpha) + acc * alpha
-
-
-def _light_ratio(view: PlanetView, to: PlanetView, f: MoonPlace, tx: float, ty: float, k: float = 0.9) -> float:
-    """A shadow near the limb lies on a darker globe than one in the middle."""
-    def light(v: PlanetView, x: float, y: float) -> float:
-        mu, mu0 = v.cosines(x, y, clamp=True)
-        return float(max(mu0, 0.02) ** k * max(mu, 0.05) ** (k - 1.0))
-    return float(np.clip(light(to, tx, ty) / light(view, f.x, f.y), 0.5, 2.0))
+            out[y0:y1, x0:x1] = out[y0:y1, x0:x1] * (1 - wide_(alpha)) + acc * wide_(alpha)

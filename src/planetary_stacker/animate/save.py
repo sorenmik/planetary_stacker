@@ -132,6 +132,7 @@ def save_animation(path: str | Path, pictures: Sequence[np.ndarray], play: Play,
             kind = {"webp": _Webp, "gif": _Gif, "apng": _Apng}[format]
             with open(part, "w+b") as out:
                 _write_container(kind(out, play, quality, loops), pictures, play, job, workers)
+        job.step(1.0)  # (stopped during the last picture: nothing is left, as at any other moment)
         path = _give_name(part, path)
     except BaseException:
         shutil.rmtree(part, ignore_errors=True) if part.is_dir() else part.unlink(missing_ok=True)
@@ -311,7 +312,8 @@ class _Apng:
             self.out.write(b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", self.head))
             self.out.write(_chunk(b"acTL", struct.pack(">II", self.count, self.loops)))
         ms = self.ms[n]
-        delay = (ms, 1000) if ms <= 65535 else (min(65535, ms // 1000), 1)
+        # (both numbers are 16 bits: above 65.535 s in hundredths, above 655 s in whole seconds)
+        delay = (ms, 1000) if ms <= 65535 else (round(ms / 10), 100) if ms < 655350 else (min(65535, round(ms / 1000)), 1)
         shown = struct.pack(">I", self.seq) + self.head[:8] + struct.pack(">IIHHBB", 0, 0, *delay, 0, 0)
         self.out.write(_chunk(b"fcTL", shown))
         self.seq += 1
@@ -589,10 +591,15 @@ def _say_colours(path: Path) -> None:
     then guess (BT.709 for large films: reds and greens come out a little wrong). Here it is written into the start of every key
     picture (VP9 bitstream specification, 6.2: uncompressed header, color_config), and into the MP4 file's `vpcC` box."""
     with open(path, "r+b") as f, mmap.mmap(f.fileno(), 0) as m:
-        pos = 0
+        pos, size = 0, None
         while (pos := m.find(b"\x49\x83\x42", pos)) > 0:  # the sync code of a key picture
             if m[pos - 1] & 0xF4 == 0x80 and m[pos + 3] >> 5 == 0:  # profile 0, colour space not said
-                m[pos + 3] = m[pos + 3] | 0x20  # 1: BT.601
+                # the picture's size comes next, the same in every key picture: the same bytes inside a packed picture, where
+                # they turn up by chance once in 4 GB, are left alone
+                here = (m[pos + 3] & 0x1F, bytes(m[pos + 4:pos + 7]))
+                size = here if size is None else size
+                if here == size:
+                    m[pos + 3] = m[pos + 3] | 0x20  # 1: BT.601
             pos += 3
         box = m.find(b"vpcC", 0, min(len(m), 1 << 16))
         box = box if box > 0 else m.rfind(b"vpcC")
