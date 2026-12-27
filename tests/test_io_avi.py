@@ -34,15 +34,20 @@ def rows(a, up, pad=4):
 
 
 def write_avi(path: Path, frames: list[bytes], codec=b"\0\0\0\0", bits=8, w=W, h=H, pieces=1, said=None, palette=b"",
-              fps=(25, 1), audio=False, name=b"00db", header=None):
+              fps=(25, 1), audio=False, name=b"00db", header=None, first=None, large=None):
+    """said: the number of frames in all headers; first: another one in the main header (large files: that of the first piece);
+    large: the one in the header that only large files have."""
     n = len(frames)
-    avih = struct.pack("<10I16x", 40000, 0, 0, 16, n if said is None else said, 0, 1, 0, abs(w), abs(h))
-    strh = b"vids" + codec + struct.pack("<IHHIIIIIIII8x", 0, 0, 0, 0, fps[1], fps[0], 0, n, 0, 0xFFFFFFFF, 0)
+    avih = struct.pack("<10I16x", 40000, 0, 0, 16, first if first is not None else n if said is None else said, 0, 1, 0,
+                       abs(w), abs(h))
+    strh = b"vids" + codec + struct.pack("<IHHIIIIIIII8x", 0, 0, 0, 0, fps[1], fps[0], 0, n if said is None else said, 0,
+                                           0xFFFFFFFF, 0)
     size = len(frames[0]) if frames else 0
     strf = struct.pack("<IiiHH4sIiiII", 40, w, h, 1, bits, codec, size, 0, 0, len(palette) // 4, 0) + palette
     streams = lst(b"strl", chunk(b"strh", b"auds" + b"\0" * 52) + chunk(b"strf", b"\1" * 18)) if audio else b""
     if header is None:
         header = chunk(b"avih", avih) + streams + lst(b"strl", chunk(b"strh", strh) + chunk(b"strf", strf))
+        header += lst(b"odml", chunk(b"dmlh", struct.pack("<I", large) + b"\0" * 244)) if large is not None else b""
     head = lst(b"hdrl", header)
     per = -(-n // pieces)
     out = b""
@@ -132,6 +137,16 @@ def test_several_pieces_and_a_wrong_count(tmp_path, pieces):
     p = write_avi(tmp_path / "a.avi", [rows(f, False) for f in a], b"Y800", pieces=pieces, said=5)
     r = open_recording(p)
     assert r.n == 12 and all(np.array_equal(r.raw(i), a[i]) for i in (11, 0, 6, 5)) and "says 5 frames" in r.notes[0]
+
+
+def test_the_count_of_the_first_piece_alone_is_no_reason_to_warn(tmp_path):
+    f = [rows(x, False) for x in scene(12).astype(np.uint8)]
+    for more in ({"large": 12}, {}):  # (OpenDML: the main header counts the first piece, the others the whole file)
+        r = open_recording(write_avi(tmp_path / "a.avi", f, b"Y800", pieces=3, first=4, **more))
+        assert r.n == 12 and not any("header says" in x for x in r.notes)
+    # cut off after the first piece: the main header is right by chance, the others are not
+    r = open_recording(write_avi(tmp_path / "a.avi", f[:4], b"Y800", said=12, first=4, large=12))
+    assert r.n == 4 and "The header says 12 frames, the file holds 4" in r.notes[0]
 
 
 def test_sound_and_other_things_between_the_frames(tmp_path):

@@ -59,7 +59,8 @@ class _Video:
     codec: bytes = b""
     palette: bytes = b""
     fps: float | None = None
-    said: int = 0  # frames, as the header says
+    first: int = 0  # frames, as the main header says: in a file of several pieces often only those of the first one
+    said: tuple[int, ...] = ()  # ... and as the stream's own headers say (strh, and dmlh of large files): of the whole file
     offsets: np.ndarray | None = None
     sizes: np.ndarray | None = None
 
@@ -90,7 +91,11 @@ def _walk(path: Path) -> _Video:
             elif name == b"avih":
                 data = f.read(min(n, 56))
                 if len(data) >= 20:
-                    v.said = struct.unpack("<I", data[16:20])[0]
+                    v.first = struct.unpack("<I", data[16:20])[0]
+            elif name == b"dmlh":
+                data = f.read(min(n, 4))
+                if len(data) == 4:
+                    v.said += struct.unpack("<I", data)
             elif name == b"strh":
                 data = f.read(min(n, 56))
                 if video is None and data[:4] == b"vids" and len(data) >= 28:
@@ -98,6 +103,8 @@ def _walk(path: Path) -> _Video:
                     wanted = tuple(b"%02d" % video + k for k in (b"db", b"dc"))
                     scale, rate = struct.unpack("<II", data[20:28])
                     v.fps = rate / scale if scale and 0.001 < rate / scale < 100_000 else None
+                    if len(data) >= 36:
+                        v.said += struct.unpack("<I", data[32:36])
                 streams += 1
             elif name == b"strf" and video == streams - 1 and not v.width:
                 data = f.read(min(n, 40 + 1024))
@@ -129,8 +136,9 @@ class AviRecording(Recording):
             self._decode(v, codec)
         else:
             self._plain(v, codec)
-        if v.said and v.said != self.n:
-            self.notes.append(f"The header says {v.said} frames, the file holds {self.n}. All of them are used")
+        said = [k for k in v.said if k] or [v.first] * bool(v.first)
+        if said and self.n not in said:
+            self.notes.append(f"The header says {max(said)} frames, the file holds {self.n}. All of them are used")
         if not self.colour and self.bayer is None and self.full == 255.0 and looks_like_bayer(self.raw(self.n // 2)):
             self.notes.append("This video has the fine grid of a colour camera, but it does not say which. If the picture "
                               "shows a grid, choose the colour pattern (usually RGGB)")
