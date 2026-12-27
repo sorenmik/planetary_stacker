@@ -11,7 +11,7 @@ from planetary_imager.bodies.moons import events
 
 from planetary_stacker.geometry import simulate as sim
 from planetary_stacker.geometry.compare import compare_pictures, compare_values, export_for_winjupos, our_values, winjupos_name
-from planetary_stacker.geometry.derotate import derotate, turn
+from planetary_stacker.geometry.derotate import helped, derotate, turn
 from planetary_stacker.geometry.maps import globe, make_map, polar_map, to_map
 from planetary_stacker.geometry.mono import combine_filters, filter_of
 from planetary_stacker.geometry.moons import find_on_picture, moon_mask, moons_at
@@ -87,6 +87,7 @@ def test_shadow_keeps_its_own_path_when_stacks_are_turned():
     spot = np.hypot(xx - now.x, yy - now.y) < 1.5
     assert with_moons.image[spot].mean() < truth[spot].mean() + 0.03 < without.image[spot].mean()
     assert f"{moon} shadow" in with_moons.info["moons"]
+    assert helped(with_moons, stacks).helped  # (a shadow that moves on its own is no sign of wrong turning)
     far = ~near & (v.body_points(xx, yy)[2] < 0.8)
     assert _rms(with_moons.image, truth, far) < 0.0025  # elsewhere: the noise of five stacks (0.004 each), nothing more
 

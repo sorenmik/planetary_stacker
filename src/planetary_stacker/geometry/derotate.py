@@ -220,11 +220,14 @@ def shift_between(a: np.ndarray, b: np.ndarray, mask: np.ndarray, rounds: int = 
 
 
 def _disk_mask(shape: tuple[int, int], view: PlanetView | None, inside: float = INSIDE) -> np.ndarray:
+    """The planet's clouds or ground: inside the disk, without moons in front of it and their shadows, which move on their
+    own."""
     if view is None:
         return np.ones(shape, bool)
     xs, ys = view.grid(shape)
     _, _, rho = view.body_points(xs, ys)
-    return rho < inside
+    from .moons import moon_mask
+    return (rho < inside) & (moon_mask(view, shape, 0.015 * view.outline.radius) < 0.05)
 
 
 def agreement_curve(half_a: np.ndarray, half_b: np.ndarray, view: PlanetView | None = None) -> tuple[np.ndarray, np.ndarray]:
