@@ -12,7 +12,7 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
 **In development. There is no release yet.**
 
 **[User guide](src/planetary_stacker/help/user-guide.md)** · **[How it works](src/planetary_stacker/help/how-it-works.md)** ·
-**[Installation](#installation)** · **[Changelog](CHANGELOG.md)**
+**[Test results](test-results/README.md)** · **[Installation](#installation)** · **[Changelog](CHANGELOG.md)**
 
 ## What it does
 
@@ -35,7 +35,8 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
 * **Without the window**: `planetary-stacker night FOLDER` and seven more commands.
 
 Your recordings are only read: never changed, moved or deleted. There is no trained network in it that knows how a planet should
-look, so nothing is painted in.
+look, so nothing is painted in. How close the pictures come to the truth is
+[measured on simulated recordings](test-results/README.md).
 
 **No recordings yet?** Press **Try it with a simulated night** in the window, or run `planetary-stacker try FOLDER`.
 
