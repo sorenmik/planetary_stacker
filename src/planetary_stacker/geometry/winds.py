@@ -3,11 +3,11 @@
 A planet of gas has no single day: each latitude has its own. `Rotation` says how fast a cloud at a latitude moves in
 longitude against the planet's System III (the radio rotation that the ephemeris uses), in degrees a day. Three kinds:
 
-* `Rotation.rigid(body, system)`: one speed everywhere. Jupiter's System II is the default: most of what is seen
-  (belts, ovals, the Great Red Spot) nearly stands still in it. System I is for the equatorial zone.
+* `Rotation.rigid(body, system)`: one speed everywhere. For Jupiter in System II: most of what is seen (belts, ovals, the
+  Great Red Spot) nearly stands still in it. System I is for the equatorial zone.
 * `Rotation.systems("jupiter")`: System I within about 9 degrees of the equator, System II elsewhere, with a soft change
   between. The classic visual observer's rule.
-* `Rotation.winds(body)`: the zonal wind at each latitude from the table below.
+* `Rotation.winds(body)`: the zonal wind at each latitude from the table below. The default.
 
 The wind tables are measured: Jupiter from Hubble pictures of 1995 to 1998 (Garcia-Melendo & Sanchez-Lavega 2001, "A study of
 the stability of Jovian zonal winds from HST images: 1995-2000", Icarus 152, 316), Saturn from Voyager 1 and 2
@@ -90,12 +90,16 @@ class Rotation:
 
     @classmethod
     def of(cls, body: Body | str, what) -> Rotation:
-        """From what a caller gives: None (the default: rigid), a Rotation, "winds", "systems", or "I", "II", "III"."""
+        """From what a caller gives: a Rotation, "winds" (the default, None), "rigid", "systems", or "I", "II", "III". Bodies without
+        a table of winds turn rigidly.
+
+        Why winds: two real Jupiter stacks 34 minutes apart lie on each other with them, and half a pixel apart (on a disk 480 px
+        across) when turned rigidly in System II or III."""
         if isinstance(what, Rotation):
             return what
-        if what in (None, False, "rigid"):
+        if what in (False, "rigid"):
             return cls.rigid(body)
-        if what in (True, "winds"):
+        if what in (None, True, "winds"):
             return cls.winds(body)
         if what == "systems":
             return cls.systems(body)

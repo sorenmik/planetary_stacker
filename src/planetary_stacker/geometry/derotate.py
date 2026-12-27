@@ -443,7 +443,7 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
 
     time: the moment the result shows (UTC seconds); None: the middle of the stacks' times. Every stack needs its time and
     its outline with the right pole direction and mirroring (fit.find_outline, fit.find_orientation). The result is drawn on
-    the picture of the stack nearest to `time`. rotation: see winds.Rotation.of (None: rigid, Jupiter in System II).
+    the picture of the stack nearest to `time`. rotation: see winds.Rotation.of (None: the measured winds).
     weights: one for each stack, instead of the quality measured on its halves. moons: Jupiter's moons and their shadows are
     moved on their own paths (moons.py) rather than smeared with the clouds. onto: draw the result on this stack's picture
     (its size and outline) instead of on that of the stack nearest in time.

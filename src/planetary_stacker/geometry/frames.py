@@ -83,7 +83,7 @@ class FieldRotation:
 class FrameGeometry:
     """view: the planet on the reference picture (its outline in the recording's px) at the stack's time; stack_time: the
     moment the finished stack shows (UTC seconds); field_rotation: a FieldRotation or None (the sky does not turn on the
-    frames); winds: see winds.Rotation.of (None: rigid; Jupiter in System II)."""
+    frames); winds: see winds.Rotation.of (None: the measured winds)."""
 
     def __init__(self, view: PlanetView, stack_time: float, field_rotation: FieldRotation | None = None, winds=None) -> None:
         self.view = view if abs(view.time - stack_time) < 1e-3 else view.at(stack_time)
