@@ -2,10 +2,11 @@
 `Work.preview` for what a slider wants to see at once (only the newest counts: older ones that wait are dropped, one that runs
 is stopped).
 
-Both have a thread of their own, so a slider stays live while a recording is stacked. The results come back on the window's
-thread."""
+Both have a thread of their own, so a slider stays live while a recording is stacked. `Work.beside` is for the live picture,
+which goes on for hours and must not keep the others waiting. The results come back on the window's thread."""
 from __future__ import annotations
 
+import dis
 import logging
 import threading
 import time
@@ -41,7 +42,7 @@ def plain(e: BaseException, title: str = "") -> str:
         return head + "the disk is full. Make room, or choose another folder for the results (Save tab)."
     if isinstance(e, OSError):
         return head + (e.strerror or str(e))
-    if isinstance(e, (PlainError, RecordingError)) or is_plain(e):
+    if isinstance(e, (PlainError, RecordingError)) or is_plain(e) or isinstance(e, ValueError) and raised_by_us(e):
         return head + str(e)
     return (head + f"an error inside the program ({type(e).__name__}: {e}). “Report a problem”, at the bottom right, has "
                    "the details.")
@@ -50,6 +51,16 @@ def plain(e: BaseException, title: str = "") -> str:
 def is_plain(e: BaseException) -> bool:
     """The other parts' own errors are written for the user: every class made in this program whose name ends in Error."""
     return type(e).__module__.startswith("planetary_stacker") and type(e).__name__.endswith("Error")
+
+
+def raised_by_us(e: BaseException) -> bool:
+    """A `raise` in this program's own code, not an error of Python or of a library in it: its words are for the user."""
+    t = e.__traceback__
+    while t is not None and t.tb_next is not None:
+        t = t.tb_next
+    if t is None or not str(t.tb_frame.f_globals.get("__name__", "")).startswith("planetary_stacker"):
+        return False
+    return t.tb_frame.f_code.co_code[t.tb_lasti] == dis.opmap["RAISE_VARARGS"]
 
 
 @dataclass(eq=False)
@@ -62,6 +73,7 @@ class Task:
     key: str = ""  # previews: which one this replaces. Long work: something to find it by
     quiet: bool = False  # not worth a line under the picture
     right: str = ""  # at the right end of the line
+    beside: bool = False  # goes on beside everything else: nobody waits for it
     job: Job = field(default_factory=Job)
     at: float = 0.0  # 0..1, written by the thread
     text: str = ""
@@ -175,7 +187,7 @@ class Work(QObject):
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._long, self._quick = _Lane(self, "work"), _Lane(self, "preview")
+        self._long, self._quick, self._beside = (_Lane(self, name) for name in ("work", "preview", "live"))
         self._hand.connect(self._take, Qt.ConnectionType.QueuedConnection)  # (never in the middle of a click)
         self._closed = False
         self._open = 0  # begun or waiting, and their results not taken yet
@@ -199,6 +211,16 @@ class Work(QObject):
         t = self._task(title, run, done, failed, None, key, True, "")
         self._quick.put(t, instead=True, patience_s=patience_s)
         return t
+
+    def beside(self, title: str, run: Callable[[Job], Any], done=None, failed=None, ended=None) -> Task:
+        """What goes on for hours beside everything else, until `stop_beside`: the live picture. One at a time."""
+        t = Task(title, run, done, failed, ended, quiet=True, beside=True)
+        t.job = Job(t.reached)
+        self._beside.put(t)
+        return t
+
+    def stop_beside(self) -> None:
+        self._beside.stop(lambda _t: True)
 
     def drop(self, key: str) -> None:
         """This preview is not wanted any more."""
@@ -232,15 +254,16 @@ class Work(QObject):
         """The window closes: stop everything, and wait for the threads to end."""
         self._closed = True
         self._poll.stop()
-        for lane in (self._long, self._quick):
+        lanes = self._long, self._quick, self._beside
+        for lane in lanes:
             lane.close()
         end = time.monotonic() + wait_s
-        for lane in (self._long, self._quick):
+        for lane in lanes:
             if lane.thread is not None:
                 lane.thread.join(max(0.1, end - time.monotonic()))
 
     def idle(self) -> bool:
-        """Nothing runs or waits, and the window has got every result."""
+        """Nothing runs or waits, and the window has got every result. (The live picture does not count.)"""
         return self._open == 0
 
     # -- from the threads ---------------------------------------------------------------
@@ -256,11 +279,13 @@ class Work(QObject):
         if self._closed:
             return
         if what == "started":
+            if t.beside:
+                return
             if not self._poll.isActive():
                 self._poll.start()
             self.changed.emit()
             return
-        self._open -= 1
+        self._open -= not t.beside
         try:
             if what == "done" and t.done is not None:
                 t.done(value)

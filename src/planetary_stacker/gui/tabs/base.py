@@ -72,7 +72,10 @@ class Tab(QWidget):
         return self.raw(p)
 
     def raw(self, p: Piece) -> Shown:
-        """Before there is a stack: the reference, or one frame."""
+        """Before there is a stack: a quick one, the reference, or one frame."""
+        if p.first is not None:
+            return Shown(p.first, title="Preview, the full stack is being made" if self.session.work.busy(f"stack {p.key}")
+                         else "Preview, from a few of the frames")
         if p.measured is not None and p.measured.reference is not None:
             return Shown(p.measured.reference, empty="")
         if p.peek is not None:

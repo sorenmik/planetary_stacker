@@ -27,6 +27,7 @@ from . import backend
 from .batch_view import BatchView
 from .choose import ChooseView
 from .help_dialog import HelpDialog
+from .live import Live
 from .moon import OnTheMoon
 from .picture import Marks, PictureBar, PictureView
 from .player import FrameBar, Player
@@ -73,6 +74,7 @@ class MainWindow(QMainWindow):
         self.work = Work(self)
         self.session = Session(settings, self.work, self)
         self.on_moon = OnTheMoon(self)
+        self._keep_live = False  # the night is read again: that alone does not leave the live picture
         self.thumbs: dict[str, np.ndarray | None] = {}
         self.frame: int | None = None  # the frame in the picture, None: not looking at frames
         self._frame_picture: np.ndarray | None = None
@@ -110,6 +112,7 @@ class MainWindow(QMainWindow):
         tip(self.dimmer.red, "The picture in red too, like the rest: best for your eyes. Only on the screen.")
         self.dimmer.findChild(QLabel).setText("Picture's brightness")
         self.player, self.frames = Player(self.view), FrameBar(self.view)
+        self.live = Live(self)
         self.choose_view = ChooseView()
         self.stage = QStackedWidget()
         self.batch_view = BatchView(self.session, lambda key: self.thumbs.get(key))
@@ -164,6 +167,12 @@ class MainWindow(QMainWindow):
         m.addAction("A folder with recordings…", self.open_folder_dialog)
         m.addAction("Recordings, or pictures made earlier…", self.open_files_dialog)
         self.open_b.setMenu(m)
+        self.live_b = button("Live", "Watch the recording that is being made right now: its best frames so far, stacked and "
+                                     "sharpened anew every ten seconds, and whether the air gets better.\nOnly while Planetary "
+                                     "Imager, or another program that writes SER files, records into the open folder or one "
+                                     "below it. Its file is only read, and the recording always comes first.\nKey: L")
+        self.live_b.setCheckable(True)
+        self.live_b.clicked.connect(self.switch_live)
         self.recipe_box = combo((),
                                 "Which settings the stacking and sharpening begin with. “Auto”: those that suit the object. "
                                 "Your own are saved with the telescope and camera they are for.", self._recipe_picked)
@@ -197,7 +206,7 @@ class MainWindow(QMainWindow):
         gap.setFixedWidth(10)
         spread.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         for w in (QLabel(" Object "), self.object_box, QLabel(" Night "), self.night_box, self.again_b, self.open_b,
-                  QLabel(" Recipe "), self.recipe_box, self.gear_b,
+                  self.live_b, QLabel(" Recipe "), self.recipe_box, self.gear_b,
                   gap, self.this_b, self.night_run_b):
             tb.addWidget(w)
         self._stop_action = tb.addWidget(self.stop_b)
@@ -281,9 +290,10 @@ class MainWindow(QMainWindow):
         s.told.connect(self.log_line)
         s.plan_changed.connect(self._plan_changed)
         s.film_changed.connect(self._shown_changed)
-        t.current_changed.connect(s.show)
+        t.current_changed.connect(self._timeline_picked)
+        self.live.changed.connect(self._live_changed)
         t.chosen_changed.connect(s.choose)
-        t.activated.connect(lambda key: (s.show(key), self.run_this()))
+        t.activated.connect(lambda key: (self._timeline_picked(key), self.run_this()))
         self.view.key_pressed.connect(lambda k, shift, ctrl: t.step(k, shift, ctrl))
         self.view.zoom_changed.connect(lambda z: setattr(self.settings, "view_zoom", z))
         self.view.split_changed.connect(lambda x: setattr(self.settings, "split_at", x))
@@ -327,37 +337,52 @@ class MainWindow(QMainWindow):
     def open_files_dialog(self) -> None:
         at = str(Path(self.settings.recent[0])) if self.settings.recent else ""
         files, _ = QFileDialog.getOpenFileNames(self, "Open recordings, or pictures made earlier", at,
-                                                "Recordings and pictures of this program (*.ser *.avi *.stacker *.npz);;All "
-                                                "files (*)")
+                                                "Recordings and pictures of this program (*.ser *.avi *.fit *.fits *.fts "
+                                                "*.stacker *.npz);;All files (*)")
         if files:
             self.open_paths(files)
 
     def open_paths(self, paths: list[str]) -> None:
-        """A folder (a night), recordings, or pictures made earlier (.stacker)."""
+        """A folder (a night, or the single pictures of one recording), recordings, or pictures made earlier (.stacker)."""
         paths = [str(Path(p)) for p in paths]
         made = [p for p in paths if Path(p).suffix.lower() in backend.STACKS]
         rest = [p for p in paths if p not in made]
         folders = [p for p in rest if Path(p).is_dir()]
         if folders:
             rest = folders[:1]  # (one night at a time)
+        self.live.stop()
         if rest:
             self._read_night(rest)
         for p in made:
             self._open_stack(Path(p))
 
-    def _read_night(self, paths: list[str], again: bool = False) -> None:
+    def _read_night(self, paths: list[str], again: bool = False, finished: Path | None = None) -> None:
+        """again: the same as before, for what is new in it. finished: a recording that has just been made, to turn to."""
         settings, previous = self.settings, self.session.night if again else None
 
         def done(night) -> None:
             if not night.recordings:
-                self.log_line(f"⚠ There are no recordings (SER or AVI) in {paths[0]}")
+                if self.live.on:  # (the first one is being made)
+                    return
+                if night.now:
+                    self.log_line(f"{night.now[0].name} is being recorded now. Press Live to watch it")
+                    return
+                self.log_line(f"⚠ There are no recordings (SER, AVI, or a folder of single pictures) in {paths[0]}")
                 return
             if not again:
                 self.leave_frames()
                 if Path(paths[0]).is_dir() or len(paths) == 1:
                     settings.opened(paths[0])
             old = len(self.session.pieces)
-            self.session.set_night(night, paths)
+            self._keep_live = True
+            try:
+                self.session.set_night(night, paths)
+                if finished is not None and str(finished) in self.session.pieces:
+                    self.session.find(finished)
+                elif not self.session.current and self.session.order:
+                    self.session.show(self.session.order[0])
+            finally:
+                self._keep_live = False
             n = len(night.recordings)
             if not again:
                 self.log_line(f"{Path(paths[0]).name if len(paths) == 1 else 'Files'}: {n} recording{'s' if n > 1 else ''}, "
@@ -366,13 +391,50 @@ class MainWindow(QMainWindow):
                 self.log_line(f"{n - old} new")
             for t in night.notes:
                 self.log_line(t)
-            for path in night.now:
-                self.log_line(f"{path.name} is being recorded now: press ⟳ (F5) when it is finished")
-            if not self.session.current and self.session.order:
-                self.session.show(self.session.order[0])
+            for path in night.now if not self.live.on else ():
+                self.log_line(f"{path.name} is being recorded now: press Live to watch it, or ⟳ (F5) when it is finished")
 
         self.work.preview("scan", lambda job: backend.scan(paths, job, settings, previous), done,
                           lambda text: self.log_line("⚠ " + text), title="Reading the night")
+
+    # -- the recording that is being made ---------------------------------------------------------------
+    def switch_live(self, on: bool = True) -> None:
+        """The switch “Live”: watch the open folder; without one, ask where the recordings are written."""
+        if not on:
+            self.live.stop()
+            return
+        folder = next((Path(p) if Path(p).is_dir() else Path(p).parent for p in self.session.opened), None)
+        if folder is None:
+            chosen = self.ask_folder("Which folder are the recordings written to?")
+            if not chosen:
+                self.live_b.setChecked(False)
+                return
+            folder = Path(chosen)
+            self.open_paths([chosen])
+        self.sharpen.stop_choosing()
+        self.leave_frames(redraw=False)
+        self.live.start(folder)
+
+    def _live_changed(self) -> None:
+        self.live_b.setChecked(self.live.on)
+        self.timeline.show_current("" if self.live.on else self.session.current_key)  # (a click on any block leaves it)
+        if self.tab is self.animate:
+            self.animate.shown()
+        self.redraw()
+        self._show_facts()
+        self._show_line()
+        self._measure_soon.start()  # (not while it was on)
+
+    def live_ended(self, e) -> None:
+        """A recording is finished: it gets its place on the timeline, and the live picture waits for the next one."""
+        self.log_line(f"{e.recording.stem}: {e.words[0].lower()}{e.words[1:]}" if e.kept else e.words)
+        opened = self.session.opened
+        if e.kept and (not opened or Path(opened[0]).is_dir()):
+            self._read_night(opened or [str(self.live.folder)], again=bool(opened), finished=Path(e.recording))
+
+    def _timeline_picked(self, key: str) -> None:
+        self.live.stop()
+        self.session.show(key)
 
     def refresh_night(self) -> None:
         if self.session.opened:
@@ -643,7 +705,7 @@ class MainWindow(QMainWindow):
         self.timeline.timed = any(s.pieces[k].info.start is not None or s.pieces[k].info.mid is not None for k in s.order)
         self.timeline.set_blocks(blocks)
         self.timeline.show_chosen(s.chosen)
-        self.timeline.show_current(s.current_key)
+        self.timeline.show_current("" if self.live.on else s.current_key)
         self._show_note()
 
     def _show_note(self) -> None:
@@ -710,10 +772,12 @@ class MainWindow(QMainWindow):
 
     # -- the current one ------------------------------------------------------------------------------------
     def _current_changed(self) -> None:
+        if not self._keep_live:
+            self.live.stop()
         self.leave_frames(redraw=False)
         p = self.session.current
         self._failed, self.patch = "", -1
-        if p is not None and p.kind == "recording":
+        if p is not None and p.kind == "recording" and not self.live.on:
             self.timeline.show_current(p.key)
         else:
             self.timeline.show_current("")
@@ -752,9 +816,9 @@ class MainWindow(QMainWindow):
         for t in self.work.long_tasks():
             if t.key.startswith("measure ") and (p is None or t.key != f"measure {p.key}"):
                 self.work.stop(t.key)
-        if (self.settings.measure_at_once and p is not None and p.kind == "recording" and p.measured is None
-            and p.stack is None and not p.finished_files
-                and not p.error and not self.session.running and self.tab is not self.batch):
+        if (self.settings.measure_at_once and not self.live.on and not self.session.running and self.tab is not self.batch
+                and p is not None and p.kind == "recording" and p.measured is None and p.stack is None
+                and not p.finished_files and not p.error):
             self.session.measure(p, quiet=True)
 
     def _stack_changed(self) -> None:
@@ -808,7 +872,7 @@ class MainWindow(QMainWindow):
 
     def redraw(self) -> None:
         """Put what the tab wants to show where the picture is."""
-        nothing = self.session.night is None and self.session.current is None
+        nothing = self.session.night is None and self.session.current is None and not self.live.on
         kind = "start" if nothing else self.tab.stage
         self.stage.setCurrentWidget({"picture": self.view, "choose": self.choose_view, "batch": self.batch_view,
                                      "start": self.start_page}[kind])
@@ -819,6 +883,14 @@ class MainWindow(QMainWindow):
         if kind != "picture":
             return
         p, view = self.session.current, self.view
+        if self.live.on:
+            view.empty_text = self.live.empty_text()
+            view.set_picture(self.live.screen, scale=self.live.scale)
+            view.set_marks(Marks())
+            view.title = self.live.title()
+            self.bar.setVisible(view.has_picture())
+            self.bar.show_state()
+            return
         if self.frame is not None and self._frame_picture is not None:
             view.set_picture(self._frame_picture, scale=p.meta.get_value("scale") if p is not None else None)
             view.set_marks(Marks())
@@ -834,7 +906,7 @@ class MainWindow(QMainWindow):
 
     def refresh_marks(self) -> None:
         """Only what is drawn over the picture has changed."""
-        if self.stage.currentWidget() is self.view and self.view.has_picture() and self.frame is None:
+        if self.stage.currentWidget() is self.view and self.view.has_picture() and self.frame is None and not self.live.on:
             self.view.set_marks(self.tab.marks())
 
     @staticmethod
@@ -907,6 +979,7 @@ class MainWindow(QMainWindow):
         if not n or p.path is None:
             return
         i = min(n - 1, max(0, int(i)))
+        self.live.stop()
         if self.frame is None:
             self.player.show_up(False)
             self.frames.set_count(n)
@@ -957,7 +1030,7 @@ class MainWindow(QMainWindow):
 
     def _film_picture(self, i: int) -> None:
         film = self.session.film
-        if film is not None and self.tab is self.animate and i < len(film.pictures):
+        if film is not None and self.tab is self.animate and i < len(film.pictures) and not self.live.on:
             self.view.title = film.title(i)
             self.view.set_picture(film.pictures[i])
 
@@ -972,6 +1045,7 @@ class MainWindow(QMainWindow):
         if not some:
             self.say("Choose a recording first")
             return
+        self.live.stop()
         self.leave_frames()
         self._failed = ""
         if len(some) > 1:  # (what is there already, with these settings, is not made again; all of it when nothing is left)
@@ -1005,6 +1079,8 @@ class MainWindow(QMainWindow):
             self.leave_frames()
         elif self.work.now() is not None:
             self.stop()
+        else:
+            self.live.stop()
 
     def undo(self) -> None:
         what = self.session.undo()
@@ -1060,6 +1136,10 @@ class MainWindow(QMainWindow):
             self.line.show_line(Line("night" if night else "working", ("● " if night else "") + "   ".join(words),
                                      f"{n} more waiting" if n else t.right, max(t.at, 0.004)))
             return
+        if self.live.on:
+            self.line.show_line(Line("off", "Live: the recording that is being made. Click a block on the timeline to leave it"
+                                     if self.timeline.blocks else "Live: the recording that is being made"))
+            return
         if self._failed:
             self.line.show_line(Line("failed", f"{self._failed}: this did not work. The messages below say why"))
             return
@@ -1100,7 +1180,7 @@ class MainWindow(QMainWindow):
     def _show_facts(self) -> None:
         p = self.session.current
         parts = []
-        if p is not None:
+        if p is not None and not self.live.on:
             st = p.stack
             if st is not None and st.outline is not None:
                 parts.append(f"{2 * st.outline.radius:.0f} px across")

@@ -212,7 +212,8 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 
 * Detail that no frame shows cannot come back. Poor seeing stays poor.
 * Dust shadows and stripes of the camera need a flat. The two halves can agree on them, because both have them.
-* The colour smear inside each colour, low in the sky, stays. An atmospheric dispersion corrector prevents it.
+* The colour smear inside each colour, low in the sky, is taken out in part only. An atmospheric dispersion corrector prevents
+  it. With a mono camera nothing is taken out.
 * Only Jupiter, Saturn, Mars, Uranus and Neptune can be turned. On Venus and Mercury ordinary light shows nothing that
   is known to move with them. The Moon needs no turning, and the Sun is held still in animations only.
 * Satellites and birds that cross the picture are left out only when they are easy to see.

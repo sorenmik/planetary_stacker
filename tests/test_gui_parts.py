@@ -130,6 +130,21 @@ def test_errors_are_told_in_words(app, work):
     assert pump(app, 1, work.idle)  # (it goes on after an error)
 
 
+def test_which_errors_are_words_for_the_user():
+    """A sentence that this program raises is shown as it is; what Python or a library says is not."""
+    from planetary_stacker.animate.make import AnimationSettings
+    from planetary_stacker.gui.work import raised_by_us
+
+    def of(run) -> bool:
+        try:
+            run()
+        except ValueError as e:
+            return raised_by_us(e)
+        raise AssertionError("no error")
+    assert of(AnimationSettings(fps=0).check)
+    assert not of(lambda: np.zeros(3) + np.zeros(4)) and not of(lambda: float("x"))
+
+
 # -- timeline --------------------------------------------------------------------------------------------
 
 
@@ -239,6 +254,13 @@ def test_graphs_draw_with_and_without_something(app):
     t.set_frames(q, q > 0.5, np.ones(300, bool))
     f = np.linspace(0.02, 0.5, 40)
     d.set_curve({"period_px": list(1 / f), "agreement": list(np.exp(-f * 8)), "single": list(np.exp(-f * 12))}, 0.1, 4.0)
+    plain = d.grab().toImage()
+    d.set_curve({"period_px": list(1 / f), "agreement": list(np.exp(-f * 8)), "agreement_halves": list(np.exp(-f * 3)),
+                 "limit_from": "blur"}, 0.1, 4.0)
+    assert d.from_blur and len(d._shared) == 40 and d.grab().toImage() != plain
+    d.set_curve({"period_px": list(1 / f), "agreement": list(np.exp(-f * 8)), "agreement_halves": list(np.exp(-f * 3)),
+                 "limit_from": "halves"}, 0.1, 4.0)
+    assert not d.from_blur and not len(d._shared)
     h.set_image(np.random.default_rng(1).random((50, 60, 3)).astype(np.float32))
     h.set_ends(0.1, 0.9)
     for g in (t, d, h):

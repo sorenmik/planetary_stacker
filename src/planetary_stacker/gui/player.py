@@ -1,5 +1,5 @@
 """On the picture, at the bottom: the player of an animation, and the same bar for stepping through the frames of a
-recording."""
+recording. (The line of the live picture, in live.py, lies there too.)"""
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -14,11 +14,10 @@ from .widgets import style, tip
 PAUSE_S = 1.0  # at the ends, when that is chosen
 
 
-class Bar(QFrame):
-    """A slider between two buttons, lying on the picture."""
+class Strip(QFrame):
+    """A bar that lies on the picture, at the bottom."""
 
-    def __init__(self, view: QWidget, first: tuple[str, str, str], last: tuple[str, str, str]) -> None:
-        """first, last: (text, name, tooltip) of the buttons at its ends."""
+    def __init__(self, view: QWidget) -> None:
         super().__init__(view)
         self.view = view
         self.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
@@ -27,14 +26,6 @@ class Bar(QFrame):
         self.lay = QHBoxLayout(self)
         self.lay.setContentsMargins(12, 7, 12, 7)
         self.lay.setSpacing(8)
-        self.first_b, self.last_b = (self._button(*b) for b in (first, last))
-        self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.text = QLabel("")
-        self.lay.addWidget(self.first_b)
-        self.lay.addWidget(self.last_b)
-        self.lay.addWidget(self.slider, 1)
-        self.lay.addWidget(self.text)
         self.hide()
         view.installEventFilter(self)
 
@@ -48,7 +39,10 @@ class Bar(QFrame):
 
     def place(self) -> None:
         w = min(self.view.width() - 24, 570)
-        self.setFixedWidth(max(240, w))
+        w = max(240, w)
+        self.setFixedWidth(w)
+        if self.lay.hasHeightForWidth():  # (text that wraps)
+            self.setFixedHeight(self.lay.totalHeightForWidth(w))
         self.adjustSize()
         # above night mode's own slider, and above the zoom when there is no room beside it
         up = 64 if getattr(self.view, "night", False) else 44 if self.view.width() - self.width() < 460 else 10
@@ -67,6 +61,22 @@ class Bar(QFrame):
         self.raise_()
         if not on:
             self.view.keep_free(self, 0)
+
+
+class Bar(Strip):
+    """A slider between two buttons."""
+
+    def __init__(self, view: QWidget, first: tuple[str, str, str], last: tuple[str, str, str]) -> None:
+        """first, last: (text, name, tooltip) of the buttons at its ends."""
+        super().__init__(view)
+        self.first_b, self.last_b = (self._button(*b) for b in (first, last))
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.text = QLabel("")
+        self.lay.addWidget(self.first_b)
+        self.lay.addWidget(self.last_b)
+        self.lay.addWidget(self.slider, 1)
+        self.lay.addWidget(self.text)
 
 
 class FrameBar(Bar):

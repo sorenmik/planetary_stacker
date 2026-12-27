@@ -2,6 +2,8 @@
 only the Moon have."""
 from __future__ import annotations
 
+import math
+
 from .. import backend
 from ..graphs import Histogram
 from ..moon import MoonCard
@@ -40,6 +42,13 @@ class ColourTab(Tab):
                              "the other a blue one. This puts the colours back on each other.", True,
                              lambda on: self.session.change("Colour fringes", finish={"align_colours": on}))
         c.add(self.fringes)
+        self.smear = check("Take out the smear in each colour",
+                           "Low in the sky the air spreads every colour by itself as well, blue the most: a blur in one "
+                           "direction, up and down as seen from the horizon. This takes it out as far as that can be done.",
+                           True, lambda on: self.session.change("Colour smear", finish={"smear": on}))
+        self.smear_note = note()
+        c.add(self.smear)
+        c.add(self.smear_note)
 
         c = self.card("Strength of the colours")
         self.saturation = Slider(0, 2.5, 1, "Left end: grey. In the middle: as they were recorded.", 0.01)
@@ -178,6 +187,8 @@ class ColourTab(Tab):
             w.set(x)
             v.setText(f"{x:.2f}")
         tick(self.fringes, s.align_colours)
+        tick(self.smear, s.smear)
+        self._show_smear(pic, stack)
         self.saturation.set(s.saturation)
         self.hist.set_image(None if stack is None else backend.in_balance(stack, pic))
         black = self._black_now()
@@ -193,9 +204,19 @@ class ColourTab(Tab):
         self.even.set(s.even_limb)
         for w in (self.even, self.even_label):
             w.setVisible(stack is None or stack.outline is not None or sun and self._edge(pic))
-        for w in (self.how, *self.factors, self.fringes, self.saturation, self.black, self.white, self.gamma, self.local,
-                  self.even, self.dark):
+        for w in (self.how, *self.factors, self.fringes, self.smear, self.saturation, self.black, self.white, self.gamma,
+                  self.local, self.even, self.dark):
             w.setEnabled(p is not None)
+
+    def _show_smear(self, pic, stack) -> None:
+        """How long the smear is that was found in blue."""
+        long = [math.hypot(*v) for v in pic.info.get("smear_px") or ()] if pic is not None else []
+        self.smear_note.setVisible(self.finishing.smear and len(long) == 3)
+        if len(long) == 3:
+            wide = long[2]
+            self.smear_note.setText("Here it is too small to matter." if max(long) < backend.least_smear() else
+                                    f"Blue is smeared over {wide * stack.scale:.1f}″ here." if stack.scale else
+                                    f"Blue is smeared over {wide:.1f} px here.")
 
     @staticmethod
     def _edge(pic) -> bool:

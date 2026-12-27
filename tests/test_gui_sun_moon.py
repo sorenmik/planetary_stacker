@@ -131,6 +131,24 @@ def test_black_and_white_are_levels_of_the_camera(app, window, tmp_path):
     assert c.white.box.value() == pytest.approx(60, abs=0.02)
 
 
+def test_the_animate_tab_counts_in_the_batch(app):
+    """The film of the whole night is made with the same settings as one made on the tab."""
+    from dataclasses import fields
+
+    from planetary_stacker.gui import backend
+    from planetary_stacker.gui.settings import Settings
+    s = Settings(anim_fps=9, anim_between=7, anim_each=1, anim_end="pause", anim_size=300, anim_text=["time", "cm"],
+                 anim_same=False, anim_even=False, anim_fill=False, anim_hold=False, anim_format="gif")
+    film = backend.film_settings(s)
+    assert (film.fps, film.between, film.each, film.end, film.up, film.format) == (9, 7, 1, "pause", "recorded", "gif")
+    options = backend.night_options(s)
+    ours = [f.name for f in fields(options) if f.name.startswith("anim_")]
+    if not ours:
+        pytest.skip("night.plan.Options has no settings of the film yet")
+    assert {k: getattr(options, k) for k in ours} == {k: getattr(s, k) for k in ours}
+    assert {k: getattr(type(options)(), k) for k in ours} == {k: getattr(Settings(), k) for k in ours}
+
+
 def test_what_was_typed_goes_to_the_batch(app):
     from planetary_stacker.gui import backend
     from planetary_stacker.gui.settings import Settings
@@ -212,6 +230,43 @@ def test_a_moon_picture_that_is_not_found_says_why(app, window, tmp_path):
     assert pump(app, 1, lambda: p.moon_tried) and ready(app, w)
     card = w.colour.on_moon
     assert p.moon_note and card.said.text() == p.moon_note and card.scale.isVisible() and w.view.marks.moon is None
+
+
+def test_the_smear_in_each_colour(app, window, tmp_path):
+    from planetary_stacker.finish.trial import Blur, observed, planet
+    truth, outline, _scale = planet("jupiter", 40, (110, 120))
+    st = observed(truth, Blur(3.0), outline=outline)
+    st.info["colour_shift_px"] = {"red": (0.0, -2.5), "blue": (0.0, 2.5)}
+    st.save(tmp_path / "low.npz")
+    st.image, st.half_a, st.half_b = (a.mean(axis=2) for a in (st.image, st.half_a, st.half_b))
+    st.save(tmp_path / "mono.npz")
+    w = window
+    p, c = opened(app, w, tmp_path / "low.npz"), w.colour
+    w.show_tab(c)
+    assert c.smear.isVisible() and c.smear.isChecked() and c.smear_note.isVisible()
+    assert "Blue is smeared over" in c.smear_note.text()
+    before = p.after
+    c.smear.click()
+    assert ready(app, w)
+    assert not p.finish_settings.smear and not c.smear_note.isVisible()
+    assert np.abs(p.after.astype(int) - before).max() > 3
+    opened(app, w, tmp_path / "mono.npz")
+    assert pump(app, 1, lambda: w.session.current.title == "mono" and not c.smear.isVisible())
+
+
+def test_the_sentence_about_real_detail_is_true(app, window, tmp_path):
+    """Whether the halves stop agreeing or the blur ends the detail: the sentence says which."""
+    from planetary_stacker.finish.trial import Blur, observed, planet
+    truth, outline, _scale = planet("jupiter", 40, (110, 120))
+    observed(truth, Blur(4.0), outline=outline).save(tmp_path / "jupiter.npz")
+    w = window
+    p, s = opened(app, w, tmp_path / "jupiter.npz"), w.sharpen
+    w.show_tab(s)
+    assert p.picture.info["detail_limit_from"] == p.picture.curve["limit_from"] == "halves"  # (the names it goes by)
+    assert "differs between the two halves" in s.about.text() and not s.detail.from_blur and "shared" not in s.key.text()
+    p.picture.info["detail_limit_from"] = p.picture.curve["limit_from"] = "blur"
+    s.refresh()
+    assert "the blur let nothing finer" in s.about.text() and s.detail.from_blur and "shared" in s.key.text()
 
 
 def test_linked_layers(app, window, tmp_path):

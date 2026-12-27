@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 from ...model import FinishSettings
 from .. import backend
 from ..choose import Version
-from ..graphs import KEY, DetailGraph, fmt_detail
+from ..graphs import KEY, KEY_SHARED, DetailGraph, fmt_detail
 from ..picture import FOUND, Marks
 from ..widgets import AutoSpin, Card, Choice, Slider, button, check, combo, note, pick, style, tick
 from .base import Shown, Tab
@@ -120,8 +120,9 @@ class SharpenTab(Tab):
         c.add(self.six)
         self.linked = check("Linked",
                             "Each layer works on what the finer layers have made already, as “linked wavelets” in other "
-                            "programs: a little more fine detail then lifts the coarser detail too. Off: every layer works on the stack "
-                            "itself. With Auto the picture stays the same, only the numbers of the layers change.", False,
+                            "programs: a little more fine detail then lifts the coarser detail too. Off: every layer works on "
+                            "the stack itself. With Auto the picture stays the same, only the numbers of the layers "
+                            "change.", False,
                             lambda on: self.session.change("Linked layers", finish={"linked": on}))
         c.add(self.linked)
         self.denoise = Slider(0, 2, 1, "How much of the noise is taken out in all layers. The middle: as much as was measured.",
@@ -305,6 +306,20 @@ class SharpenTab(Tab):
         self.stop_choosing()
 
     # -- what is shown -----------------------------------------------------------------------
+    @staticmethod
+    def _how_sharp(finest: str, careful: bool, from_blur: bool) -> str:
+        """from_blur: the halves agree on finer detail too, but it cannot have come through the blur."""
+        if from_blur:
+            return (f"As sharp as the frames allow: the blur let nothing finer than {finest} through. What the two halves of "
+                    "the frames still share there is the pattern of the camera or a trace of the aligning, so it stays out."
+                    if careful else
+                    f"The blur let nothing finer than {finest} through: sharpened this much, part of what you see is noise and "
+                    "the pattern of the camera.")
+        return (f"As sharp as the frames allow: detail finer than {finest} differs between the two halves of the frames, so it "
+                "is noise and stays out." if careful else
+                f"Detail finer than {finest} differs between the two halves of the frames: sharpened this much, part of it is "
+                "noise.")
+
     def refresh(self) -> None:
         s, p, used = self.finishing, self.piece, self.used
         if self.choosing and (p is None or p.stack is None):
@@ -321,13 +336,11 @@ class SharpenTab(Tab):
             self.about.setText("Stack the recording first; then every change here is shown at once." if p is not None
                                and p.stack is None else "")
         elif detail:
-            d = f"<b>{fmt_detail(detail, unit)}</b>"
-            self.about.setText(f"As sharp as the frames allow: detail finer than {d} differs between the two halves of the "
-                               "frames, so it is noise and stays out." if s.auto and s.strength <= 0.3 else
-                               f"Detail finer than {d} differs between the two halves of the frames: sharpened this much, part "
-                               f"of it is noise.")
+            self.about.setText(self._how_sharp(f"<b>{fmt_detail(detail, unit)}</b>", s.auto and s.strength <= 0.3,
+                                               pic.info.get("detail_limit_from") == "blur"))
         else:
             self.about.setText("The two halves of the frames could not be compared here.")
+        self.key.setText(KEY_SHARED if pic is not None and pic.curve and pic.curve.get("limit_from") == "blur" else KEY)
         for graph in (self.detail, self.eye_detail):
             graph.set_curve(pic.curve if pic is not None else None, scale, detail)
         self.blur.box.setSuffix("″" if scale or pic is None else " px")

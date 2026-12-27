@@ -186,7 +186,8 @@ class PictureView(QWidget):
         self._before = None if before is None or after is None or before.shape[:2] != after.shape[:2] else Pixels(before)
         self.names, self.arcsec_per_px = names, scale
         self._cache.clear()
-        if old is not None and self._after is not None and self._after.shape != old and self.zoom != "fit":
+        if old is not None and self._after is not None and self.zoom != "fit" and any(
+                abs(a - b) > 0.1 * b for a, b in zip(self._after.shape, old)):  # (the live picture changes by some pixels)
             self._pan = QPointF(0, 0)
         self._update_cursor()
         self.update()

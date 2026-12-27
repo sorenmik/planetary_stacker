@@ -137,7 +137,8 @@ class AnimateTab(Tab):
     def _play_state(self) -> None:
         film = self.session.film
         player = self.win.player
-        if film is None:
+        if film is None or self.win.live.on:
+            player.stop()
             player.show_up(False)
         elif player.pictures is not film.pictures:
             player.set_pictures(film.pictures)

@@ -35,6 +35,7 @@ KEYS = (
     Key(("Ctrl+Y", "Ctrl+Shift+Z"), "Ctrl + Y", "redo", "Redo", hold=True),
     Key(("Ctrl+O",), "Ctrl + O", "open", "Open a folder"),
     Key(("F5",), "F5", "look_again", "Look into the folder again for new recordings"),
+    Key(("L",), "L", "live", "Live: the recording that is being made right now, on or off"),
     Key(("Ctrl+S",), "Ctrl + S", "save", "Save the picture"),
     Key(("S",), "S", "sharper", "Sharper", hold=True, group="The picture"),
     Key(("Shift+S",), "Shift + S", "softer", "Softer", hold=True, group="The picture"),
@@ -165,6 +166,9 @@ class Shortcuts(QObject):
 
     def look_again(self) -> None:
         self.win.refresh_night()
+
+    def live(self) -> None:
+        self.win.live_b.click()
 
     def save(self) -> None:
         self.win.save_tab.save()

@@ -31,7 +31,7 @@ simulated recordings.*
 
 **You have recordings.** Press **Open a folder…** and choose the folder of a night, or drop it on the window. Click a recording
 on the timeline, then press **▶ This one**. After some seconds to a few minutes the finished picture is there, and it is saved.
-Your recordings are only read.
+Of a long recording you see a quick preview first. Your recordings are only read.
 
 **You have none yet.** Press **Try it with a simulated night**. The program makes the recordings of a simulated evening and
 opens them: the half Moon in overlapping pictures, Jupiter ten times within an hour, Saturn, and clouds in two of them. That
@@ -42,9 +42,9 @@ opened. Delete the folder when you no longer want it.
 
 ![The window with a stacked Jupiter](media/window.webp)
 
-* At the top: which **Object** and which **Night** you see, **Open…**, the **Recipe** (the settings to begin with), and the two
-  buttons that do the work: **▶ This one** and **▶ Whole night**. While something is being made, **■ Stop** takes their place.
-  What is finished stays.
+* At the top: which **Object** and which **Night** you see, **Open…**, **Live** ([see below](#live-while-you-record)), the
+  **Recipe** (the settings to begin with), and the two buttons that do the work: **▶ This one** and **▶ Whole night**. While
+  something is being made, **■ Stop** takes their place. What is finished stays.
 * In the middle: the picture. Turn the mouse wheel to zoom, and drag to move it. A double-click changes between the whole
   picture and 100 %. Drag the orange line to compare before and after.
 * Below the picture: the timeline.
@@ -72,6 +72,17 @@ dashed line shows how high the planet stood, when the program knows where the te
 
 Click a block to see the recording. Drag over several, or hold Ctrl and click, to choose them for derotation or an animation.
 Long breaks are folded together.
+
+### Live: while you record
+
+Open the folder that Planetary Imager records into, and press **Live** (key L). When a recording begins, its best frames so far
+are stacked and sharpened, and the picture gets better every ten seconds. The line on the picture says how many frames there
+are and whether the air gets better or worse. The small curve shows how sharp the last frames were: when it falls and does not
+come back, look at the focus. When the recording ends, its block appears on the timeline.
+
+It is a quick picture to judge the air and the focus by, and it is not saved. Stack the recording afterwards. **■ Stop**, the
+key Esc or a click on the timeline ends it. The recording is only read, and recording comes first: when frames come faster than
+the program can look at them on the side, it looks at fewer.
 
 ## 3. From a night to the finished animation
 
@@ -119,7 +130,8 @@ you step through the recording (keys F and Shift + F).
 
 The second card shows what is known about the recording. With files from Planetary Imager it is called **What the imager knew**:
 **Seeing**, **Exposure**, **Rotation** (how long a recording may last before the planet's rotation smears it), **Lost** frames,
-**Scale**, **Camera**, **North** and **Telescope**. Rest the pointer on a value to read where it comes from.
+**Scale**, **Camera**, **North** and **Telescope**. Rest the pointer on a value to read where it comes from. When a satellite, a
+plane or a bird flew through the picture, a line says in how many frames. Those places are left out of the stack.
 
 ### Align
 
@@ -131,8 +143,7 @@ The air bends the picture, each place differently. So the picture is aligned in 
 * **Alignment patches**: **Patches** tells how many were placed, **Size** how wide they are. With **Each patch picks its own
   best frames** every place is made from the frames that were sharp there. Switch it off when clouds passed. **Show the patches
   on the picture** (key O) colours them: green where many frames were sharp, red where few were.
-* **How**: **Method** offers **Patches**, the proven way, and two experiments. The experiments have no effect in this version:
-  they give the same picture as **Patches**. **Lay red and blue onto green** takes away colour fringes from the air.
+* **Colours**: **Lay red and blue onto green** takes away colour fringes from the air.
 
 ### Stack
 
@@ -190,8 +201,9 @@ Several pictures of the Moon or the Sun become one large one.
   **Sharper** than that (keys S and Shift + S). **By hand** lets you set the layers below. **Choose by eye…** shows six
   versions.
 * **What is real detail**: the program always makes two stacks from different frames. Where both show the same, the detail is
-  real. The graph shows how well they agree, from coarse detail to fine. Where the line falls, noise begins. **Show it on the
-  picture** colours the uncertain places red.
+  real. The graph shows how well they agree, from coarse detail to fine. Where the line falls, noise begins. Sometimes a second,
+  thin line runs above it: both stacks share more there, but finer than the blur lets through. That is the pattern of the
+  camera, not detail, and it is left out. **Show it on the picture** colours the uncertain places red.
 * **The blur taken out**: **Blur** is how wide a star would look on this stack. It is measured on the planet's edge and on its
   detail. **Method**: **Deconvolution, then layers** is the best for most pictures. **Deconvolution in steps (Richardson-Lucy)**
   is slower and was not better in our tests. **Layers only** is what RegiStax does.
@@ -210,7 +222,9 @@ when a version shows more than the frames contain.
 ### Colour
 
 * **White balance**: with **Auto** the planet gets the colour that it is known to have. **By hand** gives you **Red**, **Green**
-  and **Blue**. **Lay red and blue onto green** takes away a red rim on one side and a blue one on the other.
+  and **Blue**. **Lay red and blue onto green** takes away a red rim on one side and a blue one on the other. **Take out the
+  smear in each colour** sharpens what the air has spread inside each colour, low in the sky. The line below says how much that
+  is in blue.
 * **Strength of the colours**: from grey to strong.
 * **Black and white**: **Black** and **White** say what becomes black and white. **Middle tones** makes the dark parts brighter
   without burning out the bright ones.
@@ -241,7 +255,8 @@ browsers and VLC play it, some phone apps do not.
 
 * **What to make**: **A sharpened picture of every recording**; **Recordings close in time: derotate and add up**; **An
   animation of 10 or more recordings**; **R, G and B: one colour picture**, for a mono camera with filters; **Mosaic tiles: one
-  mosaic**. The table beside it has one line for each object of the night. Switch off what you do not want.
+  mosaic**. The animation is made as the **Animate** tab says. The table beside it has one line for each object of the night.
+  Switch off what you do not want.
 * **The same look**: **Settings** are **Found once for each object**, on its best recording, so that the pictures can be
   compared. Or they are **Found for every recording**.
 * **By itself**: **Watch the folder: process what is new** works on every recording as soon as it is finished. **Slow down while
@@ -310,8 +325,9 @@ Even steps in the smooth parts of the planet, like the skins of an onion, or a n
 ### Colour fringes: red on one side, blue on the other
 
 * The air does this when the planet is low. See that **Lay red and blue onto green** is on (**Align** and **Colour** tab).
-* What is left is a smear inside each colour. An atmospheric dispersion corrector in front of the camera takes that away, no
-  program does completely.
+* What is left is a smear inside each colour, blue the most. See that **Take out the smear in each colour** is on (**Colour**
+  tab). It takes out much of it, but not all: what the smear has wiped out is gone. An atmospheric dispersion corrector in
+  front of the camera prevents it.
 
 ### The derotated picture does not fit
 
@@ -417,6 +433,10 @@ for WinJUPOS: it reads the date and the middle time from the name.
 
 SER files of every program can be read: 8 and 16 bit, mono, colour and raw colour. So can AVI files that are not compressed. Of
 the compressed AVI kinds, HuffYUV, FFV1 and MJPEG work.
+
+Single pictures work too: FITS, TIFF or PNG files, one for each frame. Put the pictures of one recording into a folder of their
+own and open that folder, or drop it on the window. All its pictures of the kind that it has most of are then one recording. A
+folder with several such folders in it opens them all. A FITS file with many frames in it opens like a video.
 
 These settings files are read when they lie beside the recording:
 

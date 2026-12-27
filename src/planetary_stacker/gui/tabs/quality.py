@@ -75,6 +75,8 @@ class QualityTab(Tab):
             v.setAccessibleName(name)
             grid.addWidget(v, k // 2, 2 * (k % 2) + 1)
         self.known.add(grid)
+        self.crossed = note()
+        self.known.add(self.crossed)
         self.problems = note()
         self.known.add(self.problems)
 
@@ -167,6 +169,10 @@ class QualityTab(Tab):
             lab.setStyleSheet("" if text else "color: #5c5650;")
         from_imager = meta is not None and any(v.source == "imager" for v in meta.values())
         self.known.setTitle("WHAT THE IMAGER KNEW" if from_imager else "WHAT IS KNOWN")
+        n = p.measured.crossed if p is not None and p.measured is not None else 0
+        self.crossed.setText(f"Something flew through {n:,} frame{'s' if n != 1 else ''}: a satellite, a plane or a bird. "
+                             "Those places are left out of the stack.")
+        self.crossed.setVisible(n > 0)
         problems = [str(x) for x in getattr(p.info, "problems", [])] if p is not None else []
         bad = p.measured.why if p is not None and p.measured is not None else []
         if bad and not problems:

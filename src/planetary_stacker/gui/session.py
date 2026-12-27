@@ -48,6 +48,7 @@ class Piece:
     look: backend.Look | None = None
     picture: Picture | None = None
     peek: np.ndarray | None = None  # one frame, for the screen
+    first: np.ndarray | None = None  # a quick stack, for the screen, until the real one is there
     # what the user said: "mid" (UTC seconds), "object", "north_deg", "mirrored", "scale"
     typed: dict = field(default_factory=dict)
     before: np.ndarray | None = None  # for the screen
@@ -65,7 +66,7 @@ class Piece:
     @property
     def file_name(self) -> str:
         """What its files are called, without the ending."""
-        return self.stem or (self.path.stem if self.path is not None else self.title.replace(":", "").replace(" ", "-"))
+        return self.stem or (self.title if self.path is not None else self.title.replace(":", "").replace(" ", "-"))
 
     @property
     def meta(self) -> Meta:
@@ -180,7 +181,10 @@ class Session(QObject):
         self.undo_changed.emit()
 
     def _piece_of(self, i) -> Piece:
-        p = Piece(str(i.path), i.path, i, i.name.rsplit("/", 1)[-1].rsplit(".", 1)[0], object=i.object, sources=[i.path])
+        name = i.name.rsplit("/", 1)[-1]
+        if i.path.suffix.lower() in backend.VIDEOS or not i.path.is_dir():  # (a folder of pictures may have a dot in its name)
+            name = name.rsplit(".", 1)[0]
+        p = Piece(str(i.path), i.path, i, name, object=i.object, sources=[i.path])
         r = self.recipe_of(p)
         if r is not None:
             p.stack_settings, p.finish_settings, p.recipe_name = replace(r.stack), replace(r.finish), ""
@@ -227,6 +231,15 @@ class Session(QObject):
             self.object = ""
             self._fill_order()
             self.night_changed.emit()
+
+    def find(self, path: Path) -> None:
+        """Turn to this recording, whatever night and object are chosen."""
+        for k, n in enumerate(self.night.nights):
+            if any(i.path == path for i in n.items):
+                self.pick_span(k)
+        if self.object and str(path) not in self.order:
+            self.pick_object("")
+        self.show(str(path))
 
     def pick_object(self, key: str) -> None:
         if key != self.object:
@@ -517,7 +530,7 @@ class Session(QObject):
                 self._stack_one(p, self.settings.save_at_once if save is None else save)
 
     def _stack_one(self, p: Piece, save: bool) -> None:
-        make, took = self._maker(p, save)
+        make, took = self._maker(p, save, look_first=p is self.current and p.stack is None)
 
         def ended() -> None:
             self.working.discard(p.key)
@@ -526,13 +539,20 @@ class Session(QObject):
         p.error = ""
         self.work.start(f"Stacking {p.title}", make, took, self._failed(p), ended, key=f"stack {p.key}")
 
-    def _maker(self, p: Piece, save: bool) -> tuple[Callable[[Job], tuple], Callable[[tuple], None]]:
-        """(what makes the stack and its picture, on a thread; what takes them over, on the window's thread)"""
+    def _maker(self, p: Piece, save: bool,
+               look_first: bool = False) -> tuple[Callable[[Job], tuple], Callable[[tuple], None]]:
+        """(what makes the stack and its picture, on a thread; what takes them over, on the window's thread). look_first: a
+        quick stack is shown until the real one is there."""
         settings, finish, name, known = replace(p.stack_settings), replace(p.finish_settings), p.recipe_name, _known(p)
 
         def make(job: Job) -> tuple:
             self.working.add(p.key)
             analysis = p.analysis if p.measured_for is not None and _same_measuring(p.measured_for, settings) else None
+            if look_first:
+                image = backend.first_look(p.path, settings, finish, job.part(0.0, 0.08), analysis, known)
+                if image is not None:
+                    self._soon.emit(lambda: self._took_first(p, image))
+                    job = job.part(0.08, 1.0)
             stack, notes = backend.stack(p.path, settings, job.part(0.0, 0.92), analysis, known)
             job.step(0.92, "Sharpening")
             look = backend.Look(stack)
@@ -542,8 +562,7 @@ class Session(QObject):
                 job.step(0.97, "Saving")
                 recipe = backend.make_recipe(p.object, settings, finish, name)
                 files = backend.save_results(stack, picture, recipe, [p.path], backend.results_folder(p.path, self.settings),
-                                             p.path.stem,
-                                             self.keep())
+                                             p.file_name, self.keep())
             self.working.discard(p.key)
             return stack, notes, look, picture, look.before(picture.settings), backend._as_screen(picture.image), files
 
@@ -584,12 +603,18 @@ class Session(QObject):
                 out.append(got[0])
         return out
 
+    def _took_first(self, p: Piece, image: np.ndarray) -> None:
+        if p.stack is None:
+            p.first = image
+            if p is self.current:
+                self.picture_changed.emit()
+
     def took(self, p: Piece, stack: Stack, look, picture, before, after, made_with: StackSettings | None,
              notes: Sequence[str] = ()) -> None:
         """A new stack for this piece, with its picture."""
         p.stack, p.look, p.picture, p.before, p.after = stack, look, picture, before, after
         p.made_with, p.notes, p.last_used, p.error = made_with, list(notes), time.monotonic(), ""
-        p.moon_tried, p.moon_note = False, ""
+        p.moon_tried, p.moon_note, p.first = False, "", None
         self._forget_old()
         self.states_changed.emit()
         if p is self.current:
@@ -973,4 +998,4 @@ def _named(job: Job, title: str) -> Job:
 
 def _same_measuring(a: StackSettings, b: StackSettings) -> bool:
     """The frames need not be measured again: only settings changed that do not matter for it."""
-    return all(getattr(a, k) == getattr(b, k) for k in ("surface", "patch", "use_flat", "use_dark", "method"))
+    return all(getattr(a, k) == getattr(b, k) for k in ("surface", "patch", "use_flat", "use_dark"))

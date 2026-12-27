@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import zipfile
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -20,13 +21,15 @@ import cv2
 import numpy as np
 
 from ..io.recording import Recording, open_recording
-from ..jobs import Job
+from ..jobs import Job, Stopped
 from ..model import FinishSettings, Meta, Outline, Picture, Stack, StackSettings
 from .work import PlainError
 
 log = logging.getLogger(__name__)
 
 VIDEOS = (".ser", ".avi")
+LOOK_FIRST_FRAMES, LOOK_FIRST_PIXELS = 1000, 4e8  # smaller recordings are stacked at once, without a quick stack to look at
+FEWEST_PICTURES = 3  # so many single pictures of one kind in a folder are a recording
 PROJECT = ".stacker"
 STACKS = (PROJECT, ".npz")
 SCREEN_GAMMA = 1.8  # for frames and stacks that nobody has given a look yet
@@ -76,11 +79,18 @@ def scan(paths: Sequence[str | Path], job: Job, settings, previous=None):
     if len(paths) == 1 and paths[0].is_dir():
         folder = paths[0]
         if has("night.scan"):
-            return part("night.scan", "Reading a night").scan_folder(folder, job, previous, site=site, results=results)
+            night = part("night.scan", "Reading a night").scan_folder(folder, job, previous, site=site, results=results)
+            if not night.recordings and not night.now and (of_pictures := _picture_folders(folder)):
+                return _night_of(folder, of_pictures, job, site, results)
+            return night
         files = sorted(p for p in folder.rglob("*") if p.suffix.lower() in VIDEOS)
     else:
         folder = paths[0].parent if paths else Path.cwd()
         files = [p for p in paths if p.suffix.lower() in VIDEOS]
+        if not files and any(p.suffix.lower() in _picture_ends() for p in paths):
+            if len(paths) > 1 or not _many_frames(paths[0]):
+                raise PlainError("Open the folder with the single pictures instead: all the pictures in it are one recording")
+            return _night_of(folder, paths, job, site, results)
         if files and has("night.scan"):  # (what the others in the folder tell about these is worth having)
             whole = part("night.scan", "Reading a night").scan_folder(folder, job, site=site, results=results)
             names = {p.resolve() for p in files}
@@ -99,12 +109,83 @@ def scan(paths: Sequence[str | Path], job: Job, settings, previous=None):
     return Night(folder, recordings=by_time(items))
 
 
+def _picture_ends() -> tuple[str, ...]:
+    return part("io.recording", "Reading recordings").PICTURES
+
+
+def _many_frames(path: Path) -> bool:
+    """A FITS file can hold a whole recording."""
+    with open_file(path) as rec:
+        return rec.n > 1
+
+
+def _picture_folders(folder: Path) -> list[Path]:
+    """A folder with the single pictures of one recording: this one, or else those directly in it."""
+    ends = _picture_ends()
+
+    def holds_one(d: Path) -> bool:
+        try:
+            kinds = Counter(p.suffix.lower() for p in d.iterdir() if not p.name.startswith("."))
+        except OSError:
+            return False
+        return any(kinds[e] >= FEWEST_PICTURES for e in ends)
+
+    if holds_one(folder):
+        return [folder]
+    return [d for d in sorted(folder.iterdir()) if d.is_dir() and not d.name.startswith(".") and d.name != "stacked"
+            and holds_one(d)]
+
+
+def _night_of(folder: Path, sources: Sequence[Path], job: Job, site, results: str | None):
+    """A night made of recordings that are not videos: folders of single pictures, or FITS files with many frames."""
+    from ..night import groups, judge, masters
+    from ..night.items import Night, by_time
+    from ..night.quick import read_item
+    from ..night.scan import height_of
+    from ..pipeline import read_project_head
+
+    items, made = [], {}
+    for k, p in enumerate(sources):
+        job.step(k / len(sources), "Reading the pictures")
+        item = read_item(p, p.name, [q.name for q in ([p, *p.parents] if p.is_dir() else p.parents)][:4])
+        if p.is_dir():
+            item.size = sum(f.stat().st_size for f in p.iterdir() if f.is_file())
+        if site is not None and item.object and item.mid is not None:
+            item.height = height_of(item.object, item.mid, site)
+        items.append(item)
+        made.setdefault(Path(results) if results else p.parent / "stacked", {})[p.name] = item
+    night = Night(folder, recordings=by_time(items), site=site)
+    judge.look(night)
+    groups.find(night, [])
+    masters.find(night, None)
+    for where, by_name in made.items():
+        for f in sorted(where.glob("*" + PROJECT), key=lambda f: f.stat().st_mtime):
+            try:
+                names = read_project_head(f).get("sources", [])
+            except (KeyError, OSError, ValueError, zipfile.BadZipFile):
+                continue
+            if len(names) == 1 and names[0] in by_name:
+                by_name[names[0]].finished.append(f)
+    return night
+
+
 def only(night, items: list):
     """The same night with these recordings alone."""
     keep = {id(i) for i in items}
     return replace(night, recordings=items, sequences=[], captures=[], filter_sets=[], mosaics=[], calibration=[],
                    nights=[replace(n, items=[i for i in n.items if id(i) in keep]) for n in night.nights
                            if any(id(i) in keep for i in n.items)])
+
+
+def live(folder: Path, job: Job, show, **how) -> None:
+    """The recording that is being made in this folder, as a stack that grows. show: gets a night.live.LivePicture now and then,
+    on this thread. Runs until the job is stopped."""
+    part("night.live", "The live picture").live(folder, job, show, store=recipes(), **how)
+
+
+def least_smear() -> float:
+    """A colour smear shorter than this is left alone, px."""
+    return part("finish.smear", "Taking out the colour smear").LEAST
 
 
 def _call(fn, *args, **kw):
@@ -240,11 +321,8 @@ def _screen(img: np.ndarray, black, white, gamma: float = SCREEN_GAMMA) -> np.nd
 
 def analyse(rec: Recording, settings: StackSettings, job: Job):
     """Measure the frames: a core.analyse.Analysis."""
-    calibration = None
-    if (settings.use_flat or settings.use_dark) and has("io.calibrate"):
-        calibration, _ = part("io.calibrate", "Flats and darks").find_calibration(rec.path, flat=settings.use_flat,
-                                                                                  dark=settings.use_dark)
-    return _call(part("core.analyse", "Measuring the frames").analyse, rec, settings, job, calibration=calibration)
+    return _call(part("core.analyse", "Measuring the frames").analyse, rec, settings, job,
+                 calibration=_calibration(rec, settings))
 
 
 @dataclass
@@ -262,6 +340,7 @@ class Measured:
     notes: list = field(default_factory=list)
     at: np.ndarray | None = None  # (frames, patches): how sharp each frame is at each patch
     seconds: float = 0.0  # how long it took
+    crossed: int = 0  # so many frames show something that flew through the picture
 
 
 def measured(a) -> Measured:
@@ -282,7 +361,8 @@ def measured(a) -> Measured:
             rows[:, 3] = np.clip((at[good] > 0.6 * top).mean(axis=0) * 2, 0, 1)
     return Measured(np.where(good, q, np.nan) if len(good) == len(q) else q, good, list(getattr(a, "why", []) or []),
                     getattr(a, "suggested_percent", None), rows, getattr(a, "outline", None), shown,
-                    int(getattr(a, "info", {}).get("reference_frames") or 0), list(getattr(a, "notes", []) or []), at)
+                    int(getattr(a, "info", {}).get("reference_frames") or 0), list(getattr(a, "notes", []) or []), at,
+                    crossed=int(getattr(a, "info", {}).get("crossed_frames") or 0))
 
 
 def patch_rows(p) -> np.ndarray | None:
@@ -335,6 +415,33 @@ def stack(path: str | Path, settings: StackSettings, job: Job, analysis=None,
     st, notes = part("pipeline", "Stacking").stack_file(path, settings, job, analysis, known or {})
     know(st, known or {})
     return st, notes
+
+
+def first_look(path: Path, settings: StackSettings, finish: FinishSettings, job: Job, analysis=None,
+               known: dict | None = None) -> np.ndarray | None:
+    """A quick stack of a few of the best frames, sharpened like the real one, for the screen: something to look at while that
+    is made. None when the recording is so small that the real one is there as soon."""
+    core = part("core.stacker", "Stacking")
+    with open_file(path) as rec:
+        if rec.n < LOOK_FIRST_FRAMES or rec.n * rec.width * rec.height < LOOK_FIRST_PIXELS:
+            return None
+        try:
+            part("pipeline", "Stacking").tell(rec, known or {})
+            calibration = _calibration(rec, settings)
+            quick = core.preview(rec, settings, job.part(0.0, 0.6), analysis, calibration)
+            job.step(0.6, "Sharpening the preview")
+            return _as_screen(Look(quick).finish(finish, job.part(0.6, 1.0)).image)
+        except Stopped:
+            raise
+        except Exception:  # noqa: BLE001  (the real one will say what is wrong)
+            log.exception("The first look at %s", path.name)
+            return None
+
+
+def _calibration(rec: Recording, settings: StackSettings):
+    if not (settings.use_flat or settings.use_dark) or not has("io.calibrate"):
+        return None
+    return part("io.calibrate", "Flats and darks").find_calibration(rec.path, flat=settings.use_flat, dark=settings.use_dark)[0]
 
 
 def know(st: Stack, known: dict) -> bool:
@@ -425,7 +532,7 @@ class Look:
         if not hasattr(self._finisher, "prepared"):  # (the Sun, a very large mosaic)
             return _as_screen(self._finisher.before(used))
         light = part("finish.light", "Sharpening")
-        sky = np.asarray(self._finisher.prepared(used.align_colours)["black"], np.float32)
+        sky = np.asarray(self._finisher.prepared(used.align_colours, smear=used.smear)["black"], np.float32)
         x = (img - (sky if img.ndim == 3 else sky.ravel()[0])) * _balance(img, used) - (used.black - float(np.mean(sky)))
         return _as_screen(light.tone(x, used.white, used.gamma))
 
@@ -798,12 +905,7 @@ def make_film(stacks: list[Stack], finish: FinishSettings, settings, job: Job, b
 
 def film_settings(settings) -> Any:
     """What the Animate tab says, as the animation's own settings."""
-    s = settings
-    return part("animate.make", "Making animations").AnimationSettings(
-        fps=s.anim_fps, between=s.anim_between, each=s.anim_each, end=s.anim_end, up="north" if s.anim_hold else "recorded",
-        steady=s.anim_hold,
-        size=s.anim_size, same_look=s.anim_same, even_light=s.anim_even, leave_out=s.anim_fill, fill_gaps=s.anim_fill,
-        text=list(s.anim_text), format=s.anim_format)
+    return part("animate.make", "Making animations").AnimationSettings.from_window(settings)
 
 
 def save_film(film: Film, kind: str, settings, folder: Path, job: Job) -> Path:
@@ -870,10 +972,11 @@ def _made_by_hand(plan) -> None:
     for p in (p for r in plan.rows for p in r.pieces if p.what == "picture" and p.on and not p.ended):
         i = p.sources[0]
         try:
-            project = Path(i.finished[-1])
-            if project.stat().st_mtime < i.path.stat().st_mtime:
+            project, want = Path(i.finished[-1]), recipe_of(i, recipes()).stack
+            kinds = [k for k, on in (("flat", want.use_flat), ("dark", want.use_dark)) if on and k in i.uses]
+            if project.stat().st_mtime < max(f.stat().st_mtime for f in (i.path, *(i.uses[k] for k in kinds))):
                 continue
-            if stacking(read_project_head(project)["recipe"]["stack"]) != stacking(recipe_of(i, recipes()).stack.to_json()):
+            if stacking(read_project_head(project)["recipe"]["stack"]) != stacking(want.to_json()):
                 continue
         except (IndexError, KeyError, OSError, ValueError, zipfile.BadZipFile):
             continue

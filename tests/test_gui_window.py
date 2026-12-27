@@ -370,6 +370,24 @@ def test_frames_can_be_looked_at_one_by_one(app, window):
 
 
 @pytest.mark.slow
+def made_by_hand(app, w, night):
+    """A picture made by hand counts as the batch's own, unless the recording's flat is newer."""
+    def states():
+        w.session.plan = None
+        w.session.plan_again()
+        assert pump(app, 1, lambda: w.session.plan is not None)
+        return [p.state for r in w.session.plan.rows for p in r.pieces]
+    i, flat = w.session.current.info, night / "flat.ser"
+    flat.write_bytes(b"")
+    i.uses["flat"] = flat
+    os.utime(flat, (1e9, 1e9))
+    assert states()[0] == "before"
+    os.utime(flat, (time.time() + 60,) * 2)
+    assert states()[0] == "waiting"
+    i.uses.clear()
+    flat.unlink()
+
+
 def test_the_whole_night(app, window, night):
     w = window
     w.settings.make_animation = w.settings.make_derotated = False
@@ -377,6 +395,7 @@ def test_the_whole_night(app, window, night):
     first = {f.name for f in (night / "stacked").iterdir()}
     w.refresh_night()
     assert ready(app, w)
+    made_by_hand(app, w, night)
     said = w.session.pieces[w.session.order[1]]
     w.set_time([said], "2026-12-26 21:43:50")
     w.session.set_known([said], "north_deg", 12.0)

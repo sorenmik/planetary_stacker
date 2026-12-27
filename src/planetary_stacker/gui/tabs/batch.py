@@ -24,7 +24,8 @@ class BatchTab(Tab):
                 ("make_pictures", "A sharpened picture of every recording", "Off: only what is made from several recordings."),
                 ("make_derotated", "Recordings close in time: derotate and add up",
                  "Recordings of a planet within some 20 minutes are turned to one moment and added up."),
-                ("make_animation", "An animation of 10 or more recordings", "A film of the planet's rotation."),
+                ("make_animation", "An animation of 10 or more recordings", "A film of the planet's rotation, "
+                 "made as the Animate tab says."),
                 ("make_colour", "R, G and B: one colour picture",
                  "Recordings through red, green and blue filters are put together."),
                 ("make_mosaic", "Mosaic tiles: one mosaic", "The tiles of the Moon or the Sun are joined.")):

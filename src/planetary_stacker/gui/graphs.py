@@ -3,6 +3,7 @@ went through the recording, what is real detail, and the histogram."""
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 
 import numpy as np
 from planetary_imager.gui import theme
@@ -15,6 +16,7 @@ from .widgets import BAD_RED, SKY, tip
 USED, UNUSED = QColor(theme.ORANGE), QColor("#4a3a2a")
 FILL, NOISE = QColor("#5a390e"), QColor(198, 40, 40, 51)
 GRID = QColor("#241c15")
+SHARED = QColor("#b3906c")  # what both halves share without its being real detail
 
 
 def clock(s: float) -> str:
@@ -298,8 +300,11 @@ class DetailGraph(Graph):
         super().__init__(106,
                          "Two stacks are made from different halves of the frames. Where the orange line is high, both show "
                          "the same: that detail is real. Where it is low, they differ: that is noise. The sharpening goes as "
-                         "far as the dashed line.", "What is real detail")
-        self._x = self._y = self._single = np.zeros(0)
+                         "far as the dashed line.\nA thin line above the orange one: both halves share more there, but the "
+                         "blur lets no detail that fine through. It is the pattern of the camera, or a trace of the aligning.",
+                         "What is real detail")
+        self._x = self._y = self._single = self._shared = np.zeros(0)
+        self.from_blur = False  # the blur ends the real detail, not the noise
         self.unit, self.detail, self.goal = "″", None, None
 
     def set_curve(self, curve: dict | None, scale: float | None, detail: float | None) -> None:
@@ -314,6 +319,9 @@ class DetailGraph(Graph):
         order = np.argsort(-x[ok]) if ok.any() else np.zeros(0, int)
         self._x, self._y = (x[ok][order], y[ok][order]) if ok.any() else (np.zeros(0), np.zeros(0))
         self._single = s[ok][order] if ok.any() and len(s) == len(x) else np.zeros(0)
+        both = np.asarray(c.get("agreement_halves") or [], float)
+        self.from_blur = c.get("limit_from") == "blur"
+        self._shared = both[ok][order] if self.from_blur and ok.any() and len(both) == len(x) else np.zeros(0)
         self.unit, self.detail = "″" if scale else "px", detail
         self.goal = c.get("limit")
         self.update()
@@ -350,6 +358,9 @@ class DetailGraph(Graph):
         if len(self._single):
             p.setPen(QPen(QColor(theme.MUTED), 1.2, Qt.PenStyle.DashLine))
             p.drawPolyline(line(self._single))
+        if len(self._shared):
+            p.setPen(QPen(SHARED, 1.2))
+            p.drawPolyline(line(np.nan_to_num(self._shared)))
         p.setPen(QPen(USED, 2))
         p.drawPolyline(line(self._y))
         p.setPen(QColor(theme.MUTED))
@@ -359,9 +370,49 @@ class DetailGraph(Graph):
             p.setPen(QPen(QColor(theme.TEXT), 1, Qt.PenStyle.DashLine))
             p.drawLine(QPointF(x, a.top()), QPointF(x, a.bottom()))
             self.below(p, x, fmt_detail(d, self.unit), theme.TEXT)
-            if a.right() - x > fm.horizontalAdvance("noise") + 8:
+            what = "not real" if self.from_blur else "noise"
+            if a.right() - x > fm.horizontalAdvance(what) + 8:
                 p.setPen(QColor(BAD_RED))
-                p.drawText(QPointF(x + 6, a.top() + fm.ascent() + 1), "noise")
+                at = a.bottom() - 8 if self.from_blur else a.top() + fm.ascent() + 1  # (not on the thin line)
+                p.drawText(QPointF(x + 6, at), what)
+
+
+class AirGraph(QWidget):
+    """The live picture's small curve: how sharp the frames were in the last minutes."""
+
+    LAST_S = 180.0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedSize(132, 38)
+        self.setAccessibleName("Sharpness of the last frames")
+        tip(self, "How sharp the frames were, up to now at the right end. The top is the sharpest so far of this object. "
+                  "Refocus when it falls and does not come back.")
+        self.points: list[tuple[float, float]] = []
+
+    def set_points(self, points: Sequence[tuple[float, float]]) -> None:
+        """(seconds, sharpness 0..1)"""
+        if len(points) != len(self.points) or points[-1:] != self.points[-1:]:
+            self.points = list(points)
+            self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(theme.BG))
+        a = QRectF(self.rect()).adjusted(4, 5, -6, -5)
+        p.setPen(QPen(GRID, 1))
+        for v in (0.0, 0.5, 1.0):
+            p.drawLine(QPointF(a.left(), a.bottom() - v * a.height()), QPointF(a.right(), a.bottom() - v * a.height()))
+        some = [(t, q) for t, q in self.points if t >= self.points[-1][0] - self.LAST_S]
+        if len(some) < 2:
+            return
+        t1, span = some[-1][0], max(30.0, some[-1][0] - some[0][0])
+        line = QPolygonF([QPointF(a.right() - (t1 - t) / span * a.width(), a.bottom() - q * a.height()) for t, q in some])
+        p.setPen(QPen(USED, 1.8))
+        p.drawPolyline(line)
+        p.setBrush(USED)
+        p.drawEllipse(line[-1], 2.6, 2.6)
 
 
 class Histogram(Graph):
@@ -457,5 +508,6 @@ class Histogram(Graph):
 
 
 KEY = (f'<span style="color:{theme.ORANGE}">━</span> this stack')
+KEY_SHARED = (f'{KEY} &nbsp;<span style="color:{SHARED.name()}">━</span> shared, but not real')
 KEY_USED = (f'Through the recording &nbsp;<span style="color:{theme.ORANGE}">▮</span> used &nbsp;<span '
             f'style="color:{SKY}">▮</span> before Record')

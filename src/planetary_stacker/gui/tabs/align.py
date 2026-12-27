@@ -47,13 +47,7 @@ class AlignTab(Tab):
         self.about = note("Between the patches the picture bends smoothly, so there are no seams.")
         c.add(self.about)
 
-        c = self.card("How")
-        self.method = combo((("Patches", "patches"), ("Flowing (experiment)", "flow"), ("Every sharp piece (experiment)",
-                                                                                        "maximum")),
-                            "Patches: the proven way. Flowing: every place moves on its own. Every sharp piece: from each "
-                            "frame only the detail that was sharp in it. The experiments are slower, and not always better.",
-                            lambda v: self.session.change("Method", stack={"method": v}))
-        c.field("Method", self.method)
+        c = self.card("Colours")
         self.colours = check("Lay red and blue onto green",
                              "Low in the sky the air splits the light like a prism: red and blue are shifted. This puts them "
                              "back.", True, lambda on: self.session.change("Colour fringes", stack={"align_colours": on}))
@@ -80,8 +74,7 @@ class AlignTab(Tab):
         tick(self.own, not s.same_frames)
         tick(self.show_them, self.win.view.show_marks)
         tick(self.colours, s.align_colours)
-        pick(self.method, s.method)
-        for w in (self.mode, self.rounds, self.size, self.own, self.method, self.colours):
+        for w in (self.mode, self.rounds, self.size, self.own, self.colours):
             w.setEnabled(p is not None and p.kind == "recording")
 
     def picture(self) -> Shown:
