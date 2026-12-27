@@ -1,14 +1,14 @@
 """The test bench: recordings whose truth is known, and how close our results come to it.
 
-    bash scripts/py.sh -m planetary_stacker.bench list
-    bash scripts/py.sh -m planetary_stacker.bench run jupiter-good saturn       make what is missing, stack, finish, score,
-    write report.md bash scripts/py.sh -m planetary_stacker.bench run --as sharper --finish strength=0.3
-    bash scripts/py.sh -m planetary_stacker.bench compare now sharper
-    bash scripts/py.sh -m planetary_stacker.bench score a.tif b.png --truth out/bench/jupiter-good
-    bash scripts/py.sh -m planetary_stacker.bench real jupiter                  the recordings in training_data
-    bash scripts/py.sh -m planetary_stacker.bench check                         speed and results against this computer's
-    baseline bash scripts/py.sh -m planetary_stacker.bench others                        results made by hand with other
-    programs
+    B="bash scripts/py.sh -m planetary_stacker.bench"
+    $B list
+    $B run jupiter-good saturn       make what is missing, stack, finish, score, write report.md
+    $B run --as sharper --finish strength=0.3
+    $B compare now sharper
+    $B score a.tif b.png --truth out/bench/jupiter-good
+    $B real jupiter                  the recordings in training_data
+    $B check                         speed and results against this computer's baseline
+    $B others                        results made by hand with other programs
 
 Put --quick before the command for short recordings of 200 frames (in out/bench/quick).
 """
