@@ -553,6 +553,8 @@ class Look:
             return _as_screen(self.plain(used).image)
         if not hasattr(self._finisher, "prepared"):  # (the Sun, a very large mosaic)
             return _as_screen(self._finisher.before(used))
+        if (on := getattr(self._finisher, "on", None)) is not None:  # (an empty line along the edge is filled in, as there)
+            img = np.where(on if img.ndim == 2 else on[..., None], np.asarray(self._finisher.stack.image, np.float32), img)
         light = part("finish.light", "Sharpening")
         sky = np.asarray(self._finisher.prepared(used.align_colours, smear=used.smear)["black"], np.float32)
         x = (img - (sky if img.ndim == 3 else sky.ravel()[0])) * _balance(img, used) - (used.black - float(np.mean(sky)))

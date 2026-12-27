@@ -44,6 +44,31 @@ def test_empty_places_stay_black_and_draw_no_lines():
     assert p.image[near].mean() == pytest.approx(whole.image[near].mean(), abs=0.02)
 
 
+def test_a_line_without_frames_along_the_edge_is_filled_in():
+    """Frames of a surface lie a little beside each other: the outermost px of a short recording can be without any."""
+    whole = stack_of(ground(), object="moon")
+    st = replace(whole, **{k: getattr(whole, k).copy() for k in Stack.ARRAYS})
+    for part in (np.s_[:2], np.s_[:, -1], np.s_[70:73, 70:73], np.s_[-40:, :40]):  # (a hole and a missing corner are no line)
+        for k in Stack.ARRAYS:
+            getattr(st, k)[part] = 0
+    pic, usual = pipeline.finish_stack(st, FinishSettings()).image, pipeline.finish_stack(whole, FinishSettings()).image
+    for edge in (np.s_[:2, 1:-1], np.s_[1:-40, -1:]):  # (these were black)
+        assert pic[edge].min() > 0.5 * usual[edge].min() and np.abs(pic[edge] - usual[edge]).mean() < 0.1
+    assert not pic[71, 71] and not pic[-20:, :20].any()
+    tif = pipeline.for_other_programs(st)
+    assert tif[:2].min() > 0.2 and tif[:-40, -1].min() > 0.2 and tif[71, 71] < 0.02
+    # nothing at all changes where nothing is missing along the edge
+    assert which.edges_filled(whole) is whole
+
+
+def test_the_same_line_at_the_edge_of_the_sun():
+    st = stack_of(ground(), object="sun", filter="Ha")
+    for k in Stack.ARRAYS:
+        getattr(st, k)[:2] = 0
+    pic = pipeline.finish_stack(st, FinishSettings(sun_colour="none")).image
+    assert pic[:2].min() > 0.5 * pic[2:4].min() > 0
+
+
 def test_an_ordinary_stack_and_a_large_one(monkeypatch):
     s = stack_of(ground(), object="moon")
     assert type(which.finisher_for(s)) is Finisher

@@ -261,6 +261,8 @@ def free_stem(folder: Path, stem: str) -> str:
 
 def for_other_programs(stack: Stack) -> np.ndarray:
     """The stack from 0 to 1 for a 16-bit file: still linear, the sky just above 0, the brightest place at 0.9."""
+    from .finish.which import edges_filled
+    stack = edges_filled(stack)
     black = np.asarray(stack.black, np.float32)
     img = stack.image - black
     seen = img[stack.weight > 0] if (stack.weight > 0).any() else img.reshape(-1, *img.shape[2:])
