@@ -13,6 +13,7 @@ from planetary_imager.bodies.render import render
 
 from planetary_stacker.animate import choose, make, pieces, text
 from planetary_stacker.animate.make import AnimationSettings, make_frames, make_plan, play_order
+from planetary_stacker.animate.paint import Painter
 from planetary_stacker.animate.steady import align
 from planetary_stacker.geometry.planet import PlanetView, outline_for
 from planetary_stacker.io.recording import Recording
@@ -119,6 +120,14 @@ def test_moons_are_drawn_once(frames):
                 box = np.s_[y - 5:y + 6, x - 5:x + 6]
                 k = got[y - 9:y + 10, x - 9:x + 10].max() / want[y - 9:y + 10, x - 9:x + 10].max()
                 assert abs(got[box].min() / k - want[box].min()) < 0.12, (i, m.name)
+
+
+def test_order_of_making_does_not_matter(frames):
+    p, some = frames._painter, range(0, len(frames), 4)
+    again = Painter(p.shots, p.shelf, p.canvas, p.gamma, p.rotation)
+    late = {i: again.picture(frames.times[i], frames._plan.parts[i]) for i in reversed(some)}
+    again = Painter(p.shots, p.shelf, p.canvas, p.gamma, p.rotation)
+    assert all(np.array_equal(again.picture(frames.times[i], frames._plan.parts[i]), late[i]) for i in some)
 
 
 def test_words_and_list(frames):
@@ -256,6 +265,53 @@ def test_sunspots_are_held_still():
         assert (a - b)[disk].std() < 0.3 * moved[120:280, 120:280].std()
 
 
+def test_sun_clouds_are_evened_and_a_flare_stays():
+    """The disk and the prominences are as bright behind clouds; prominences that really flare up are brighter."""
+    from planetary_stacker.sun import trial
+    sun, stacks = trial.surface(1, halpha=True), []
+    for k, (light, flare) in enumerate(((1.0, 1.0), (0.95, 1.0), (0.65, 1.0), (0.9, 3.0))):
+        v = trial.SunView(180 + 3 * k, 178.0, 120.0, trial.Axis(25.0, 0.0), 0.0)
+        clean = trial.draw(sun, v, (360, 360), True, prominences=0.08 * flare)
+        stacks.append(trial.stack_of(clean * light, noise=0.0015, seed=k, time=T0 + 900 * k, halpha=True))
+    with make_frames(stacks, AnimationSettings(between=0, each=1)) as f:
+        level = np.array([p if p.ndim == 2 else p.mean(axis=2) for p in map(f.without_words, range(len(f)))])
+        assert abs(f.info["steadied"]["light_before"] - (1 / 0.65 - 1)) < 0.03
+    disk = level.mean(axis=0) > 0.3
+    y, x = np.nonzero(disk)
+    yy, xx = np.mgrid[:disk.shape[0], :disk.shape[1]]
+    far = np.hypot(xx - (x.min() + x.max()) / 2, yy - (y.min() + y.max()) / 2) / 120
+    beside = (far > 1.03) & (far < 1.2)
+    beside &= level.mean(axis=0) > np.percentile(level.mean(axis=0)[beside], 97)
+    assert np.ptp(level[:, far < 0.9].mean(axis=1)) < 0.003
+    glow = level[:, beside].mean(axis=1)
+    assert np.ptp(glow[:3]) < 0.01 and glow[3] > 1.2 * glow[:3].max(), glow
+
+
+def test_moon_gets_brighter_as_the_sun_climbs():
+    """Clouds are evened out, the ground that really gets brighter near the terminator is not, and the night side counts not."""
+    rng = np.random.default_rng(3)
+    rough = cv2.GaussianBlur(rng.normal(0, 1, (260, 340)), (0, 0), 3).astype(np.float32)
+    slope = cv2.Sobel(rough, cv2.CV_32F, 1, 0, ksize=3) * 0.08
+    clouds, stacks, truth_ = [1.0, 0.8, 0.95, 0.7, 0.9], [], []
+    for i, light in enumerate(clouds):
+        height = (np.arange(340, dtype=np.float32) - 200) / 340 * 0.5 + i * 1200 * 0.8 * math.radians(360 / 29.53) / 86400
+        lit = np.clip(np.sin(height)[None, :] + slope * (height > 0), 0, None).astype(np.float32) * 2
+        a, b = (lit * light + rng.normal(0, 0.002, lit.shape).astype(np.float32) for _ in range(2))
+        m = Meta()
+        m.put("object", "moon", "imager")
+        stacks.append(Stack((a + b) / 2, a, b, np.ones_like(a), time=T0 + 1200 * i, meta=m, surface=True))
+        truth_.append(lit)
+    given = [(s, Picture(np.clip(s.image, 0, None), FinishSettings(gamma=1.0))) for s in stacks]
+    with make_frames(given, AnimationSettings(between=0, each=1)) as f:
+        assert len(f) == 5 and f.info["steadied"]["light_after"] < 0.01
+        got = [f.without_words(i) for i in range(5)]
+    dy, dx = ((a - b) // 2 for a, b in zip(truth_[0].shape, got[0].shape))
+    want = [t[dy:dy + got[0].shape[0], dx:dx + got[0].shape[1]] for t in truth_]
+    ground = want[0] > 0.05
+    error = np.array([np.median(g[ground] / w[ground]) for g, w in zip(got, want)])
+    assert np.ptp(error) / error.mean() < 0.03, error
+
+
 def test_north_up_and_not_mirrored(night):
     rng = np.random.default_rng(2)
     turned = [stack_at(T0 + 300 * i, rng, north=200.0, mirrored=True) for i in range(2)]
@@ -290,6 +346,16 @@ def test_plan_shares_change_smoothly():
         assert np.allclose(np.diff(plan.times), plan.times[1] - plan.times[0])  # the planet turns evenly
     plan = make_plan(used, [], AnimationSettings(seconds=2, fps=25), True)
     assert len(plan.times) == 50
+
+
+def test_settings_of_the_window():
+    from types import SimpleNamespace
+    w = SimpleNamespace(anim_fps=12, anim_between=1, anim_each=2, anim_end="pause", anim_hold=False, anim_size=700,
+                        anim_same=True, anim_even=False, anim_fill=False, anim_text=["time"], anim_format="gif")
+    s = AnimationSettings.from_window(w)
+    s.check()
+    assert (s.fps, s.between, s.each, s.end, s.size, s.format, s.text) == (12, 1, 2, "pause", 700, "gif", ["time"])
+    assert s.up == "recorded" and not (s.steady or s.even_light or s.leave_out or s.fill_gaps) and s.same_look
 
 
 def test_settings_travel_and_are_checked():

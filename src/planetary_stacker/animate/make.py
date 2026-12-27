@@ -24,12 +24,12 @@ import numpy as np
 from .. import __version__
 from ..geometry.planet import PlanetView, pole_deg_for
 from ..jobs import Job
-from ..model import FinishSettings, Outline, Picture, Stack
+from ..model import FinishSettings, Meta, Outline, Picture, Stack
 from . import choose, save, text
 from .paint import Painter
 from .shots import SURFACES, TURNS, Canvas, Shelf, Shot, fit_light, without_fringe
-from .steady import Steadied, steady
-from .surface import hold_still
+from .steady import MOON_CLIMB, Steadied, steady
+from .surface import SunLook, hold_still
 
 ENDS = ("back", "again", "pause")
 UPS = ("north", "pole", "recorded")
@@ -86,6 +86,15 @@ class AnimationSettings:
     def from_json(cls, d: dict) -> AnimationSettings:
         return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
+    @classmethod
+    def from_window(cls, window) -> AnimationSettings:
+        """What the Animate tab says. window: gui.settings.Settings, or anything with its anim_... values."""
+        w = window
+        return cls(fps=w.anim_fps, between=w.anim_between, each=w.anim_each, end=w.anim_end,
+                   up="north" if w.anim_hold else "recorded", steady=w.anim_hold, size=w.anim_size, same_look=w.anim_same,
+                   even_light=w.anim_even, leave_out=w.anim_fill, fill_gaps=w.anim_fill, text=list(w.anim_text),
+                   format=w.anim_format)
+
     def check(self) -> None:
         """ValueError with a sentence for the user when something cannot be."""
         def one_of(name: str, allowed: Iterable[str]) -> None:
@@ -120,9 +129,9 @@ class Plan:
 
 
 def make_plan(used: Sequence[float], left: Sequence[float], s: AnimationSettings, turns: bool, deg_per_s: float = 0.0,
-              quality: Sequence[float] | None = None) -> Plan:
-    """used, left: times of the recordings that are used and of those left out, in order. deg_per_s: how fast the planet
-    turns."""
+              quality: Sequence[float] | None = None, laid: bool = False) -> Plan:
+    """used, left: times of the recordings that are used and of those left out, in order. deg_per_s: how fast the planet turns.
+    laid: it does not turn, but the pictures lie exactly on each other (the Moon, the Sun)."""
     used, notes = np.asarray(used, np.float64), []
     every = np.sort(np.concatenate([used, np.asarray(left, np.float64)]))
     usual = float(np.median(np.diff(every))) if len(every) > 1 else 0.0
@@ -150,17 +159,19 @@ def make_plan(used: Sequence[float], left: Sequence[float], s: AnimationSettings
     if len(gaps) and n:
         ends = [t for a, b in gaps for t in (a, b) if drop.any() and np.abs(times - t).min() > 0.25 * usual]
         times = np.sort(np.concatenate([times, ends])) if ends else times
-    parts = [_shares(float(t), used, s, turns, quality) for t in times]
+    parts = [_shares(float(t), used, s, turns or laid and s.still == "fade", quality) for t in times]
     filled = [bool(len(left)) and float(np.abs(np.asarray(left) - t).min()) < float(np.abs(used - t).min()) for t in times]
     return Plan([float(t) for t in times], parts, filled, notes)
 
 
-def _shares(t: float, used: np.ndarray, s: AnimationSettings, turns: bool,
+def _shares(t: float, used: np.ndarray, s: AnimationSettings, several: bool,
             quality: Sequence[float] | None) -> list[tuple[int, float]]:
     """How much each recording counts at a moment. Counted in recordings, not in minutes, so that uneven spacing does no harm:
-    the `each` nearest count fully, the next ones fade in and out, so that nothing jumps from one picture to the next."""
+    the `each` nearest count fully, the next ones fade in and out, so that nothing jumps from one picture to the next. With only
+    two at a time the noise would come and go: it is strong on a recording and weak between two.
+    several: more than two may be mixed, as each place is where it belongs in all of them."""
     pos = float(np.interp(t, used, np.arange(len(used))))
-    if not turns:
+    if not several:
         if s.still == "hold":
             return [(int(np.abs(used - t).argmin()), 1.0)]
         i = min(int(pos), len(used) - 2)
@@ -404,6 +415,7 @@ class _First:
     known: bool  # which way is north and whether it is mirrored
     measured: choose.Measured
     shape: tuple[int, int]
+    meta: Meta
     look: FinishSettings | None
     finished: bool  # came with a finished picture
     scale: float | None
@@ -426,7 +438,7 @@ def _first_look(item: Item, number: int) -> _First:
     view = PlanetView.for_time(body, st.time, st.outline) if planet else None
     who = " · ".join(str(v) for v in (st.meta.get_value("telescope"), st.meta.get_value("camera")) if v)
     return _First(item, st.time if st.time is not None else math.nan, body, st.meta.get_value("filter"), st.outline, known,
-                  choose.measure(st, view), st.image.shape[:2], look, pic is not None, st.scale, who, notes)
+                  choose.measure(st, view), st.image.shape[:2], st.meta, look, pic is not None, st.scale, who, notes)
 
 
 def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None = None, job: Job | None = None,
@@ -464,20 +476,22 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
         shots, gamma = _finish_all(used, best, body, placed, s, look, shelf, job.part(0.25, 0.65))
         if placed and not all(f.known for f in used):
             notes += _find_north(shots, shelf)
-        laid = body in SURFACES
-        if laid:
-            fit, more = hold_still(shots, shelf, body, job.part(0.65, 0.85))
+        if not placed:
+            fit, more = hold_still(shots, shelf, body, [f.meta for f in used], job.part(0.65, 0.85))
             notes += more
             left += [(used[i], "nothing in common") for i in range(len(used)) if i not in fit]
             why = [dict((id(f), w) for f, w in left).get(id(f), "") for f in firsts]
             best, used, shots = used[best], [used[i] for i in fit], [shots[i] for i in fit]
             best = next((i for i, f in enumerate(used) if f is best), 0)
-        done = steady(shots, lambda sh: shelf.get(sh.key), job.part(0.85 if laid else 0.65, 0.95), s.rotation,
-                      s.steady and not laid, s.even_light, laid=laid)
+        done = steady(shots, lambda sh: shelf.get(sh.key), job.part(0.65 if placed else 0.85, 0.95), s.rotation,
+                      s.steady, s.even_light, MOON_CLIMB if body == "moon" and timed else 0.0)
         for sh in shots:
             if sh.fringe is not None:
                 shelf.put(sh.key, without_fringe(shelf.get(sh.key), sh.fringe))
-        done.light_before = float(max(f.measured.light for f in used) / max(min(f.measured.light for f in used), 1e-9) - 1)
+        lights = np.array([max(f.measured.light, 1e-9) for f in used])
+        if body == "moon" and s.even_light and s.same_look and not any(f.finished for f in used):
+            lights = lights / np.array([sh.gain.mean() for sh in shots])  # (without what the climbing Sun did)
+        done.light_before = float(lights.max() / lights.min() - 1)
         for n in done.failed:
             notes.append(f"{shots[n].name} does not fit to its neighbours; look at it.")
         if done.light_before > 0.02 and s.even_light:
@@ -490,7 +504,8 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
             _even_sharpness(shots, shelf)
         canvas = _canvas(shots, s, body)
         speed = abs(shots[0].view.bv.rotation_deg_day) / 86400 if placed else 0.0
-        plan = make_plan([sh.time for sh in shots], [f.time for f, _ in left], s, turns, speed, [sh.quality for sh in shots])
+        plan = make_plan([sh.time for sh in shots], [f.time for f, _ in left], s, turns, speed, [sh.quality for sh in shots],
+                         body in SURFACES)
         if not timed:
             plan.notes.clear()
         notes += plan.notes
@@ -559,7 +574,7 @@ def _finish_all(used: list[_First], best: int, body: str | None, placed: bool, s
                 look: FinishSettings | None, shelf: Shelf, job: Job) -> tuple[list[Shot], float]:
     """Every stack finished in the same way, made linear again and put on the shelf."""
     from ..pipeline import finish_stack
-    fixed = gamma = None
+    fixed = gamma = sun = None
     if not all(f.finished for f in used):
         st, _, own = used[best].item.load()
         job.step(0.0, "Finding the look on the best recording")
@@ -567,13 +582,17 @@ def _finish_all(used: list[_First], best: int, body: str | None, placed: bool, s
         found = finish_stack(st, asked, job.part(0.0, 0.1))
         # each recording has its own sky and its own seeing: those two are not made the same
         fixed, gamma = replace(found.settings, black=asked.black, psf_fwhm=asked.psf_fwhm), found.settings.gamma
+        if body == "sun" and s.same_look:
+            sun = SunLook.of(st, found, asked)
         del st, found
     want = used[best].measured.colours
 
     def one(k: int) -> tuple[Shot, float]:
         f = used[k]
         st, pic, own = f.item.load()
-        if pic is None:
+        if pic is None and sun is not None:
+            pic = sun.finish(st)
+        elif pic is None:
             # the same light first, so that the same values mean the same
             if s.even_light and len(want) == len(f.measured.colours):
                 st = _brighter(st, want / np.maximum(f.measured.colours, 1e-9))
@@ -585,8 +604,6 @@ def _finish_all(used: list[_First], best: int, body: str | None, placed: bool, s
         shot = Shot(k, f.item.name, f.time, img.shape[:2], colours, view, numbers={"scale": f.scale})
         if placed:
             shot.limb = fit_light(img, shot)
-        else:
-            shot.place = np.array([[1.0, 0, 0], [0, 1.0, 0]])
         shelf.put(k, img)
         return shot, g
 
@@ -685,19 +702,9 @@ def _canvas(shots: list[Shot], s: AnimationSettings, body: str | None) -> Canvas
     """The part of the sky that every recording shows, around the planet; or as much as `crop` asks for."""
     mid = shots[len(shots) // 2]
     if mid.view is None:
-        lo, hi = np.array([-1e9, -1e9]), np.array([1e9, 1e9])
-        for sh in shots:  # the corners of each picture on the common one
-            a = sh.place
-            inv = np.linalg.inv(a[:, :2])
-            h, w = sh.shape
-            c = (np.array([[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) - a[:, 2]) @ inv.T
-            c = np.sort(c, axis=0)
-            lo, hi = np.maximum(lo, c[1]), np.minimum(hi, c[2])
-        if (hi - lo).min() < 32:
-            raise ValueError("The pictures do not show the same part of the surface")
-        size, k = _canvas_size((hi[0] - lo[0] + 1) / 2, (hi[1] - lo[1] + 1) / 2, 0.0, s, body)
-        m = (lo + hi) / 2
-        place = np.array([[1 / k, 0, m[0] - (size[0] - 1) / 2 / k], [0, 1 / k, m[1] - (size[1] - 1) / 2 / k]])
+        h, w = mid.shape  # (all are cut to the same part: surface.py)
+        size, k = _canvas_size(w / 2, h / 2, 0.0, s, body)
+        place = np.array([[1 / k, 0, (w - 1) / 2 - (size[0] - 1) / 2 / k], [0, 1 / k, (h - 1) / 2 - (size[1] - 1) / 2 / k]])
         return Canvas(size, None, place)
     # the finest scale there is
     largest = max(sh.view.outline.radius * mid.view.bv.radius_arcsec / sh.view.bv.radius_arcsec for sh in shots)
@@ -803,9 +810,10 @@ def _beside(f: Path) -> Path:
 
 
 def _name(frames: Frames, files: list[Path]) -> str:
-    """2026-12-26-Jupiter-animation, by the first picture's date; without times, after the first file."""
-    body = (frames.info["object"] or "").capitalize()
+    """2026-12-26-2134_5-Jupiter-animation, by the time of the middle picture, as the window names it; without times, after the
+    first file."""
     if frames.times[0] > 1e8:
-        when = datetime.fromtimestamp(frames.times[0], timezone.utc).strftime("%Y-%m-%d-%H%M")
-        return "-".join(p for p in (when, body, "animation") if p)
+        from ..io.save import winjupos_name
+        from ..night.items import body_name
+        return winjupos_name(frames.times[len(frames) // 2], body_name(frames.info["object"]) or "Object", "animation")
     return re.sub(r"[^\w\-. ]+", "_", files[0].stem) + "-animation"

@@ -9,7 +9,7 @@ Three kinds of objects:
   light stays where it belongs. Saturn's rings, what is behind them and their shadow do not turn (geometry.saturn).
 * A planet whose surface cannot be turned (Venus, Mercury: the clouds in visible light show nothing, or nothing is known): it is
   only put in the right place.
-* A surface (the Moon, the Sun): pictures are laid on each other by what they show, and that is all."""
+* A surface (the Moon, the Sun): pictures are laid on each other by surface.py, and that is all."""
 from __future__ import annotations
 
 import tempfile
@@ -112,8 +112,7 @@ class Shot:
     time: float
     shape: tuple[int, int]
     colours: int  # 1 or 3
-    view: PlanetView | None = None  # None: a surface
-    place: np.ndarray | None = None  # surfaces: 2 x 3, from the common picture's px to this picture's
+    view: PlanetView | None = None  # None: a surface; all its pictures lie on each other (surface.py)
     limb: LimbModel | None = None
     gain: np.ndarray = field(default_factory=lambda: np.ones(3, np.float32))  # evens out brightness and colour
     fringe: np.ndarray | None = None  # (3, 2): red, green and blue lie so many px (x, y) beside the whole picture
@@ -134,7 +133,7 @@ class Shot:
     def to_canvas(self, canvas: Canvas) -> np.ndarray:
         """2 x 3: from the canvas's px to this picture's px, for what does not turn (the sky, a surface)."""
         if self.view is None:
-            return compose(self.place, canvas.place)
+            return canvas.place
         w, h = canvas.size
         xs, ys = np.array([0.0, w, 0.0]), np.array([0.0, 0.0, h])
         sx, sy = sky_positions(self.view, canvas.view_at(self.time), xs, ys)
@@ -155,11 +154,6 @@ class Canvas:
     @property
     def shape(self) -> tuple[int, int]:
         return self.size[1], self.size[0]
-
-
-def compose(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """The 2 x 3 that does b first, then a."""
-    return np.hstack([a[:, :2] @ b[:, :2], a[:, :2] @ b[:, 2:] + a[:, 2:]])
 
 
 def shrink_blur(k: float) -> float:

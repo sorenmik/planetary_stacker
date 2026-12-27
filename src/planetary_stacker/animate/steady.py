@@ -14,7 +14,8 @@ The colours are measured one by one at the end. The air spreads them a little, d
 finishing leaves of that would show as a coloured rim that comes and goes.
 
 Brightness and colour go the same way. The same clouds must have the same brightness in both pictures, so their ratio is the
-air, the height above the horizon or the exposure, but not a bright zone that turns into view. That real change stays."""
+air, the height above the horizon or the exposure, but not a bright zone that turns into view. That real change stays. On the
+Moon the Sun climbs, and near the terminator every place really gets brighter: that part is told apart from the air (`_air`)."""
 from __future__ import annotations
 
 import math
@@ -30,10 +31,10 @@ from ..geometry.limb import luminance
 from ..geometry.planet import PlanetView
 from ..jobs import Job
 from ..model import Outline
-from .shots import CUBIC, LINEAR, Shot, compose, shrink_blur, shrunk, soft, warp
+from .shots import CUBIC, LINEAR, Shot, shrink_blur, shrunk, soft, warp
 
 RADIUS = 160.0  # px: planets are compared at most this large
-SURFACE_SIDE = 700  # px: the same for the Moon and the Sun
+SURFACE_SIDE = 700  # px: the same for the Moon and the Sun, which lie on each other already (surface.py)
 LAGS = (1, 2)  # each shot is compared with this many after it
 ORBIT_ERROR = 0.04  # of the planet's radius: how far a moon may be from where the orbit says
 ROUNDS = 4  # at most: the last one only checks
@@ -45,6 +46,8 @@ SURE_AXIS = 0.5  # degrees: the part of that which is the same in all pictures
 SURE_WIND = 0.01  # of the speed of the turning: how fast the clouds may move by themselves, over the whole disk
 SURE_SIZE = 0.1  # px of the radius, after the scale has been made the same for all
 SURE_FRINGE = 0.25  # px: how far one colour may lie beside the others in a finished picture
+MOON_CLIMB = math.radians(360 / 29.53) / 86400  # per second: how fast the Sun climbs on the Moon, at most
+STEEP = 5.0  # by how much of its brightness under a high Sun the ground gets brighter for each radian, at most
 SURE_LIGHT = 0.03  # how well "the disk is always as bright" is trusted beside the comparison; the comparison: 0.003
 
 
@@ -83,23 +86,23 @@ class Steadied:
 class _Small:
     flat: np.ndarray  # (h, w, colours): the surface without the light on it
     view: PlanetView | None
-    place: np.ndarray | None
     k: float  # its size against the picture
     free: np.ndarray | None = None  # 0 on moons and shadows, which move by themselves; None: there are none
 
 
 def steady(shots: Sequence[Shot], picture, job: Job | None = None, rotation=None, place: bool = True, light: bool = True,
-           workers: int = 4, laid: bool = False) -> Steadied:
+           climb: float = 0.0, workers: int = 4) -> Steadied:
     """Put right the outlines (or places) and the gains of the shots, which must be in order of time. picture(shot) gives its
-    array. place, light: what is to be put right; both are measured in any case. laid: a surface that has its places already."""
+    array. place, light: what is to be put right; both are measured in any case. (Surfaces are in place already: surface.py.)
+    climb: radians per second that the Sun climbs over the surface, at most."""
     job, done = job or Job(), Steadied()
     n = len(shots)
     if n < 2:
         return done
     if shots[0].view is not None:
         _one_scale(shots)
-    elif not laid:
-        _lay_on_each_other(shots, picture, job.part(0.0, 0.3))
+    else:
+        place = False
     before = None
     moved, creep = np.zeros((n, 4)), 0.0  # all that was put right so far
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="steady") as pool:
@@ -109,7 +112,7 @@ def steady(shots: Sequence[Shot], picture, job: Job | None = None, rotation=None
             small = list(pool.map(lambda s: _small(s, picture(s)), shots))
             jobs = [(i, i + lag) for lag in LAGS for i in range(n - lag)]
             pairs = []
-            for k, p in enumerate(pool.map(lambda ij: _compare(*ij, shots, small, rotation), jobs)):
+            for k, p in enumerate(pool.map(lambda ij: _compare(*ij, shots, small, rotation, climb), jobs)):
                 part.step(k / len(jobs))
                 if p is not None:
                     pairs.append(p)
@@ -193,13 +196,11 @@ def _small(shot: Shot, img: np.ndarray) -> _Small:
             from ..geometry.moons import moon_mask
             mask = moon_mask(view, small.shape[:2], 1.5 + ORBIT_ERROR / 2 * view.outline.radius)
             free = 1.0 - mask if mask.any() else None
-        return _Small(small.reshape(*small.shape[:2], -1), view, None, k, free)
+        return _Small(small.reshape(*small.shape[:2], -1), view, k, free)
     k = min(1.0, SURFACE_SIDE / max(shot.shape))
     size = (round(shot.shape[1] * k), round(shot.shape[0] * k))
     small = warp(soft(img, shrink_blur(k)), _zoom(k), size, LINEAR)
-    # from the common picture's small px to this one's
-    place = compose(compose(_zoom(1 / k), shot.place), _zoom(k))
-    return _Small(small.reshape(*small.shape[:2], -1), None, place, k)
+    return _Small(small.reshape(*small.shape[:2], -1), None, k)
 
 
 def _zoom(k: float) -> np.ndarray:
@@ -220,13 +221,13 @@ def _side_by_side(i: int, j: int, shots: Sequence[Shot], small: list[_Small], ro
         half = a.view.outline.radius
     else:
         h, w = a.flat.shape[:2]
-        got = [_look_surface(sm, (w, h)) for sm in (a, b)]
+        got = [_look_surface(sm) for sm in (a, b)]
         half = 0.5 * math.hypot(w, h)
     (pa, wa), (pb, wb) = got
     return pa, pb, np.minimum(wa, wb), half
 
 
-def _compare(i: int, j: int, shots: Sequence[Shot], small: list[_Small], rotation) -> Pair | None:
+def _compare(i: int, j: int, shots: Sequence[Shot], small: list[_Small], rotation, climb: float = 0.0) -> Pair | None:
     pa, pb, weight, half = _side_by_side(i, j, shots, small, rotation)
     ok = weight > 0.25
     if ok.sum() < 400:
@@ -236,11 +237,40 @@ def _compare(i: int, j: int, shots: Sequence[Shot], small: list[_Small], rotatio
     if move is None or alike < 0.2:
         return None
     la, lb = (cv2.GaussianBlur(p, (0, 0), 2.0).reshape(*ok.shape, -1)[ok] for p in (pa, pb))
-    bright = (la.min(axis=1) > 0.15 * np.median(la)) & (lb.min(axis=1) > 0.15 * np.median(lb))
+    bright = _lit(la) & _lit(lb)
     if bright.sum() < 200:
         return None
-    ratio = np.log(lb[bright] / la[bright])
-    return Pair(i, j, move, max(sigma, SURE_PAIR), np.median(ratio, axis=0), alike)
+    la, lb = (np.maximum(p[bright], 1e-6) for p in (la, lb))
+    light = _air(la, lb, climb * abs(shots[j].time - shots[i].time)) if climb else \
+        np.median(np.log(lb / la), axis=0)
+    return Pair(i, j, move, max(sigma, SURE_PAIR), light, alike)
+
+
+def _lit(p: np.ndarray) -> np.ndarray:
+    """Which places (places, colours) are not dark against the others: half a picture of the Moon may be night. All colours
+    together: the Sun in H-alpha has hardly any blue."""
+    p = p.mean(axis=1)
+    return p > 0.15 * np.median(p[p > 0.1 * np.percentile(p, 95)])
+
+
+def _air(a: np.ndarray, b: np.ndarray, climb: float) -> np.ndarray:
+    """Log of how much more light the air lets through in b than in a, both (places, colours) of ground that the Sun shines on
+    at an angle. Under a low Sun the brightness grows evenly with the Sun's height, so when it climbs a little, dark and bright
+    places gain nearly the same: b = air * (a + gain), a straight line. The gain can be no more than the Sun can have climbed.
+    climb: that angle, radians."""
+    out = []
+    for x, y in zip(a.T, b.T):
+        most = STEEP * climb * float(np.percentile(x, 99))
+        wt = np.ones_like(x)
+        mx = my = slope = 1.0
+        for _ in range(6):  # places that do not fit (a shadow's edge has passed) count less (Huber 1964)
+            mx, my = np.average(x, weights=wt), np.average(y, weights=wt)
+            slope = math.sqrt(float((wt * (y - my) ** 2).sum()) / max(float((wt * (x - mx) ** 2).sum()), 1e-20))
+            r = np.abs(y - my - slope * (x - mx))
+            wt = np.minimum(1.0, 1.5 * (1.4826 * float(np.median(r)) + 1e-12) / np.maximum(r, 1e-12))
+        gain = float(np.clip(my / max(slope, 1e-9) - mx, -most, most))
+        out.append(math.log(max(my, 1e-9) / max(mx + gain, 0.05 * mx)))
+    return np.array(out)
 
 
 def _look(shot: Shot, s: _Small, to: PlanetView, shape: tuple[int, int], rotation) -> tuple[np.ndarray, np.ndarray]:
@@ -254,10 +284,10 @@ def _look(shot: Shot, s: _Small, to: PlanetView, shape: tuple[int, int], rotatio
     return m.surface(s.flat, CUBIC).reshape(*shape, -1), seen * (m.rho < 0.9)
 
 
-def _look_surface(s: _Small, size: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
-    img = warp(s.flat, s.place, size, CUBIC, cv2.BORDER_REPLICATE).reshape(size[1], size[0], -1)
-    one = warp(np.ones(s.flat.shape[:2], np.float32), s.place, size, LINEAR)
-    return img, (cv2.erode(one, np.ones((9, 9), np.uint8)) > 0.99).astype(np.float32)
+def _look_surface(s: _Small) -> tuple[np.ndarray, np.ndarray]:
+    seen = np.zeros(s.flat.shape[:2], np.float32)
+    seen[5:-5, 5:-5] = 1.0
+    return s.flat, seen
 
 
 def _detail(lum: np.ndarray) -> np.ndarray:
@@ -332,7 +362,7 @@ def _put_colours_right(shots: Sequence[Shot], small: list[_Small], pairs: list[P
             x = _differences(len(shots), i, j, measured, sigma, SURE_FRINGE * k, none, 0.0)[0]
             off[:, c, d] = x - np.median(x)  # (one bad picture must not move all the others)
     for s, o in zip(shots, off / k):
-        s.fringe = -o @ s.view._axes.T if s.view is not None else o @ s.place[:, :2].T
+        s.fringe = -o @ s.view._axes.T
     return float(max(_jumps(off[:, c]) for c in range(3))) / k
 
 
@@ -392,43 +422,11 @@ def _differences(n: int, i: np.ndarray, j: np.ndarray, d: np.ndarray, sigma: np.
 
 
 def _move(shot: Shot, off: np.ndarray, k: float) -> None:
-    """Take the error out of a shot's outline or place. off: (x, y, turn, size) on the comparison, where the pole is up."""
+    """Take the error out of a shot's outline. off: (x, y, turn, size) on the comparison, where the pole is up."""
     x, y, turn, size = off / k
-    if shot.view is None:
-        half = 0.5 * math.hypot(*shot.shape)
-        c = np.array([(shot.shape[1] - 1) / 2, (shot.shape[0] - 1) / 2])
-        e = np.array([[size / half, -turn / half], [turn / half, size / half]])
-        shift = np.hstack([np.eye(2) + e, (np.array([x, y]) - e @ c)[:, None]])
-        shot.place = compose(shot.place, shift)
-        return
     o, axes = shot.view.outline, shot.view._axes
     q, p = -x, -y  # to the disk's own axes: on the comparison q is to the left and p is up
     dx, dy = axes @ np.array([q, p])
     clockwise = -1.0 if o.mirrored else 1.0
     pole = (o.pole_deg + clockwise * math.degrees(turn / o.radius)) % 360.0
     shot.view = shot.view.with_outline(replace(o, cx=o.cx + dx, cy=o.cy + dy, radius=o.radius + size, pole_deg=pole))
-
-
-# --- the Moon and the Sun: the first rough fit --------------------------------------------------------------------------------
-
-
-def _lay_on_each_other(shots: Sequence[Shot], picture, job: Job) -> None:
-    """Each picture on the one before it, by correlation of the fine detail. The middle one is the common picture."""
-    k = min(1.0, SURFACE_SIDE / max(max(s.shape) for s in shots))
-    size = (round(max(s.shape[1] for s in shots) * k), round(max(s.shape[0] for s in shots) * k))
-    win = cv2.createHanningWindow(size, cv2.CV_32F)
-    small = []
-    for n, s in enumerate(shots):
-        job.step(n / len(shots), "Laying the pictures on each other")
-        lum = luminance(picture(s)).astype(np.float32)
-        d = warp(soft(lum, shrink_blur(k)), _zoom(k), size, LINEAR, cv2.BORDER_REPLICATE)
-        d = cv2.GaussianBlur(d, (0, 0), 1.0) - cv2.GaussianBlur(d, (0, 0), 12.0)
-        small.append(d / (float(d.std()) or 1.0))
-    at = [np.zeros(2)]
-    for a, b in zip(small, small[1:]):
-        (dx, dy), _ = cv2.phaseCorrelate(a, b, win)
-        at.append(at[-1] + np.array([dx, dy]) / k)
-    mid = at[len(at) // 2]
-    for s, d in zip(shots, at):
-        d = d - mid
-        s.place = np.array([[1.0, 0.0, d[0]], [0.0, 1.0, d[1]]])

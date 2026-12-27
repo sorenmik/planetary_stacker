@@ -23,6 +23,7 @@ from .shots import CUBIC, LINEAR, Canvas, Ready, Recent, Shelf, Shot, make_ready
 
 ORBIT_ERROR = 0.04  # of the planet's radius: how far a moon may be from where the orbit says
 TOGETHER = 9  # so many pictures nearby say how far
+SLOW = 300.0  # seconds: the light on the globe changes so slowly that one drawing, made for a fixed moment, serves this long
 
 
 @dataclass
@@ -117,21 +118,17 @@ class Painter:
         pad = o.radius + 4 * self.light.blur + 3
         return max(0, int(o.cx - pad)), max(0, int(o.cy - pad)), min(w, int(o.cx + pad) + 2), min(h, int(o.cy + pad) + 2)
 
-    def _slow(self, to: PlanetView) -> tuple:
-        """The light on the globe changes so slowly that one drawing of it serves for many pictures."""
-        return round(to.outline.radius * 50), round(to.phase_angle * 20), round(to.tilt * 10), round(to.time / 1800)
-
-    def _make_shade(self, key) -> list[np.ndarray]:
-        to = key.view
-        x0, y0, x1, y1 = self._window(to)
+    def _make_shade(self, key: tuple) -> list[np.ndarray]:
+        step, x0, y0, x1, y1 = key
+        to = self.canvas.view_at(step * SLOW)
         near = to.with_outline(to.outline.moved(-x0, -y0))
         ks = self.light.k
         one = self.light.shade(near, (y1 - y0, x1 - x0), 0)
         return [one if c == 0 or ks[c] == ks[0] else self.light.shade(near, (y1 - y0, x1 - x0), c) for c in range(len(ks))]
 
-    def _make_still(self, key) -> np.ndarray:
+    def _make_still(self, step: int) -> np.ndarray:
         from ..geometry.saturn import static_mask
-        return static_mask(key.view, self.canvas.shape, self.light.blur)
+        return static_mask(self.canvas.view_at(step * SLOW), self.canvas.shape, self.light.blur)
 
     # ------------------------------------------------------------------ the picture
     def picture(self, time: float, parts: Sequence[tuple[int, float]]) -> np.ndarray:
@@ -171,13 +168,14 @@ class Painter:
             weight = np.float32(w) * (weight + np.float32(1e-4))
             total += surface * wide(weight)
             seen += weight
-        shades = self._shade(_Slowly((*self._slow(to), x0, y0, x1, y1), to))
+        step = round(time / SLOW)
+        shades = self._shade((step, x0, y0, x1, y1))
         total /= wide(seen)
         globe = total
         for c in range(n):
             globe[(...,) if n == 1 else (..., c)] *= shades[min(c, len(shades) - 1)]
         if ready[0][2].still is not None:
-            still = self._still(_Slowly(self._slow(to), to))
+            still = self._still(step)
             out = self._whole(ready, wide, shape) * wide(still) + out * wide(1.0 - still)
             globe = globe * wide(1.0 - still[y0:y1, x0:x1])
         out[y0:y1, x0:x1] += globe
@@ -221,20 +219,6 @@ class Painter:
             alpha = alpha * alpha * (3 - 2 * alpha)
             alpha = alpha if out.ndim == 2 else alpha[..., None]
             out[y0:y1, x0:x1] = out[y0:y1, x0:x1] * (1 - alpha) + acc * alpha
-
-
-@dataclass(frozen=True, eq=False)
-class _Slowly:
-    """A view under a name that only changes when the light on the globe does."""
-
-    name: tuple
-    view: PlanetView
-
-    def __hash__(self) -> int:
-        return hash(self.name)
-
-    def __eq__(self, other) -> bool:
-        return self.name == other.name
 
 
 def _light_ratio(view: PlanetView, to: PlanetView, f: MoonPlace, tx: float, ty: float, k: float = 0.9) -> float:

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import tracemalloc
 
 import cv2
@@ -58,6 +60,19 @@ def test_video(tmp_path, kind):
     pics = pictures()
     path = save.save_animation(tmp_path / "Jüpiter ø", pics, PLAY, kind)
     v = cv2.VideoCapture(str(path))
+    if kind == "webm":  # every picture once, with its own time
+        times = []
+        for i, _ in PLAY:
+            ok, img = v.read()
+            assert ok and cv2.PSNR(img, np.ascontiguousarray(pics[i][:, :W - 1, ::-1])) > 34
+            times.append(v.get(cv2.CAP_PROP_POS_MSEC))
+        assert not v.read()[0]
+        assert np.abs(np.array(times) - 1000 * np.cumsum([0, *(s for _, s in PLAY)])[:-1]).max() <= 1
+        v.release()
+        data = path.read_bytes()
+        k = data.find(b"\x49\x83\x42")
+        assert k > 0 and data[k + 3] >> 5 == 1
+        return
     assert abs(v.get(cv2.CAP_PROP_FPS) - 24) < 0.01
     got = []
     while True:
@@ -74,6 +89,16 @@ def test_video(tmp_path, kind):
     k = data.find(b"\x49\x83\x42")
     assert k > 0 and data[k + 3] >> 5 == 1  # the colours' rule (BT.601) is written down
     assert not list(tmp_path.glob("*part*"))
+
+
+@pytest.mark.skipif(not save.can_write_video(), reason="this OpenCV has no VP9")
+def test_video_says_nothing_on_the_screen(tmp_path):
+    """FFmpeg writes past Python, so only another process shows what the user would see."""
+    code = ("import sys, numpy as np\nfrom planetary_stacker.animate import save\n"
+            "p = [np.full((64, 64, 3), 40 * i, np.uint8) for i in range(3)]\n"
+            "for k in ('mp4', 'webm'):\n    save.save_animation(sys.argv[1] + '/a', p, [(0, .1), (1, .1), (2, .1)], k)\n")
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and done.stdout == done.stderr == ""
 
 
 def test_single_pictures(tmp_path):

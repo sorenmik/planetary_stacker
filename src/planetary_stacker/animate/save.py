@@ -75,7 +75,7 @@ def available() -> list[Format]:
 def can_write_video() -> bool:
     """Whether this OpenCV has the VP9 encoder. Tried once, with a tiny film."""
     with tempfile.TemporaryDirectory() as d:
-        path = str(Path(d) / "try.webm")
+        path = str(Path(d) / "try.mp4")
         w = cv2.VideoWriter(path, cv2.CAP_FFMPEG, cv2.VideoWriter_fourcc(*"vp09"), 10.0, (64, 64))
         ok = w.isOpened()
         if ok:
@@ -122,8 +122,12 @@ def save_animation(path: str | Path, pictures: Sequence[np.ndarray], play: Play,
     try:
         if format == "png":
             _write_pictures(part, deep or (lambda i: _unit(pictures[i])), play, job, path.stem, workers)
-        elif format in ("mp4", "webm"):
+        elif format == "mp4":
             _write_video(part, pictures, play, quality, job, workers)
+            _say_colours(part)
+        elif format == "webm":
+            _write_webm(part, pictures, play, quality, job, workers)
+            _say_colours(part)
         else:
             kind = {"webp": _Webp, "gif": _Gif, "apng": _Apng}[format]
             with open(part, "w+b") as out:
@@ -464,8 +468,8 @@ class _Gif:
 
 
 def _write_video(part: Path, pictures: Sequence[np.ndarray], play: Play, quality: int, job: Job, workers: int) -> None:
-    """VP9. Every picture of a video lasts equally long, so longer ones are repeated. Pictures that come up again are kept
-    meanwhile in a temporary file, packed without loss."""
+    """VP9, in the kind of file that the name says. Every picture of a video lasts equally long, so longer ones are repeated.
+    Pictures that come up again are kept meanwhile in a temporary file, packed without loss."""
     shortest = min(s for _, s in play)
     counts = [max(1, round(s / shortest)) for _, s in play]
     uses: dict[int, int] = {}
@@ -494,7 +498,7 @@ def _write_video(part: Path, pictures: Sequence[np.ndarray], play: Play, quality
                         store.write(data)
                 if writer is None:
                     size = (img.shape[1], img.shape[0])
-                    kind = cv2.VideoWriter_fourcc(*"vp09")
+                    kind = cv2.VideoWriter_fourcc(*("VP90" if part.suffix == ".ivf" else "vp09"))
                     writer = cv2.VideoWriter(str(part), cv2.CAP_FFMPEG, kind, 1.0 / shortest, size, params)
                     if not writer.isOpened():
                         raise ValueError("The video could not be started. Choose WebP, GIF or APNG.")
@@ -506,7 +510,78 @@ def _write_video(part: Path, pictures: Sequence[np.ndarray], play: Play, quality
             writer.release()
     if not part.exists() or part.stat().st_size == 0:
         raise OSError(f"The video could not be written to {part.parent}")
-    _say_colours(part)
+
+
+def _write_webm(part: Path, pictures: Sequence[np.ndarray], play: Play, quality: int, job: Job, workers: int) -> None:
+    """OpenCV cannot name VP9 in a WebM file without a complaint on the user's screen. So it writes the plainest kind of file
+    (IVF), and the packed pictures are put into a WebM here: Matroska, RFC 9559, as far as WebM uses it. Here each picture has a
+    time of its own, so none is repeated."""
+    with tempfile.TemporaryDirectory() as d:
+        raw = Path(d) / "film.ivf"
+        _write_video(raw, pictures, [(i, 1.0 / 24) for i, _ in play], quality, job, workers)
+        ms = ticks([s for _, s in play], 1e-3)
+        with open(raw, "rb") as f:
+            size = struct.unpack("<HH", f.read(32)[12:16])
+            at: list[tuple[int, int, bool]] = []  # (where it is, its length, can be shown without those before it)
+            while len(head := f.read(12)) == 12:
+                n = struct.unpack("<I", head[:4])[0]
+                at.append((f.tell(), n, f.read(1)[0] & 0x0C == 0))
+                f.seek(n - 1, os.SEEK_CUR)
+            if len(at) != len(play):
+                raise OSError("The video was not written completely")
+            with open(part, "wb") as out:
+                _put_into_webm(out, f, size, at, ms)
+
+
+def _ebml(name: int, body: bytes | int | float | str) -> bytes:
+    if isinstance(body, str):
+        body = body.encode()
+    elif isinstance(body, float):
+        body = struct.pack(">d", body)
+    elif isinstance(body, int):
+        body = body.to_bytes(max(1, (body.bit_length() + 7) // 8), "big")
+    return name.to_bytes((name.bit_length() + 7) // 8, "big") + _length(len(body)) + body
+
+
+def _length(n: int) -> bytes:
+    return (n | 1 << 56).to_bytes(8, "big")
+
+
+def _put_into_webm(out, raw, size: tuple[int, int], at: list[tuple[int, int, bool]], ms: list[int]) -> None:
+    starts = np.concatenate([[0], np.cumsum(ms)]).tolist()
+    groups: list[list[int]] = []  # each begins with a key picture, or after half a minute (the times inside are 16 bits)
+    for n, (_, _, key) in enumerate(at):
+        if key or starts[n] - starts[groups[-1][0]] > 30000:
+            groups.append([])
+        groups[-1].append(n)
+    colour = _ebml(0x55B1, 6) + _ebml(0x55B9, 1) + _ebml(0x55BA, 13) + _ebml(0x55BB, 1)  # BT.601 out of sRGB, 16..235
+    video = _ebml(0xB0, size[0]) + _ebml(0xBA, size[1]) + _ebml(0x55B0, colour)
+    track = _ebml(0xD7, 1) + _ebml(0x73C5, 1) + _ebml(0x83, 1) + _ebml(0x9C, 0) + _ebml(0x86, "V_VP9") + _ebml(0xE0, video)
+    info = _ebml(0x2AD7B1, 1000000) + _ebml(0x4489, float(starts[-1])) + _ebml(0x4D80, "Planetary Stacker") \
+        + _ebml(0x5741, "Planetary Stacker")
+    before = _ebml(0x1549A966, info) + _ebml(0x1654AE6B, _ebml(0xAE, track))
+    heads = [_ebml(0xE7, starts[g[0]]) for g in groups]
+    sizes = [len(h) + sum(1 + 8 + 4 + at[n][1] for n in g) for h, g in zip(heads, groups)]
+
+    def cues(first: int) -> bytes:
+        body, pos = b"", first
+        for g, s in zip(groups, sizes):
+            place = _ebml(0xF7, 1) + _ebml(0xF1, pos.to_bytes(8, "big"))
+            body += _ebml(0xBB, _ebml(0xB3, starts[g[0]]) + _ebml(0xB7, place)) if at[g[0]][2] else b""
+            pos += 12 + s
+        return _ebml(0x1C53BB6B, body)
+    before += cues(len(before) + len(cues(0)))
+    kind = _ebml(0x4286, 1) + _ebml(0x42F7, 1) + _ebml(0x42F2, 4) + _ebml(0x42F3, 8)
+    kind += _ebml(0x4282, "webm") + _ebml(0x4287, 4) + _ebml(0x4285, 2)
+    out.write(_ebml(0x1A45DFA3, kind) + b"\x18\x53\x80\x67" + _length(len(before) + sum(12 + s for s in sizes)) + before)
+    for head, g, s in zip(heads, groups, sizes):
+        out.write(b"\x1F\x43\xB6\x75" + _length(s) + head)
+        for n in g:
+            pos, length, key = at[n]
+            raw.seek(pos)
+            when = struct.pack(">hB", starts[n] - starts[g[0]], 0x80 if key else 0)
+            out.write(b"\xA3" + _length(4 + length) + b"\x81" + when)
+            out.write(raw.read(length))
 
 
 def _say_colours(path: Path) -> None:
