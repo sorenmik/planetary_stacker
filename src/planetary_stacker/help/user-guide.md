@@ -51,8 +51,9 @@ opened. Delete the folder when you no longer want it.
 * At the bottom: how far the work is, and the messages: what was found, what was saved and where, and what went wrong.
 * On the right: ten tabs, in the order of the work.
 
-**Undo** and **Redo** go back and forth through your changes. **Night mode** turns everything red, for your eyes at the
-telescope. The keyboard shortcuts are on their own page of this Help window (key F1).
+**Undo** and **Redo** go back and forth through your changes. When you close the window or open another night while pictures
+have changes that are not saved, the program asks first: **Save**, **Don't save** or **Cancel**. **Night mode** turns
+everything red, for your eyes at the telescope. The keyboard shortcuts are on their own page of this Help window (key F1).
 
 ### The timeline
 
@@ -70,8 +71,16 @@ dashed line shows how high the planet stood, when the program knows where the te
 | Blue | Stacked, but with other settings than now |
 | Red | Clouds, over-exposed, cut off or another problem. Rest the pointer on it to read which |
 
+Each block also carries a small sign, so that night mode, where every colour is red, tells them apart: ✓ stacked, … being
+worked on, ↻ stacked with other settings, ! a problem.
+
 Click a block to see the recording. Drag over several, or hold Ctrl and click, to choose them for derotation or an animation.
 Long breaks are folded together.
+
+What was made of several recordings has its own thin row below the blocks, **Made of them**: a bar from the first to the last
+recording that went into a derotated picture, a mosaic, a colour picture from filters or an animation. Rest the pointer on a
+bar to read which recordings it was made of. Click it to see the picture, to change it on the **Sharpen** and **Colour** tabs
+and to save it. The bars are there again when you open the night another day.
 
 ### Live: while you record
 
@@ -120,6 +129,9 @@ press **AUTO** to go back.
 **Which frames** decides how many of the frames are used, the sharpest first.
 
 * **Auto**: several stacks are made from more and fewer frames in one go, and the best one is kept.
+* The percent count for each part of the picture, not for the whole frame: every part is made of the frames in which *it* was
+  sharpest. So the message "the best 25 % of each part of the picture: 76 of 120 frames in all" means that every part comes
+  from its 30 best frames, and that 76 different frames gave at least one part.
 * **By hand** and **Use**: you say how many percent. The keys P and Shift + P change it too.
 
 The upper graph shows all frames, sorted from sharp to blurred. Drag its line to choose. The lower graph shows the same frames
@@ -157,7 +169,8 @@ The air bends the picture, each place differently. So the picture is aligned in 
   in a folder called `flats`, `darks` or `calibration` there, and in the folders of the days before and after. They are used
   only when they fit: the same camera, gain, binning and place on the sensor, and for a dark the same exposure. The card says
   what was used, or why not.
-* **This stack**: **▶ Stack it now** does the same as **▶ This one**.
+* **This stack**: the button here is the same as the one at the top, with the same words: **▶ This one**, or "▶ These 3" when
+  several recordings are chosen.
 
 ### Derotate
 
@@ -166,7 +179,7 @@ nothing is smeared. Choose the recordings on the timeline first.
 
 * **What to add up**: **Better recordings count more** weighs them by their sharpness and noise. **Leave out clouds and very
   poor seeing** drops recordings with a problem, and those with a seeing of more than 1.6 times the usual one.
-* **Turn to**: **Time (UT)** is the moment the picture will show. By itself it is the middle. **Facing us** tells the longitude
+* **Turn to**: **Time (UTC)** is the moment the picture will show. By itself it is the middle. **Facing us** tells the longitude
   in the middle of the disk then.
 * **The planet in the picture**: **Outline** is the disk as it was found. **North** and **Mirrored** come from Planetary Imager.
   Without them they are found from the way the detail moves from one recording to the next. Correct them here when they are
@@ -247,9 +260,11 @@ when a version shows more than the frames contain.
 * **Play**: **Speed** in pictures a second. **At the end**: **There and back**, **Begin again** or **Pause, then begin again**.
 * **The same look in every picture**: **One sharpening for all**, **Even out brightness and colour**, **Fill in recordings lost
   to clouds**, **Hold the planet still, north up**. Leave them on, and nothing flickers or trembles.
-* **Written on the picture**: **Date and time (UT)**, **Central meridian**, **Moons' names**, **Telescope and camera**.
-* **Save as**: **▶ Put it together** makes the film and plays it (Space: pause). **File** and **Size** say what is written.
-  **Save animation** writes the film, **Save the pictures** every single picture as a 16-bit PNG.
+* **Written on the picture**: **Date and time (UTC)**, **Central meridian**, **Moons' names**, **Telescope and camera**.
+* **Do it**: **▶ Put it together** makes the film and plays it (Space: pause).
+* **Save as**: **File** and **Size** say what is written: the size is the longer side of the film in pixels at most.
+  **Save animation** writes the film, **Save the pictures** every single picture as a 16-bit PNG. The line below names the
+  files and their folder, and **Open the folder** shows them.
 
 **Speed**, **At the end** and **File** count at once. Everything else is part of the pictures: after a change the tab says so,
 and **▶ Put it together again** uses it.
@@ -268,10 +283,14 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
   compared. Or they are **Found for every recording**.
 * **By itself**: **Watch the folder: process what is new** works on every recording as soon as it is finished. **Slow down while
   Planetary Imager records** leaves the computer to the camera. **Shut the computer down at the end** asks a last time for one
-  minute.
+  minute, and is off again the next time you start the program. It cannot be chosen while the folder is watched, because
+  watching has no end. The computer stays on while pictures have changes that are not saved.
 * **Where**: **Results** are written beside the recordings or in another folder, which **Change…** chooses. **Keep** says
   whether the stacks stay. **The page about the night** is a page for your browser with the pictures, the seeing and what went
   wrong.
+
+The finished pictures of the chosen object are shown below the table as they are made. Click one to open it in the program,
+to look at it and to change it. An animation opens in the computer's own player.
 
 ### Save
 
@@ -363,9 +382,9 @@ A star diagonal mirrors the picture. Left and right are then exchanged, and no t
 The time matters for derotation, for the longitudes and for the moons.
 
 * The program checks the times in the file. When it had to correct or guess something, a message says so.
-* Choose the recording and **The time it was recorded…** in the menu behind **⚙**. Type the middle of the recording in UT. The
+* Choose the recording and **The time it was recorded…** in the menu behind **⚙**. Type the middle of the recording in UTC. The
   other chosen recordings move with it.
-* One hour off is nearly always summer time: the recording program wrote local time as if it were UT.
+* One hour off is nearly always summer time: the recording program wrote local time as if it were UTC.
 
 ### The program names the wrong planet, or none
 
@@ -416,9 +435,10 @@ and focal length takes them out.
 
 ## 7. The files it writes
 
-Results go into a folder called `stacked` beside the recordings, or into the folder you chose. A file that is there already is
-never replaced: the new one gets `_2`, `_3` and so on at the end of its name. Only the page about the night and the list of what
-is finished are written anew by the next run.
+Results go into a folder called `stacked` beside the recordings, or into the folder you chose. In a folder of your own they are
+sorted as the recordings are: a folder for each object, and in it one for each night. A file that is there already is never
+replaced: the new one gets `_2`, `_3` and so on at the end of its name. Only the page about the night and the list of what is
+finished are written anew by the next run.
 
 | File | What is in it |
 |---|---|
@@ -469,7 +489,9 @@ then:
 ## 9. Recipes and settings
 
 A recipe is a set of settings for one object with one telescope and camera. **Auto** in the **Recipe** list uses the one that
-suits the object. The program brings one for every planet, the Moon and the Sun.
+suits the object. The program brings one for every planet, the Moon and the Sun. After **▶ Whole night** the list says "The
+night's look" and the values carry the mark NIGHT: they were found on the best recording of the object and used for all of
+them. Nobody typed them.
 
 In the menu behind **⚙**:
 
@@ -541,6 +563,6 @@ A run of the whole night that was stopped goes on where it was. Finished work is
 | Central meridian | The longitude in the middle of the disk |
 | Rotation limit | How long one recording may last before the planet's rotation smears its finest detail |
 | Scale | How much sky one pixel shows, in arc seconds |
-| UT | Universal Time, the same everywhere on Earth. Recordings and pictures use it |
+| UTC | Universal time, the same everywhere on Earth. Recordings and pictures use it |
 
 How all this is done, and how well, is on the page [How it works](how-it-works.md).

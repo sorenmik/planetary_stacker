@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from .widgets import BAD_RED, OK_GREEN, note, style, tip
 
-HEADS = ("", "", "Object", "Time (UT)", "Recorded", "Size", "Becomes", "Takes about", "Progress")
+HEADS = ("", "", "Object", "Time (UTC)", "Recorded", "Size", "Becomes", "Takes about", "Progress")
 ON, THUMB, OBJECT, TIME, RECORDED, SIZE, BECOMES, TAKES, PROGRESS = range(9)
 SMALL = 112  # px: a finished picture
 
@@ -131,7 +131,8 @@ class BatchView(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 8, 14, 8)
         lay.setSpacing(4)
-        lay.addWidget(self._head("TO DO"))
+        self.todo_head = self._head("TO DO")
+        lay.addWidget(self.todo_head)
         self.table = t = QTableWidget(0, len(HEADS))
         t.setHorizontalHeaderLabels(HEADS)
         t.verticalHeader().hide()
@@ -201,6 +202,9 @@ class BatchView(QWidget):
             self._fill(k, r)
         self._filling = False
         self.about.setText(self._about(plan))
+        pieces = plan.pieces if plan is not None else []
+        self.todo_head.setText("BEING MADE" if self.session.running else
+                               "ALL DONE" if pieces and all(p.ended for p in pieces) else "TO DO")
         self._show_finished()
 
     def _select(self) -> None:
@@ -351,5 +355,6 @@ class BatchView(QWidget):
         todo = [p for p in plan.pieces if not p.ended]
         if not todo:
             return "Done: everything in this night is made", ""
-        return (f"{len(todo)} piece{'s' if len(todo) != 1 else ''} of work, about {time_text(plan.seconds)}. Press “Whole night” to begin",
+        return (f"{len(todo)} piece{'s' if len(todo) != 1
+                                    else ''} of work, about {time_text(plan.seconds)}. Press “Whole night” to begin",
                 f"results: about {size_text(plan.bytes)}")

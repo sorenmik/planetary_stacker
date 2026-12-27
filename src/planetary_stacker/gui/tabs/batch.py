@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import backend
-from ..widgets import button, check, combo, note, pick, small, tick
+from ..widgets import button, check, combo, note, pick, small, tick, tip
 from .base import Tab
 
 FOLDER = "folder"
@@ -49,7 +49,7 @@ class BatchTab(Tab):
                           "Uses fewer processor cores and makes pauses, so that no frame is lost.", s.slow_down,
                           lambda on: self._set("slow_down", on))
         self.off = check("Shut the computer down at the end",
-                         "When everything is finished. You can still say no within a minute.", s.shut_down,
+                         "When everything is finished, this time only. You can still say no within a minute.", s.shut_down,
                          lambda on: self._set("shut_down", on))
         for w in (self.watch, self.slow, self.off):
             c.add(w)
@@ -113,6 +113,9 @@ class BatchTab(Tab):
         for w, on in ((self.watch, s.watch), (self.slow, s.slow_down), (self.off, s.shut_down)):
             tick(w, on)
         self.watch.setEnabled(backend.has("night.watch") and not self.session.running)
+        self.off.setEnabled(not s.watch)
+        tip(self.off, "When everything is finished, this time only. You can still say no within a minute." if not s.watch else
+            "Not while the folder is watched: that goes on until you press Stop, so there is no end to shut down at.")
         for w in (*self.makes, self.look, self.where, self.keep, self.change):  # (the night that runs has taken them already)
             w.setEnabled(not self.session.running)
 

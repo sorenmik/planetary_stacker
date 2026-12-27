@@ -495,7 +495,7 @@ def _set_time(st: Stack, mid: float, before: float | None, source: str) -> None:
 
 
 def read_time(text: str, like: float | None) -> float:
-    """What the user typed as a time (UT), as UTC seconds: "2026-12-26 21:51:30", or without the date or the seconds
+    """What the user typed as a time (UTC), as UTC seconds: "2026-12-26 21:51:30", or without the date or the seconds
     ("21:51.5"). like: a time of the day that is meant when there is no date."""
     m = re.fullmatch(r"\s*(?:(\d{4})-(\d\d?)-(\d\d?)[ T]+)?"  # the date
                      r"(\d\d?):(\d\d?)(?::(\d\d?(?:\.\d+)?)|(\.\d+))?\s*(?:UTC?|Z)?\s*", text, re.IGNORECASE)
@@ -505,7 +505,7 @@ def read_time(text: str, like: float | None) -> float:
         day = datetime(int(m[1]), int(m[2]), int(m[3])) if m[1] else datetime.fromtimestamp(like, timezone.utc)
         t = datetime(day.year, day.month, day.day, int(m[4]), int(m[5]), tzinfo=timezone.utc).timestamp()
     except ValueError:
-        raise PlainError(f"“{text}” is not a time. Write it like 2026-12-26 21:51:30, in UT") from None
+        raise PlainError(f"“{text}” is not a time. Write it like 2026-12-26 21:51:30, in UTC") from None
     t += float(m[6]) if m[6] else 60 * float(m[7]) if m[7] else 0.0
     if m[1] is None:  # (the nearest one: 00:10 typed for a recording of 23:58 is the next day)
         t += 86400 * round((like - t) / 86400)
@@ -617,7 +617,17 @@ def _as_screen(a: np.ndarray) -> np.ndarray:
     return a if a.dtype == np.uint8 else cv2.convertScaleAbs(np.clip(np.ascontiguousarray(a), 0, 1), alpha=255)
 
 
-def layer_sizes(stack: Stack) -> list[float]:
+def frames_text(st: Stack, made_with=None, measured=None, bold: bool = False) -> str:
+    """ "its best 25 % in each part of the picture: 76 of 120 frames in all". Every alignment patch takes its own sharpest
+    frames, so more different frames are in the stack than the percentage says."""
+    used = f"<b>{st.frames_used:,}</b>" if bold else f"{st.frames_used:,}"
+    percent = getattr(made_with, "percent", None) or getattr(measured, "percent", None)
+    if not percent or not st.frames_total or st.frames_used <= round(percent / 100 * st.frames_total) + 1:
+        return f"{used} of {st.frames_total:,} frames"
+    return f"the best {percent:.0f} % of each part of the picture: {used} of {st.frames_total:,} frames in all"
+
+
+def layer_sizes(stack: Stack | None = None) -> list[float]:
     """The detail sizes of the six layers, px of the stack."""
     try:
         sizes = getattr(part("finish.finish", "Sharpening"), "LAYER_SIZES", None) or getattr(part("finish.layers", "Layers"),
@@ -658,10 +668,13 @@ def lines_on(outline: Outline | None, object_key: str | None, time: float | None
 # -- files -------------------------------------------------------------------------------------------
 
 
-def results_folder(recording: Path, settings) -> Path:
-    if settings.results == "folder" and settings.results_folder:
-        return Path(settings.results_folder)
-    return part("pipeline", "Saving").results_folder(recording)
+def results_folder(recording: Path, settings, night=None) -> Path:
+    """Where what is made from a recording goes: the same place for this one, derotated, mosaic, animation and the whole
+    night (night.plan.results_for). night: the scan the recording is in, for the folders of a results folder of one's own."""
+    results = settings.results_folder if settings.results == "folder" and settings.results_folder else None
+    if has("night.plan"):
+        return part("night.plan", "Saving").results_for(recording, results, night)
+    return Path(results) if results else part("pipeline", "Saving").results_folder(recording)
 
 
 def open_stack(path: Path) -> tuple[Stack, Any, dict]:
@@ -681,6 +694,53 @@ def open_stack(path: Path) -> tuple[Stack, Any, dict]:
         return Stack.load(path), None, {}
     except (KeyError, ValueError, zipfile.BadZipFile) as e:
         raise PlainError(f"{path.name} is not a stack of this program") from e
+
+
+SEVERAL = ("derotated", "mosaic", "colour")  # what is made from several recordings
+
+
+def made_kind(head: dict, path: Path) -> str:
+    """What a project file holds, by its head: "derotated", "mosaic", "colour" (from R, G and B), or "stack" (one
+    recording)."""
+    what = head.get("kind") or (head.get("night") or {}).get("what")
+    if what in SEVERAL:
+        return what
+    if len(head.get("sources") or []) > 1:
+        return "mosaic" if "mosaic" in path.stem.lower() else "derotated"
+    return "stack"
+
+
+def night_look(head: dict) -> bool:
+    """The whole night gave this picture the look it found on the object's best recording."""
+    return bool((head.get("night") or {}).get("look"))
+
+
+def made_from_several(folders: Sequence[Path]) -> list[dict]:
+    """What lies in these folders of results and was made from several recordings: {"file", "kind", "sources" (file names)
+    or "times" ("21:39:20" of each recording of a film), "made" (when, seconds)}. Only the heads of the files are read."""
+    pipe, out = part("pipeline", "Opening a picture again"), []
+    for folder in dict.fromkeys(Path(f) for f in folders):
+        if not folder.is_dir():
+            continue
+        for f in sorted(folder.glob(f"*{PROJECT}")):
+            try:
+                head = pipe.read_project_head(f)
+            except (KeyError, ValueError, OSError, zipfile.BadZipFile):
+                continue
+            kind = made_kind(head, f)
+            if kind in SEVERAL:
+                out.append({"file": f, "kind": kind, "sources": [str(s) for s in head.get("sources") or []],
+                            "made": float(head.get("made") or 0.0)})
+        for f in sorted(folder.glob("*animation*.json")):
+            film = f.with_suffix("")
+            try:
+                about = json.loads(f.read_text(encoding="utf-8"))
+                times = [str(r.get("name", "")) for r in about.get("recordings", [])]
+                if film.exists() and len(times) > 1:
+                    out.append({"file": film, "kind": "film", "times": times, "made": f.stat().st_mtime})
+            except (ValueError, OSError, AttributeError):
+                continue
+    return out
 
 
 def make_recipe(object_key: str | None, stack: StackSettings, finish: FinishSettings, name: str = "") -> Any:
@@ -738,9 +798,10 @@ def winjupos_name(object_key: str | None, time: float | None, tag: str = "") -> 
 
 
 def save_results(stack: Stack, picture: Picture | None, recipe, sources: Sequence[Path], folder: Path, stem: str,
-                 keep: Sequence[str], named: tuple[bool, bool, bool] | None = None) -> list[Path]:
+                 keep: Sequence[str], named: tuple[bool, bool, bool] | None = None, kind: str = "") -> list[Path]:
     """keep: "project", "stack" and "picture", or a picture's kind of file (FORMATS). All get the same new name; nothing is
-    replaced. named: a second picture of the Moon with (the names of craters, the grid, the scale)."""
+    replaced. named: a second picture of the Moon with (the names of craters, the grid, the scale). kind: what it is, when
+    it was made from several recordings ("derotated", "mosaic"): the project file remembers it."""
     pipe = part("pipeline", "Saving")
     keep = ["picture" if k == "png16" else k for k in keep]
     others = [k for k in keep if k in FORMATS]
@@ -749,7 +810,8 @@ def save_results(stack: Stack, picture: Picture | None, recipe, sources: Sequenc
     while pipe.free_stem(folder, stem) != stem or any((folder / f"{stem}{FORMATS[k]}").exists() for k in others):
         n += 1
         stem = f"{name}_{n}"
-    pipe.write_results(made, recipe, folder, stem, tuple(k for k in keep if k not in FORMATS))
+    pipe.write_results(made, recipe, folder, stem, tuple(k for k in keep if k not in FORMATS),
+                       {"kind": kind} if kind in SEVERAL else None)
     files = [Path(p) for p in made.files.values()]
     save = part("io.save", "Saving") if others else None
     for k in others:
@@ -906,10 +968,11 @@ class Film:
     notes: list[str] = field(default_factory=list)
     sources: list[Path] = field(default_factory=list)
     of: Any = None  # animate.make's own
+    saved: list[Path] = field(default_factory=list)  # the files (or folders of pictures) written of it
 
     def title(self, i: int) -> str:
         t = datetime.fromtimestamp(self.times[i], timezone.utc)
-        return f"{body_name(self.object)} · {t:%Y-%m-%d %H:%M} UT".strip(" ·")
+        return f"{body_name(self.object)} · {t:%Y-%m-%d %H:%M} UTC".strip(" ·")
 
 
 def make_film(stacks: list[Stack], finish: FinishSettings, settings, job: Job, body: str | None) -> Film:

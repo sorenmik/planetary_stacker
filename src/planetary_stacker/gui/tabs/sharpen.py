@@ -82,6 +82,8 @@ class SharpenTab(Tab):
                              "measured on the planet's edge and on the detail.", step=0.02, decimals=2, suffix="″")
         self.blur.changed.connect(lambda x: self.session.change("Blur", finish={"psf_fwhm": x}))
         c.field("Blur", self.blur)
+        # (the usual remarks are never cut off; a longer one is, with the whole text as its tooltip)
+        self.blur.note.setMinimumWidth(self.fontMetrics().horizontalAdvance("measured on the detail") + 8)
         self.method = combo((("Deconvolution, then layers", "wiener"), ("Deconvolution in steps (Richardson-Lucy)",
                                                                         "richardson-lucy"),
                              ("Layers only", "none")),
@@ -327,6 +329,8 @@ class SharpenTab(Tab):
             return
         pic = p.picture if p is not None else None
         scale = p.stack.scale if p is not None and p.stack is not None else None
+        if p is not None and p.stack is None and p.meta.get_value("scale"):  # (not stacked yet: as it will be)
+            scale = p.meta.get_value("scale") / (p.stack_settings.enlarge or 1.0)
         unit = "″" if scale else "px"
         self.how.set(s.auto)
         self.strength.set(s.strength)
@@ -378,7 +382,7 @@ class SharpenTab(Tab):
         self.eye_detail_card.setVisible(graph)
 
     def _show_layers(self, p, scale: float | None) -> None:
-        sizes = backend.layer_sizes(p.stack) if p is not None and p.stack is not None else [2.0 * 2 ** k for k in range(LAYERS)]
+        sizes = backend.layer_sizes(p.stack if p is not None else None)  # (the same before and after stacking)
         layers = self._layers_now()
         most = max(a for a, _d in layers)  # (what the program found can lie beyond the usual 5)
         for k in range(LAYERS):

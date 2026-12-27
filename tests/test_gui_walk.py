@@ -56,7 +56,7 @@ def test_a_save_that_fails_keeps_the_picture(app, window, tmp_path):
     w.settings.results_folder = str(tmp_path / "results")
     w.save_tab.save()
     assert pump(app, 1, lambda: not p.unsaved) and ready(app, w)
-    assert list((tmp_path / "results").glob("*.png")) and "this did not work" not in w.line.line.text
+    assert list((tmp_path / "results").rglob("*.png")) and "this did not work" not in w.line.line.text
 
 
 def test_save_pressed_twice_writes_once(app, window, night):
@@ -350,3 +350,187 @@ def test_the_boxes_of_the_mosaic_tab_show_what_they_say(app, window):
     w.mosaic.show_them.click()
     assert w.view.marks.tiles and w.view.show_marks, "a ticked box shows its tiles"
     p.kind = "recording"
+
+
+def test_changes_that_are_not_saved_are_asked_about_before_closing(app, window):
+    w = window
+    asked = []
+    w.ask_unsaved = lambda n: asked.append(n) or "cancel"
+    p = stacked(app, w)
+    assert pump(app, 1, lambda: not p.unsaved) and not w.unsaved(), log(w)  # (saved by itself after stacking)
+    w.session.change("Gamma", finish={"gamma": 0.8})
+    assert ready(app, w) and w.unsaved() == [p]
+    w.close()
+    assert asked == [1] and w.isVisible(), "Cancel keeps the window"
+    w.open_paths([str(p.path.parent.parent)])  # another folder: the same question, and Cancel keeps the night
+    assert asked == [1, 1] and w.session.current is p
+    w.ask_unsaved = lambda n: asked.append(n) or "save"
+    files = len(list(p.project.parent.glob("*.stacker")))
+    w.close()
+    assert pump(app, 1, lambda: not w.isVisible(), patience=30), log(w)
+    assert asked == [1, 1, 1] and len(list(p.project.parent.glob("*.stacker"))) == files + 1, "Save writes it, then closes"
+
+
+def test_nothing_is_asked_when_nothing_changed(app, window):
+    w = window
+    asked = []
+    w.ask_unsaved = lambda n: asked.append(n) or "cancel"
+    stacked(app, w)
+    assert pump(app, 1, lambda: not w.unsaved())
+    w.close()
+    assert not asked and not w.isVisible()
+
+
+@pytest.mark.slow
+def test_what_was_made_of_several_recordings_has_its_place_on_the_timeline(app, window, night):
+    w, s = window, window.session
+    w.show_tab(w.derotate)
+    s.choose(s.order[:3])
+    w.derotate.go.click()
+    assert pump(app, 1, lambda: s.current is not None and s.current.kind == "derotated" and w.work.idle(), patience=100), log(w)
+    assert [m.kind for m in w.timeline.made] == ["derotated"] and w.timeline.current_made == s.current_key
+    made = w.timeline.made[0]
+    tip = w.timeline.tip_for_made(made)
+    assert "From 3 recordings" in tip and "Click to see it" in tip, tip
+    assert w.timeline.made_rects() and w.timeline.sizeHint().height() > 0
+    w.save_tab.save()
+    assert pump(app, 1, lambda: not s.current.unsaved and w.work.idle(), patience=30), log(w)
+    s.show(s.order[0])
+    assert ready(app, w) and w.timeline.current_made == ""
+    w.show_made(made.key)
+    assert ready(app, w) and s.current.kind == "derotated"
+    # another day: the folder is opened again, and the bar is there, from its file
+    w2 = make(app, measure_at_once=False)
+    try:
+        w2.open_paths([str(night)])
+        assert pump(app, 1, lambda: w2.session.current is not None and w2.work.idle() and w2.timeline.made, patience=30), log(w2)
+        again = w2.timeline.made[0]
+        assert again.kind == "derotated" and abs(again.first - made.first) < 5 and abs(again.last - made.last) < 5
+        w2.show_made(again.key)
+        assert pump(app, 1, lambda: w2.session.current.kind == "derotated" and w2.work.idle(), patience=30), log(w2)
+        assert len(w2.session.current.sources) == 3 and "3 recordings" in w2.line.line.text, w2.line.line.text
+        assert len(w2.timeline.made) == 1, "the opened picture and its file are one bar"
+    finally:
+        tools.gone(app, w2)
+
+
+def test_the_frames_of_a_stack_are_said_as_the_quality_tab_counts_them():
+    from types import SimpleNamespace
+
+    from planetary_stacker.gui import backend
+    st = SimpleNamespace(frames_used=76, frames_total=120)
+    said = backend.frames_text(st, SimpleNamespace(percent=25.0))
+    assert said == "the best 25 % of each part of the picture: 76 of 120 frames in all"
+    assert backend.frames_text(SimpleNamespace(frames_used=30, frames_total=120), SimpleNamespace(percent=25.0)) == "30 of 120 frames"
+    assert backend.frames_text(st) == "76 of 120 frames"
+
+
+def test_the_whole_night_has_no_colour_of_its_own(app, window):
+    from planetary_stacker.gui import progress
+    assert "night" not in progress.GROUND, "red is for what failed"
+    w = window
+    w.run_night()
+    assert pump(app, 1, lambda: w.line.line.text.startswith("● ")), w.line.line.text
+    assert w.line.line.kind == "working"
+    w.stop()
+    assert ready(app, w)
+
+
+def test_the_button_on_the_stack_tab_says_what_the_one_at_the_top_says(app, window):
+    w, s = window, window.session
+    w.show_tab(w.stacking)
+    assert w.stacking.go.text() == w.this_b.text() == "▶ This one"
+    s.choose(s.order[:3])
+    pump(app, 0.2)
+    assert w.stacking.go.text() == w.this_b.text() == "▶ These 3"
+    assert w.this_b.text() in w.line.line.text, w.line.line.text
+
+
+def test_values_of_the_nights_look_are_not_called_by_hand(app, window):
+    from dataclasses import replace
+    w = window
+    p = stacked(app, w)
+    p.finish_settings = replace(p.finish_settings, psf_fwhm=2.5, gamma=0.9)
+    p.given, p.night_look = replace(p.finish_settings), True
+    w.show_tab(w.colour)
+    w.show_tab(w.sharpen)
+    w._settings_changed()
+    pump(app, 0.3)
+    assert w.sharpen.blur.badge.text() == "NIGHT" and "look" in w.sharpen.blur.badge.toolTip()
+    assert w.recipe_box.currentText() == "The night's look"
+    w.session.change("Blur", finish={"psf_fwhm": 3.0})
+    pump(app, 0.3)
+    assert w.sharpen.blur.badge.text() == "BY HAND"
+
+
+def test_a_folder_that_cannot_be_read_is_not_kept_in_the_list(app, tmp_path):
+    w = make(app)
+    try:
+        (tmp_path / "broken").mkdir()
+        (tmp_path / "broken" / "2026-12-26-2101_0-Jupiter.ser").write_bytes(b"not a recording")
+        w.open_paths([str(tmp_path / "broken")])
+        assert pump(app, 1, lambda: w.work.idle(), patience=20)
+        assert not [r for r in w.settings.recent if "broken" in r], w.settings.recent
+    finally:
+        tools.gone(app, w)
+
+
+def test_the_layers_have_the_same_sizes_before_and_after_stacking(app, window):
+    w = window
+    w.show_tab(w.sharpen)
+    pump(app, 0.3)
+    labels = [x.text() for x in w.sharpen.sizes]
+    stacked(app, w)
+    pump(app, 0.5)
+    after = [x.text() for x in w.sharpen.sizes]
+    assert labels[0].endswith("″"), "the scale is known before stacking: no pixels"
+    assert labels and labels == after, (labels, after)
+
+
+def test_the_computer_is_not_shut_down_over_changes_that_are_not_saved(app, window, monkeypatch):
+    from planetary_stacker.gui import main_window
+    w, asked = window, []
+    monkeypatch.setattr(main_window.subprocess, "Popen", lambda *a, **k: asked.append(a))
+    monkeypatch.setattr(main_window.QMessageBox, "exec", lambda self: asked.append("box") or 0)
+    p = stacked(app, w)
+    w.session.change("Gamma", finish={"gamma": 0.8})
+    assert ready(app, w) and w.unsaved() == [p]
+    w.shut_down()
+    assert not asked and "stays on" in log(w) and w.isVisible()
+
+
+def test_watching_the_folder_does_not_end_in_a_shut_down(app, window, monkeypatch):
+    from planetary_stacker.gui import backend
+    w, ends = window, []
+    monkeypatch.setattr(backend, "watch", lambda *a, **k: None)  # (as if Stop had been pressed while it watched)
+    w.show_tab(w.batch)
+    w.settings.watch = True
+    w.batch.refresh()
+    assert not w.batch.off.isEnabled() and "Stop" in w.batch.off.toolTip()
+    w.session.run_night(ends.append)
+    assert pump(app, 1, lambda: bool(ends), patience=120), log(w)
+    assert ends == [False] and ready(app, w)
+    w.settings.watch = False
+    w.batch.refresh()
+    assert w.batch.off.isEnabled()
+
+
+def test_a_film_made_twice_is_one_bar_and_its_recordings_are_found_by_their_times():
+    from types import SimpleNamespace
+
+    from planetary_stacker.gui import session
+    day = 1798243200.0  # (a midnight, UTC)
+    pieces = [SimpleNamespace(key=f"r{k}", time=day + 21 * 3600 + 240 * k) for k in range(4)]
+    found = session._at_times(pieces, ["21:00:02", "21:04:00", "21:04:01", "not a time", "23:00:00"])
+    assert [p.key for p in found] == ["r0", "r1"]
+    assert session._same("film", pieces) == session._same("film", [pieces[0], pieces[3]]), "one in clouds left out"
+    assert session._same("derotated", pieces) != session._same("derotated", [pieces[0], pieces[3]])
+
+
+def test_shutting_down_is_not_remembered(monkeypatch, tmp_path):
+    from planetary_stacker.gui import settings
+    monkeypatch.setattr(settings, "config_dir", lambda: tmp_path)
+    s = settings.Settings(shut_down=True, slow_down=False)
+    assert s.save() == ""
+    again = settings.Settings.load()
+    assert not again.shut_down and not again.slow_down

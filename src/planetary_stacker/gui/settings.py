@@ -93,6 +93,7 @@ class Settings:
             if v is not None and (f.name == "view_zoom" or isinstance(v, type(getattr(s, f.name)))
                                   or (isinstance(v, int) and isinstance(getattr(s, f.name), float))):
                 setattr(s, f.name, v)
+        s.shut_down = False  # meant for the one night it was ticked for: never a computer that goes off by surprise
         return s
 
     def save(self) -> str:

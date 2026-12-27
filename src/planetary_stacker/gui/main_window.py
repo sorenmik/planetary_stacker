@@ -49,7 +49,7 @@ from .tabs.quality import QualityTab
 from .tabs.save import SaveTab
 from .tabs.sharpen import SharpenTab
 from .tabs.stack import StackTab
-from .timeline import Block, Timeline
+from .timeline import Block, Made, Timeline
 from .widgets import button, combo, copy_tips_to_labels, elided_path, style, tip, wheel_scrolls_only, wide_list
 from .work import Task, Work
 
@@ -85,6 +85,7 @@ class MainWindow(QMainWindow):
         self._help: HelpDialog | None = None
         self._shown_working: set[str] = set()
         self._closing = False
+        self._after_saving = None  # what to do once the pictures with changes are saved: close, or open another night
 
         self._build_left()
         self._build_toolbar()
@@ -290,6 +291,9 @@ class MainWindow(QMainWindow):
         s.told.connect(self.log_line)
         s.plan_changed.connect(self._plan_changed)
         s.film_changed.connect(self._shown_changed)
+        s.made_changed.connect(self._show_made)
+        s.watched.connect(self.refresh_night)
+        t.made_picked.connect(self.show_made)
         t.current_changed.connect(self._timeline_picked)
         self.live.changed.connect(self._live_changed)
         t.chosen_changed.connect(s.choose)
@@ -304,7 +308,7 @@ class MainWindow(QMainWindow):
         self.frames.frame_wanted.connect(self._want_frame)
         self.frames.closed.connect(self.leave_frames)
         self.batch_view.row_picked.connect(self._batch_object)
-        self.batch_view.file_wanted.connect(lambda f: QDesktopServices.openUrl(QUrl.fromLocalFile(f)))
+        self.batch_view.file_wanted.connect(self.show_finished)
         self.work.changed.connect(self._work_changed)
         self.work.finished.connect(self._work_finished)
         self.night_b.toggled.connect(self._set_night_mode)
@@ -350,6 +354,8 @@ class MainWindow(QMainWindow):
         folders = [p for p in rest if Path(p).is_dir()]
         if folders:
             rest = folders[:1]  # (one night at a time)
+        if rest and rest != self.session.opened and not self._settle_unsaved(lambda: self.open_paths(paths)):
+            return
         self.live.stop()
         if rest:
             self._read_night(rest)
@@ -372,7 +378,8 @@ class MainWindow(QMainWindow):
                 return
             if not again:
                 self.leave_frames()
-                if Path(paths[0]).is_dir() or len(paths) == 1:
+                readable = any(not backend.lost(i) or i.frames for i in night.recordings)
+                if (Path(paths[0]).is_dir() or len(paths) == 1) and readable:  # (not a file that cannot be read)
                     settings.opened(paths[0])
             old = len(self.session.pieces)
             self._keep_live = True
@@ -461,11 +468,14 @@ class MainWindow(QMainWindow):
         def done(got) -> None:
             stack, recipe, head = got
             folder = path.parent.parent if path.parent.name == "stacked" else path.parent
-            sources = [p for p in (folder / n for n in head.get("sources", [])) if p.exists()]
-            p = self.session.add_extra(str(path), path.stem, stack, "stack", sources, recipe.object if recipe is not None
-                                       else None,
+            kind = backend.made_kind(head, path)
+            sources = [p for p in (folder / n for n in head.get("sources", [])) if p.exists() or kind in backend.SEVERAL]
+            p = self.session.add_extra(str(path), path.stem, stack, kind if kind in ("derotated", "mosaic") else "stack",
+                                       sources, recipe.object if recipe is not None else None,
                                        recipe.finish if recipe is not None else None)
             p.project, p.sources, p.stem = path, p.sources or [path], path.stem  # (its own name, spaces and all)
+            if recipe is not None and backend.night_look(head):
+                p.given, p.night_look = recipe.finish, True
             if self.stage.currentWidget() is self.start_page:
                 self._tab_changed()
             self.session.show(p.key)
@@ -565,7 +575,10 @@ class MainWindow(QMainWindow):
                     box.addItem(r.name, ("built in", r.name))
             if best is not None and not self._like(p, best):
                 now = next((k for k in range(1, box.count()) if box.itemData(k)[1] == p.recipe_name), -1)
-                if now < 0:
+                if p.night_look and p.given is not None and p.finish_settings == p.given:
+                    box.addItem("The night's look", ("night", ""))  # (found by the whole night, typed by nobody)
+                    now = box.count() - 1
+                elif now < 0:
                     box.addItem("By hand", ("hand", ""))
                     now = box.count() - 1
                 box.setCurrentIndex(now)
@@ -580,7 +593,7 @@ class MainWindow(QMainWindow):
 
     def _recipe_picked(self, d) -> None:
         p = self.session.current
-        if p is None or d is None or d[0] == "hand":
+        if p is None or d is None or d[0] in ("hand", "night"):
             return
         r = (self.session.recipe_of(p) if d[0] == "best" else self.session.recipes().get(d[1]) if d[0] == "own" else
              next((s for s in backend.built_in_recipes(p.object) if s.name == d[1]), None))
@@ -628,7 +641,7 @@ class MainWindow(QMainWindow):
         now = f"{datetime.fromtimestamp(p.time, timezone.utc):%Y-%m-%d %H:%M:%S}" if p.time is not None else ""
         others = [q for q in self.session.chosen_pieces() if q is not p and q.kind == "recording"]
         text, ok = QInputDialog.getText(self, "The time it was recorded",
-                                        f"The middle of {p.title}, in UT. It matters for turning a planet to one moment."
+                                        f"The middle of {p.title}, in UTC. It matters for turning a planet to one moment."
                                         + (f"\nThe {len(others)} other chosen ones move with it." if others else ""), text=now)
         if ok and text.strip() and text.strip() != now:
             self.set_time([p, *others], text)
@@ -640,7 +653,7 @@ class MainWindow(QMainWindow):
             self.log_line(f"⚠ {e}")
             return
         self.session.set_time(pieces, t)
-        said = f"{datetime.fromtimestamp(t, timezone.utc):%Y-%m-%d %H:%M:%S} UT"
+        said = f"{datetime.fromtimestamp(t, timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
         self.log_line(f"{pieces[0].title}: recorded at {said}, as you say")
         self.redraw()
 
@@ -704,7 +717,7 @@ class MainWindow(QMainWindow):
             lines = [f"{i.frames:,} frames" + (f", {i.seconds:.0f} s" if i.seconds else ""),
                      ", ".join(str(x) for x in (backend.body_name(i.object) or i.target, i.filter, f"{m('exposure_ms'):.3g} ms"
                                                 if m("exposure_ms") else "") if x)]
-            when = datetime.fromtimestamp(start, timezone.utc).strftime("%H:%M:%S UT · ") if timed else ""
+            when = datetime.fromtimestamp(start, timezone.utc).strftime("%H:%M:%S UTC · ") if timed else ""
             blocks.append(Block(key, start, max(end, start + 1.0), i.seeing, i.height, s.state_of(key), backend.serious(i),
                                 when + p.title,
                                 tuple(x for x in lines if x), self._thumb(key)))
@@ -712,7 +725,47 @@ class MainWindow(QMainWindow):
         self.timeline.set_blocks(blocks)
         self.timeline.show_chosen(s.chosen)
         self.timeline.show_current("" if self.live.on else s.current_key)
+        self._show_made()
         self._show_note()
+
+    def _show_made(self) -> None:
+        """The bars above the recordings: what was made from several of them."""
+        s = self.session
+        self.timeline.set_made([Made(t.key, t.first, t.last, t.kind, t.title, t.lines) for t in s.made_things()],
+                               "" if self.live.on or s.current is None or s.current.kind == "recording" else s.current_key)
+
+    def show_made(self, key: str) -> None:
+        """A picture made from several recordings into the picture (opened from its file when it is not here yet); a film
+        into the computer's own player."""
+        s = self.session
+        thing = next((t for t in s.made_things() if t.key == key), None)
+        if thing is None:
+            return
+        self.live.stop()
+        if key in s.pieces:
+            s.show(key)
+        elif thing.kind == "film":
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(thing.file)))
+        elif thing.file is not None:
+            self._open_stack(thing.file)
+
+    def show_finished(self, file: str) -> None:
+        """A finished item of the whole night was clicked: its picture is opened here, to look at and to change. What
+        cannot be opened here (an animation) goes to the computer's own program for it."""
+        path = Path(file)
+        beside = (path.with_suffix(backend.PROJECT), path.with_name(path.name.split(".")[0] + backend.PROJECT))
+        pictures = (".png", ".tif", ".tiff", ".jpg")
+        project = next((p for p in beside if p.is_file()), None) if path.suffix.lower() in pictures else None
+        if project is None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(file))
+            return
+        key = next((k for k, p in self.session.pieces.items() if project in p.finished_files or p.project == project), "")
+        if self.tab is self.batch:
+            self.show_tab(self.sharpen)  # (the Batch tab has its table where the picture is)
+        if key:
+            self.session.show(key)
+        else:
+            self._open_stack(project)
 
     def _show_note(self) -> None:
         s = self.session
@@ -787,6 +840,7 @@ class MainWindow(QMainWindow):
             self.timeline.show_current(p.key)
         else:
             self.timeline.show_current("")
+        self._show_made()
         self._fill_recipes()
         self._buttons()
         self._refresh_tab()
@@ -925,15 +979,15 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _title(p: Piece | None) -> str:
-        """ "Jupiter: 22:15 UT · CM I 73° II 85° III 69°" """
+        """ "Jupiter: 22:15 UTC · CM I 73° II 85° III 69°" """
         if p is None:
             return ""
         name = backend.body_name(p.object) or p.meta.get_value("target") or p.title
         if p.time is None:
             return str(name)
         if p.meta.get_value("time_from") == "file's date":  # (copied files have the date of the copy)
-            return f"{name}: {backend.hm(p.time)} UT, by the file's date"
-        return " · ".join(x for x in (f"{name}: {backend.hm(p.time)} UT", backend.meridians(p.object, p.time)) if x)
+            return f"{name}: {backend.hm(p.time)} UTC, by the file's date"
+        return " · ".join(x for x in (f"{name}: {backend.hm(p.time)} UTC", backend.meridians(p.object, p.time)) if x)
 
     def _patch_clicked(self, i: int) -> None:
         """Show which frames are the best at this patch; a second click on it shows the whole again."""
@@ -1110,6 +1164,9 @@ class MainWindow(QMainWindow):
         self.this_b.setEnabled(bool(s.chosen) or s.current is not None and s.current.path is not None)
         n = len(s.chosen)
         self.this_b.setText(f"▶ These {n}" if n > 1 else "▶ This one")
+        if self.tab is self.stacking:
+            self.stacking.refresh()
+        self._show_line()
         self.night_run_b.setEnabled(s.night is not None)
 
     def _work_changed(self) -> None:
@@ -1125,6 +1182,8 @@ class MainWindow(QMainWindow):
             self._failed = t.title
         elif t.state == "stopped" and t.key.startswith("measure "):
             return  # (only because another recording was chosen)
+        elif t.state == "stopped" and t.key == "night":
+            pass  # (the night says itself where it stopped, and that the next run goes on from there)
         elif t.state == "stopped":
             self.log_line(f"Stopped: {t.title}")
         else:
@@ -1133,6 +1192,8 @@ class MainWindow(QMainWindow):
                 QApplication.beep()
         self._refresh_tab()
         self._show_line()
+        if self.work.now() is None and self._after_saving is not None:
+            self._saved_all()
 
     def _show_line(self) -> None:
         """The line under the timeline."""
@@ -1145,7 +1206,7 @@ class MainWindow(QMainWindow):
             words.append(f"{clock(left)} left" if left is not None else clock(gone))
             n = self.work.waiting()
             night = t.key == "night"
-            self.line.show_line(Line("night" if night else "working", ("● " if night else "") + "   ".join(words),
+            self.line.show_line(Line("working", ("● " if night else "") + "   ".join(words),
                                      f"{n} more waiting" if n else t.right, max(t.at, 0.004)))
             return
         if self.live.on:
@@ -1165,7 +1226,7 @@ class MainWindow(QMainWindow):
             self.line.show_line(Line("off", "Open a night to begin" if self.session.night is None
                                      else "Choose a recording on the timeline"))
         elif p.stack is None:
-            text = "Opening …" if p.finished_files and not p.error else "Not stacked yet. Press ▶ This one (key R)"
+            text = "Opening …" if p.finished_files and not p.error else f"Not stacked yet. Press {self.this_b.text()} (key R)"
             self.line.show_line(Line("off", p.error or text))
         else:
             self.line.show_line(self._done_line(p))
@@ -1175,7 +1236,7 @@ class MainWindow(QMainWindow):
         st, pic = p.stack, p.picture
         what = {"derotated": f"Done: {len(p.sources)} recordings turned to one moment and added up",
                 "mosaic": f"Done: {len(p.sources)} tiles joined"}.get(p.kind)
-        what = what or f"Done: stacked and sharpened from {st.frames_used:,} of {st.frames_total:,} frames"
+        what = what or f"Done: stacked and sharpened from {backend.frames_text(st, p.made_with, p.measured)}"
         right = []
         d = pic.detail_arcsec if pic is not None else None
         if d:
@@ -1200,7 +1261,7 @@ class MainWindow(QMainWindow):
             if scale:
                 parts.append(f"{scale:.4f}″/px")
             if p.time is not None:
-                parts.append(f"{datetime.fromtimestamp(p.time, timezone.utc):%H:%M:%S} UT")
+                parts.append(f"{datetime.fromtimestamp(p.time, timezone.utc):%H:%M:%S} UTC")
         self.facts.setText(" · ".join(parts))
 
     # -- night mode, help, report ----------------------------------------------------------------------------------
@@ -1244,7 +1305,11 @@ class MainWindow(QMainWindow):
         ReportDialog(self, self.report_facts(), self.log.toPlainText().splitlines()[-25:]).exec()
 
     def shut_down(self) -> None:
-        """After the whole night, if the user wants it: with a minute to say no."""
+        """After the whole night, if the user wants it: with a minute to say no. Not while pictures have changes that are
+        in no file: nobody is there to answer the question about them."""
+        if n := len(self.unsaved()):
+            self.log_line(f"The computer stays on: {n} picture{' has' if n == 1 else 's have'} changes that are not saved")
+            return
         box = QMessageBox(QMessageBox.Icon.Information, "Everything is finished", "The computer shuts down in 60 seconds.",
                           parent=self)
         no = box.addButton("Leave it on", QMessageBox.ButtonRole.RejectRole)
@@ -1295,9 +1360,60 @@ class MainWindow(QMainWindow):
             return True
         return super().focusNextPrevChild(forward)
 
+    def unsaved(self) -> list[Piece]:
+        """The pictures with changes that are in no file."""
+        return [p for p in self.session.pieces.values() if p.unsaved and p.stack is not None]
+
+    def _settle_unsaved(self, then) -> bool:
+        """Before the pictures are let go of (closing, another night): ask about those with changes that are not saved.
+        True: go on now. False: not now; after "Save", `then` is called once everything is written."""
+        some = self.unsaved()
+        if not some or self._closing:
+            return True
+        answer = self.ask_unsaved(len(some))
+        if answer == "discard":
+            for p in some:
+                p.unsaved = False
+            return True
+        if answer == "save":
+            for p in some:
+                self.session.save(p)
+            self._after_saving = then
+            self._work_changed()
+        return False
+
+    def _saved_all(self) -> None:
+        """The work is over: go on with what waited for the saving, unless something could not be saved."""
+        then, self._after_saving = self._after_saving, None
+        if then is None:
+            return
+        if self.unsaved():
+            self.log_line("⚠ Not everything could be saved, so nothing was closed. The messages above say why")
+            return
+        QTimer.singleShot(0, then)
+
+    def ask_unsaved(self, n: int) -> str:
+        """ "save" | "discard" | "cancel" """
+        box = QMessageBox(QMessageBox.Icon.Question, "Save the changes?",
+                          "1 picture has changes that are not saved." if n == 1 else
+                          f"{n} pictures have changes that are not saved.", parent=self)
+        box.setInformativeText("Saving writes each of them under a new name; nothing older is replaced.")
+        save = box.addButton("Save", QMessageBox.ButtonRole.AcceptRole)
+        no = box.addButton("Don't save", QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(save)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return "save" if box.clickedButton() is save else "discard" if box.clickedButton() is no else "cancel"
+
     def closeEvent(self, e) -> None:  # noqa: N802
         now = self.work.now()
         if now is not None and not self.ask_close(now.title):
+            e.ignore()
+            return
+        if now is not None and self.unsaved():
+            self.work.stop()
+        if not self._settle_unsaved(self.close):
             e.ignore()
             return
         self._closing = True

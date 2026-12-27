@@ -99,7 +99,7 @@ class SaveTab(Tab):
 
     def _folder(self):
         p = self.piece
-        return backend.results_folder(p.sources[0], self.settings) if p is not None and p.sources else None
+        return backend.results_folder(p.sources[0], self.settings, self.session.night) if p is not None and p.sources else None
 
     def save(self) -> None:
         p = self.piece

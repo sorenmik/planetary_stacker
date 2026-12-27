@@ -20,6 +20,10 @@ from .widgets import SKY
 COLOURS = {"done": "#2e7d32", "waiting": "#2a2622", "problem": "#5c2020", "working": theme.ORANGE, "old": "#2f7396"}
 STATE_TEXT = {"done": "Stacked", "waiting": "Not stacked yet", "problem": "Problem", "working": "Being worked on",
               "old": "Stacked, but with other settings than now"}
+MADE_TEXT = {"derotated": "⟳ Derotated", "mosaic": "▦ Mosaic", "colour": "RGB Colour", "film": "▶ Animation"}
+MADE_PX = 17  # the height of a row of what was made from several recordings
+MADE_ROWS = 3  # so many of them at most
+SIGNS = {"done": "✓", "problem": "!", "working": "…", "old": "↻"}  # (told apart without colour: night mode is all red)
 GAP_PX = 30  # a long gap is folded to this width
 BLOCK_MIN = 9  # px: narrower blocks cannot be hit
 BLOCK_MAX = 22
@@ -47,6 +51,18 @@ class Block:
     @property
     def shown_state(self) -> str:
         return "problem" if self.problem and self.state in ("waiting", "problem") else self.state
+
+
+@dataclass
+class Made:
+    """A picture or a film made from several recordings: a bar above them."""
+
+    key: str
+    first: float  # UTC seconds: from the first to the last of its recordings
+    last: float
+    kind: str = "derotated"  # a key of MADE_TEXT
+    title: str = ""  # the first line of the tooltip
+    lines: tuple[str, ...] = ()
 
 
 def hm(t: float) -> str:
@@ -94,12 +110,17 @@ class Timeline(QWidget):
     current_changed = Signal(str)  # another recording is to be shown
     chosen_changed = Signal(list)  # keys, in the order of time
     activated = Signal(str)  # double-click
+    made_picked = Signal(str)  # a bar of what was made from several recordings was clicked: its key
 
     LEFT, RIGHT = 92, 12
 
     def __init__(self) -> None:
         super().__init__()
         self.blocks: list[Block] = []
+        self.made: list[Made] = []
+        self.current_made = ""  # the one in the picture
+        self._lane: dict[str, int] = {}  # the row of each of them
+        self._lanes = 0
         self.current = ""
         self.chosen: list[str] = []
         self.timed = True  # the times are known: else no clock below the blocks
@@ -116,7 +137,7 @@ class Timeline(QWidget):
         self.setAccessibleDescription("Every recording of the night on a time axis. Arrow keys: the one before or after.")
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(600, self.fontMetrics().height() * 2 + 92)
+        return QSize(600, self.fontMetrics().height() * 2 + 92 + MADE_PX * self._lanes)
 
     minimumSizeHint = sizeHint  # noqa: N815
 
@@ -129,6 +150,37 @@ class Timeline(QWidget):
             self.current = ""
         self._layout()
         self.update()
+
+    def set_made(self, made: Sequence[Made], current: str = "") -> None:
+        """What was made from several recordings, and which of them is in the picture."""
+        had = self._lanes
+        self.made, self.current_made = sorted(made, key=lambda m: (m.first, m.last)), current
+        ends: list[float] = []  # those that share a time lie below each other: a row for each, three at most
+        self._lane = {}
+        for m in self.made:
+            lane = next((k for k, end in enumerate(ends) if m.first > end), len(ends))
+            ends[lane:lane + 1] = [m.last]
+            self._lane[m.key] = min(lane, MADE_ROWS - 1)
+        self._lanes = min(len(ends), MADE_ROWS)
+        if had != self._lanes:
+            self.updateGeometry()
+        self.update()
+
+    def made_rects(self) -> list[tuple[Made, QRectF]]:
+        """Where the bars are. Those that would lie on each other share the row's height."""
+        if self._axis is None or not self.made:
+            return []
+        low, top = self._rows()
+        half, out = self._width_of() / 2, []
+        h = (top - low - 5) / max(1, self._lanes)
+        for m in self.made:
+            a, b = self._axis.x(m.first) - self._scroll - half, self._axis.x(m.last) - self._scroll + half
+            out.append((m, QRectF(a, low + 3 + self._lane.get(m.key, 0) * h, max(8.0, b - a), h - 1)))
+        return out
+
+    def _made_at(self, pos: QPointF) -> Made | None:
+        return next((m for m, r in reversed(self.made_rects()) if r.adjusted(-2, -2, 2, 2).contains(pos)
+                     and pos.x() >= self.LEFT - 6), None)
 
     def block(self, key: str) -> Block | None:
         return next((b for b in self.blocks if b.key == key), None)
@@ -193,7 +245,9 @@ class Timeline(QWidget):
 
     def _rows(self) -> tuple[float, float]:
         """The bottom of the curves, the top of the blocks."""
-        return self.height() * 0.40, self.height() * 0.45
+        extra = MADE_PX * self._lanes
+        h = self.height() - extra
+        return h * 0.40, h * 0.45 + extra
 
     def _hit(self, pos: QPointF) -> Block | None:
         """The recording under the pointer: the nearest one, also a little beside its block."""
@@ -209,7 +263,8 @@ class Timeline(QWidget):
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         if self._press is None:
-            self.setCursor(Qt.CursorShape.PointingHandCursor if self._hit(e.position()) else Qt.CursorShape.ArrowCursor)
+            self.setCursor(Qt.CursorShape.PointingHandCursor if self._made_at(e.position()) or self._hit(e.position())
+                           else Qt.CursorShape.ArrowCursor)
             return
         if self._band is not None or abs(e.position().x() - self._press.x()) > 6:
             self._band = (self._press.x(), e.position().x())
@@ -224,6 +279,9 @@ class Timeline(QWidget):
             if self.chosen and self.current not in self.chosen:
                 self._go(self.chosen[len(self.chosen) // 2])
             self.update()
+            return
+        if (m := self._made_at(e.position())) is not None:
+            self.made_picked.emit(m.key)
             return
         b = self._hit(e.position())
         if b is None:
@@ -240,7 +298,7 @@ class Timeline(QWidget):
             self._go(b.key)
 
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
-        b = self._hit(e.position())
+        b = self._hit(e.position()) if self._made_at(e.position()) is None else None
         if b is not None:
             self.activated.emit(b.key)
 
@@ -314,17 +372,19 @@ class Timeline(QWidget):
 
     def event(self, e) -> bool:
         if e.type() == QEvent.Type.ToolTip:
+            m = self._made_at(QPointF(e.pos()))
             b = self._hit(QPointF(e.pos()))
-            QToolTip.showText(e.globalPos(), self.tip_for(b), self)
+            QToolTip.showText(e.globalPos(), self.tip_for_made(m) if m is not None else self.tip_for(b), self)
             return True
         return super().event(e)
 
     def tip_for(self, b: Block | None) -> str:
         if b is None:
             text = ("Every recording of the night. Click one to see it, double-click to stack it. Drag over several, or Ctrl "
-                    "+ click, to choose them for derotating or animating. Arrow keys: the one before or after.\nGreen: "
-                    "stacked. Grey: not yet. Orange: being worked on. Blue: stacked with other settings than now. Red: clouds "
-                    "or another problem.")
+                    "+ click, to choose them for derotating or animating. Arrow keys: the one before or after.\nGreen ✓: "
+                    "stacked. Grey: not yet. Orange …: being worked on. Blue ↻: stacked with other settings than now. Red !: "
+                    "clouds or another problem.\nThe bars above them: what was made from several recordings. Click one to "
+                    "see it.")
             return "<qt>" + html.escape(text).replace("\n", "<br>") + "</qt>"
         lines = [f"<b>{html.escape(b.title or hm(b.mid))}</b>", *(html.escape(x) for x in b.lines)]
         if b.seeing is not None:
@@ -334,6 +394,11 @@ class Timeline(QWidget):
         lines.append(STATE_TEXT[b.state])
         if b.problem:
             lines.append(f'<span style="color:#ff9d9d">{html.escape(b.problem)}</span>')
+        return "<qt>" + "<br>".join(lines) + "</qt>"
+
+    @staticmethod
+    def tip_for_made(m: Made) -> str:
+        lines = [f"<b>{html.escape(m.title or MADE_TEXT.get(m.kind, ''))}</b>", *(html.escape(x) for x in m.lines)]
         return "<qt>" + "<br>".join(lines) + "</qt>"
 
     def paintEvent(self, _e) -> None:  # noqa: N802
@@ -349,6 +414,10 @@ class Timeline(QWidget):
         said = f"{min(seeing):.1f} – {max(seeing):.1f}″" if len(seeing) > 1 else f"{seeing[0]:.1f}″" if seeing else "not known"
         self._label(p, big, little, 8, "Seeing", said if self.blocks else "", theme.ORANGE if seeing else theme.MUTED)
         self._label(p, big, little, top + 2, "Recordings", self.note, theme.TEXT)
+        if self.made:
+            p.setFont(little)
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(QPointF(6, low + 3 + p.fontMetrics().ascent()), "Made of them")
         if self._axis is None:
             p.setFont(big)
             p.setPen(QColor(theme.MUTED))
@@ -365,6 +434,10 @@ class Timeline(QWidget):
             r = self.rect_of(b)
             if r.right() >= self.LEFT - 8 and r.left() <= w:
                 self._draw_block(p, b, r)
+        p.setFont(little)
+        for m, r in self.made_rects():
+            if r.right() >= self.LEFT - 8 and r.left() <= w:
+                self._draw_made(p, m, r)
         if self._band is not None:
             a, b = sorted(self._band)
             p.setPen(QPen(QColor(theme.ORANGE), 1, Qt.PenStyle.DotLine))
@@ -482,6 +555,19 @@ class Timeline(QWidget):
             going, run_of = True, k
         return out
 
+    def _draw_made(self, p: QPainter, m: Made, r: QRectF) -> None:
+        now = m.key == self.current_made
+        p.setPen(QPen(QColor(theme.ORANGE if now else "#3f8f45"), 1))
+        p.setBrush(QColor(255, 138, 0, 60) if now else QColor("#16301a"))
+        p.drawRoundedRect(r, 3, 3)
+        fm = p.fontMetrics()
+        text = MADE_TEXT.get(m.kind, "")
+        if fm.horizontalAdvance(text) > r.width() - 6:
+            text = text.split(" ")[0]  # (its sign alone)
+        if fm.horizontalAdvance(text) <= r.width() - 2 and fm.height() <= r.height() + 3:
+            p.setPen(QColor(theme.TEXT))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
+
     def _draw_block(self, p: QPainter, b: Block, r: QRectF) -> None:
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(COLOURS[b.shown_state]))
@@ -493,3 +579,16 @@ class Timeline(QWidget):
             p.drawImage(img, b.thumb)
         if b.problem and b.state != "waiting" and b.state != "problem":  # stacked all the same: a red line at its foot
             p.fillRect(QRectF(r.left(), r.bottom() - 3, r.width(), 3), QColor("#c62828"))
+        sign = SIGNS.get(b.shown_state, "")
+        if sign and r.width() >= 12:  # a small sign in the corner: the state without its colour
+            f = QFont(self.font())
+            f.setPointSizeF(max(6.0, f.pointSizeF() - 2.5))
+            f.setBold(True)
+            p.setFont(f)
+            side = p.fontMetrics().height()
+            spot = QRectF(r.right() - side, r.bottom() - side, side, side)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 170))
+            p.drawRoundedRect(spot, 2, 2)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(spot, Qt.AlignmentFlag.AlignCenter, sign)

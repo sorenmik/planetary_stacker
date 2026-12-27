@@ -62,7 +62,8 @@ class StackTab(Tab):
         c.add(self.result)
         self.notes = note()
         c.add(self.notes)
-        self.go = button("▶ Stack it now", "Stack and sharpen this recording with these settings.\nKey: R", self.win.run_this,
+        self.go = button("▶ This one", "Stack and sharpen this recording (or all that are chosen on the timeline) with these "
+                                       "settings: the same as the button in the toolbar.\nKey: R", self.win.run_this,
                          main=True)
         c.add(self.go, None)
 
@@ -90,15 +91,15 @@ class StackTab(Tab):
             self.result.setText("Not stacked yet.")
         else:
             h, w = st.image.shape[:2]
-            parts = [f"<b>{st.frames_used:,}</b> of {st.frames_total:,} frames", f"{w} × {h} px"]
+            parts = [backend.frames_text(st, p.made_with, p.measured, bold=True), f"{w} × {h} px"]
             if p.look is not None and p.look.clean:
                 parts.append(f"S/N {p.look.clean:.0f}")
             old = "<br><span style='color:#5fa8cc'>The settings have changed since. Stack it again to use them.</span>"
             self.result.setText(" · ".join(parts) + (old if p.old() else ""))
         self.notes.setText("<br>".join(html.escape(n) for n in (p.notes if p is not None else [])))
         self.notes.setVisible(bool(self.notes.text()))
-        self.go.setEnabled(p is not None and p.path is not None and p.kind == "recording")
-        self.go.setText("▶ Stack it again" if st is not None else "▶ Stack it now")
+        self.go.setEnabled(self.win.this_b.isEnabled())
+        self.go.setText(self.win.this_b.text())  # (one thing, one name: "▶ This one", "▶ These 3")
 
     def _size_text(self) -> str:
         p = self.piece

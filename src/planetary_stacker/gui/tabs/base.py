@@ -111,7 +111,9 @@ class Tab(QWidget):
         if m is None or p.stack is not None:
             return None
         took = f" in {m.seconds:.0f} s" if m.seconds >= 1 else ""
-        return f"Frames measured: {len(m.quality):,}{took}", f"the best {m.percent:.0f} % are used" if m.percent else ""
+        return f"Frames measured: {len(m.quality):,}{took}", (f"each part of the picture: its best {m.percent:.0f} %"
+                                                              if m.percent
+                                                                    else "")
 
     def progress(self) -> tuple[str, str] | None:
         """The line under the timeline while nothing runs: (left, right); None: what the window says by itself."""
@@ -135,7 +137,8 @@ class Tab(QWidget):
     def from_recipe(self, name: str) -> bool:
         """This setting of the finish is as the recipe for the object has it."""
         p = self.piece
-        return p is not None and p.given is not None and getattr(p.given, name) == getattr(p.finish_settings, name)
+        same = p is not None and p.given is not None and getattr(p.given, name) == getattr(p.finish_settings, name)
+        return "night" if same and p.night_look else same
 
     @property
     def used(self) -> FinishSettings:

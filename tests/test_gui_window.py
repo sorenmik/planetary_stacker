@@ -56,6 +56,7 @@ def make(app, **settings):
     w = MainWindow(Settings(check_updates=False, open_last=False, **settings))
     w.resize(1400, 850)
     w.ask_close = lambda _what: True
+    w.ask_unsaved = lambda _n: "discard"
     w.show()
     return w
 
@@ -349,7 +350,7 @@ def test_the_time_can_be_typed_in(app, window):
 def test_a_typed_time_is_understood():
     from planetary_stacker.gui.backend import PlainError, read_time
     t = 1798322400.0  # 2026-12-26 22:00:00 UTC
-    assert read_time("2026-12-26 22:00", None) == read_time("22:00:00 UT", t) == t
+    assert read_time("2026-12-26 22:00", None) == read_time("22:00:00 UT", t) == read_time("22:00 UTC", t) == t
     assert read_time("22:00.5", t) == t + 30 and read_time("0:10", t) == t + 7800
     assert read_time("2026-12-27 0:10:05.5", None) == t + 7805.5
     for bad in ("", "22", "25:00", "2026-13-01 10:00", "22:00:99"):

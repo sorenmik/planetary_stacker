@@ -199,7 +199,7 @@ def test_names_on_the_moon(app, window, moon, tmp_path):
     w.settings.save_named = True
     s.save()
     assert ready(app, w)
-    assert len(list(tmp_path.glob("*-names.png"))) == 1
+    assert len(list(tmp_path.rglob("*-names.png"))) == 1
 
     # the other try of a tile that was recorded twice
     w.show_tab(w.mosaic)

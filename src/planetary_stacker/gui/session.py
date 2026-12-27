@@ -59,6 +59,7 @@ class Piece:
     error: str = ""
     last_used: float = 0.0
     stem: str = ""  # the name of its files; "": that of the recording
+    night_look: bool = False  # `given` is the look that the whole night found for this object, not a recipe
     tiles: list = field(default_factory=list)  # of a mosaic: picture.Tile
     moon_note: str = ""  # why its place on the Moon is not known
     moon_tried: bool = False
@@ -118,6 +119,10 @@ class Session(QObject):
     told = Signal(str)  # one line for the message list
     plan_changed = Signal()
     film_changed = Signal()
+    made_changed = Signal()
+    # the folder was watched, and that is over: there may be recordings that the timeline has not seen  # what was made from
+    # several recordings: another list
+    watched = Signal()
     _soon = Signal(object)  # a function to call on the window's thread
 
     def __init__(self, settings: Settings, work: Work, parent: QObject | None = None) -> None:
@@ -140,6 +145,7 @@ class Session(QObject):
         self.running = False  # the whole night is being made
         self.tries: dict[str, int] = {}  # tiles recorded more than once: the first try's path -> which one the user wants
         self._saved: dict[str, tuple] = {}  # what was written of a piece the last time: (what was asked for, the files)
+        self.made_files: list[dict] = []  # backend.made_from_several: what lies in the folders of results
         self.film: backend.Film | None = None
         self._soon.connect(self._call, Qt.ConnectionType.QueuedConnection)
 
@@ -182,6 +188,56 @@ class Session(QObject):
         self._fill_order()
         self.night_changed.emit()
         self.undo_changed.emit()
+        self.look_for_made()
+
+    # -- what was made from several recordings ----------------------------------------------------------------
+    def look_for_made(self) -> None:
+        """Look into the folders of results for derotated pictures, mosaics and films: they get their place on the
+        timeline, also when they were made on another day."""
+        folders = list(dict.fromkeys(backend.results_folder(p.path, self.settings, self.night)
+                                     for p in self.pieces.values() if p.path is not None and p.info is not None))
+        if not folders:
+            if self.made_files:
+                self.made_files = []
+                self.made_changed.emit()
+            return
+
+        def done(found: list[dict]) -> None:
+            self.made_files = found
+            self.made_changed.emit()
+
+        self.work.preview("made", lambda _job: backend.made_from_several(folders), done,
+                          lambda text: log.info("looking for what was made: %s", text))
+
+    def made_things(self) -> list[MadeThing]:
+        """Every picture and film made from several of the recordings on the timeline: those made here, and the files."""
+        by_name = {Path(k).stem: self.pieces[k] for k in self.order}  # (a mosaic names its tiles' stacks, not recordings)
+        shown = set(self.order)
+        out: dict[tuple, MadeThing] = {}
+        for key in self.extras:
+            p = self.pieces.get(key)
+            if p is None or p.kind not in backend.SEVERAL:
+                continue
+            some = [self.pieces[str(s)] for s in p.sources if str(s) in shown]
+            some = some or [by_name[Path(s).stem] for s in p.sources if Path(s).stem in by_name]
+            if thing := _thing(key, p.kind, some, p.object, p.project, len(p.sources)):
+                out[_same(p.kind, some)] = thing
+        here = {str(p.project) for p in self.pieces.values() if p.project is not None}
+        for d in sorted(self.made_files, key=lambda d: d["made"]):  # (of the same thing made twice: the newer one)
+            file = Path(d["file"])
+            if d["kind"] == "film":
+                some = [by_name[n] for n in d["times"] if n in by_name]  # (named by the recordings, or by their times)
+                some = some or _at_times([self.pieces[k] for k in self.order], d["times"])
+            else:
+                some = [by_name[Path(n).stem] for n in d["sources"] if Path(n).stem in by_name]
+            count = len(d.get("sources") or d.get("times") or [])
+            if str(file) in here and str(file) not in self.pieces:
+                continue  # (it is one of those made here)
+            if thing := _thing(str(file), d["kind"], some, some[0].object if some else None, file, count):
+                out.setdefault(_same(d["kind"], some), thing)
+                if str(file) in self.pieces:  # (opened: that one is worked on)
+                    out[_same(d["kind"], some)] = thing
+        return sorted(out.values(), key=lambda t: (t.first, t.last))
 
     def _piece_of(self, i) -> Piece:
         name = i.name.rsplit("/", 1)[-1]
@@ -559,7 +615,7 @@ class Session(QObject):
             job.step(0.92, "Sharpening")
             look = backend.Look(stack)
             picture = look.finish(finish, job.part(0.92, 0.97))
-            files, not_saved, where, stem = [], "", backend.results_folder(p.path, self.settings), p.file_name
+            files, not_saved, where, stem = [], "", backend.results_folder(p.path, self.settings, self.night), p.file_name
             if save:
                 job.step(0.97, "Saving")
                 try:
@@ -637,7 +693,7 @@ class Session(QObject):
     def _tell_stack(self, p: Piece, files: Sequence[Path]) -> None:
         s = p.stack
         size = p.picture.detail_arcsec if p.picture is not None else None
-        text = f"{p.title}: stacked from {s.frames_used:,} of {s.frames_total:,} frames"
+        text = f"{p.title}: stacked from {backend.frames_text(s, p.made_with, p.measured)}"
         if size:
             text += f", detail to {size:.2f}″" if s.scale else f", detail to {size:.1f} px"
         self.told.emit(text)
@@ -682,19 +738,22 @@ class Session(QObject):
     # -- opening a picture again --------------------------------------------------------------------
     def load_project(self, p: Piece, path: Path) -> None:
         def run(job: Job):
-            stack, recipe, _head = backend.open_stack(path)
+            stack, recipe, head = backend.open_stack(path)
             if backend.know(stack, _known(p)):
                 backend.place(stack)
             look = backend.Look(stack)
             finish = recipe.finish if recipe is not None else p.finish_settings
             picture = look.finish(finish)
-            return stack, recipe, look, picture, look.before(picture.settings), backend._as_screen(picture.image)
+            return (stack, recipe, look, picture, look.before(picture.settings), backend._as_screen(picture.image),
+                    backend.night_look(head))
 
         def done(got) -> None:
-            stack, recipe, look, picture, before, after = got
+            stack, recipe, look, picture, before, after, from_night = got
             if recipe is not None:
                 p.stack_settings, p.finish_settings = replace(recipe.stack), replace(recipe.finish)
                 p.recipe_name = getattr(recipe, "name", "")
+                if from_night:  # (nobody typed these values: they are the look the whole night found for this object)
+                    p.given, p.night_look = replace(recipe.finish), True
             else:
                 p.stack_settings = replace(stack.settings)
             p.project = path
@@ -857,9 +916,11 @@ class Session(QObject):
         film = self.film
         if film is None or self.work.busy("save film"):
             return
-        folder, settings = backend.results_folder(film.sources[0], self.settings), replace(self.settings)
+        folder, settings = backend.results_folder(film.sources[0], self.settings, self.night), replace(self.settings)
 
         def done(path: Path) -> None:
+            film.saved.append(Path(path))
+            self.look_for_made()
             self.told.emit(f"Saved: {path} ({path.stat().st_size / 1e6:.1f} MB)" if path.is_file() else f"Saved in {path}")
             self.film_changed.emit()
 
@@ -890,7 +951,7 @@ class Session(QObject):
         night, settings, said, off = self.night, replace(self.settings), self.said(), self._rows_off()
         tries = dict(self.tries)
         span = night.nights[self.span] if night.nights else None
-        well = [False]
+        well, watched = [False], [False]
 
         def on_event(e) -> None:
             self._soon.emit(lambda: self._night_event(e))
@@ -900,12 +961,13 @@ class Session(QObject):
             self._soon.emit(lambda: self._take_plan(plan))
             report = backend.run_plan(plan, job, on_event)
             if settings.watch and not report.stopped and not report.halted:
+                watched[0] = True  # (from here on only Stop ends it: that is no end to shut the computer down at)
                 backend.watch(night.folder, backend.night_options(settings, said, off),
                               lambda text: self._soon.emit(lambda: self.told.emit(text)), job)
             return report
 
         def done(report) -> None:
-            well[0] = not report.stopped and not report.halted
+            well[0] = not report.stopped and not report.halted and not watched[0]
 
         def at_end() -> None:
             self.running = False
@@ -914,6 +976,9 @@ class Session(QObject):
             self.plan_changed.emit()
             if self.plan is None:  # (another night was opened meanwhile)
                 self.plan_again()
+            self.look_for_made()
+            if watched[0]:
+                self.watched.emit()
             if ended is not None:
                 ended(well[0])
 
@@ -945,6 +1010,8 @@ class Session(QObject):
             if e.kind == "failed":
                 one.error = p.problem
             self.states_changed.emit()
+        if e.kind == "done" and p is not None and p.what != "picture":
+            self.look_for_made()  # (its bar on the timeline)
         if e.kind != "start":
             for line in str(e).splitlines():
                 self.told.emit(line if e.kind not in ("failed", "left out") else "⚠ " + line)
@@ -959,7 +1026,7 @@ class Session(QObject):
             return None
         stack, look = p.stack, p.look or backend.Look(p.stack)
         settings, finish = replace(p.stack_settings), replace(p.finish_settings)
-        where = folder or backend.results_folder(p.sources[0] if p.sources else Path.cwd() / "x", self.settings)
+        where = folder or backend.results_folder(p.sources[0] if p.sources else Path.cwd() / "x", self.settings, self.night)
         stem = stem or p.file_name
         s = self.settings
         named = (s.moon_names, s.moon_grid, s.moon_km) if s.save_named and p.object == "moon" else None
@@ -980,12 +1047,15 @@ class Session(QObject):
             picture = look.finish(finish)
             job.step(0.8, "Saving")
             recipe = backend.make_recipe(p.object, settings, finish, p.recipe_name)
-            return backend.save_results(stack, picture, recipe, p.sources, where, stem, keep or self.keep(), named)
+            return backend.save_results(stack, picture, recipe, p.sources, where, stem, keep or self.keep(), named, p.kind)
 
         def saved(files) -> None:
             p.unsaved = False
             self._saved[p.key] = (signature, list(files))
+            p.project = next((f for f in files if f.suffix == backend.PROJECT), p.project)
             self.told.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
+            if p.kind in backend.SEVERAL:
+                self.look_for_made()
             self.states_changed.emit()
             if done is not None:
                 done(files)
@@ -1014,6 +1084,58 @@ def _known(p: Piece) -> dict:
     if p.object and "object" not in out:
         out["object"] = (p.object, "file")
     return out
+
+
+@dataclass
+class MadeThing:
+    """A picture or film made from several recordings, for the timeline."""
+
+    key: str  # the piece's key, or the file
+    kind: str  # "derotated" | "mosaic" | "colour" | "film"
+    first: float  # from the first to the last of its recordings on the timeline
+    last: float
+    title: str
+    lines: tuple[str, ...]
+    file: Path | None = None
+
+
+def _same(kind: str, some: Sequence[Piece]) -> tuple:
+    """What two things made from recordings share when they are the same thing made twice: the newer one is shown. A film
+    is the same from its first to its last recording (one lost to clouds may be left out of it or filled in)."""
+    keys = sorted(q.key for q in some)
+    return (kind, keys[0], keys[-1]) if kind == "film" and keys else (kind, tuple(keys))
+
+
+def _thing(key: str, kind: str, some: Sequence[Piece], object_key: str | None, file: Path | None,
+           count: int) -> MadeThing | None:
+    times = [p.time for p in some if p.time is not None]
+    if not times:
+        return None
+    first, last = min(times), max(times)
+    name = backend.body_name(object_key) or ""
+    what = {"derotated": "turned to one moment and added up", "mosaic": "a mosaic", "colour": "one colour picture",
+            "film": "an animation"}[kind]
+    parts = "tiles" if kind == "mosaic" else "recordings"
+    lines = [f"From {count} {parts}, {backend.hm(first)} – {backend.hm(last)} UTC"]
+    if file is not None:
+        lines.append(file.name)
+    lines.append("Click to play it in the computer's own player" if kind == "film" else "Click to see it")
+    return MadeThing(key, kind, first, last, f"{name}: {what}" if name else what.capitalize(), tuple(lines), file)
+
+
+def _at_times(pieces: Sequence[Piece], names: Sequence[str]) -> list[Piece]:
+    """The recordings a film says it was made from: it names them by their time of day ("21:39:20")."""
+    out = []
+    for name in names:
+        try:
+            h, m, s = (int(x) for x in name.split(":"))
+        except ValueError:
+            continue
+        at = 3600 * h + 60 * m + s
+        near = [(abs((p.time % 86400) - at), k) for k, p in enumerate(pieces) if p.time is not None]
+        if near and min(near)[0] <= 90:
+            out.append(pieces[min(near)[1]])
+    return list({p.key: p for p in out}.values())
 
 
 def _signature(where: Path, stem: str, keep: Sequence[str], named) -> tuple:

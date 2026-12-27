@@ -261,10 +261,11 @@ class AutoSpin(QWidget):
         """None: automatic."""
         return None if self._auto else self.box.value()
 
-    def set(self, value: float | None, found: float | None = None, remark: str | None = None, recipe: bool = False) -> None:
+    def set(self, value: float | None, found: float | None = None, remark: str | None = None,
+            recipe: bool | str = False) -> None:
         """value: what the user typed, None: automatic. found: what the program found, to show then. recipe: the value comes
-        from the object's recipe. Tells nobody."""
-        self._auto, self._recipe = value is None, recipe and value is not None
+        from the object's recipe (True), or from the look the whole night found ("night"). Tells nobody."""
+        self._auto, self._recipe = value is None, recipe if value is not None else False
         shown = found if value is None else value
         self._known = shown is not None
         self.box.blockSignals(True)
@@ -293,8 +294,11 @@ class AutoSpin(QWidget):
 
     def _show(self) -> None:
         badge(self.badge, self._auto, "Found by the program. Type a number to choose it yourself." if self._auto else
+              "From the night's look: found on the best recording of this object and used for all of them, so that they "
+              "can be compared. Press to let the program find it for this one instead." if self._recipe == "night" else
               "From the recipe for this object. Press to let the program find it instead." if self._recipe else
-              "Chosen by you. Press to let the program find it again.", "RECIPE" if self._recipe else "BY HAND")
+              "Chosen by you. Press to let the program find it again.",
+              "NIGHT" if self._recipe == "night" else "RECIPE" if self._recipe else "BY HAND")
 
 
 class Slider(QSlider):

@@ -61,7 +61,7 @@ class DerotateTab(Tab):
         self.when_auto.setAutoDefault(False)
         self.when_auto.clicked.connect(self._time_auto)
         self.when_note = small("the middle")
-        c.field("Time (UT)", row(self.when, self.when_auto, self.when_note, stretch=(0, 0, 1)))
+        c.field("Time (UTC)", row(self.when, self.when_auto, self.when_note, stretch=(0, 0, 1)))
         self.facing = note("", muted=False)
         self.facing.setToolTip("The longitude in the middle of the disk at that moment, in the planet's systems.")
         c.field("Facing us", self.facing)
@@ -266,7 +266,7 @@ class DerotateTab(Tab):
         s = super().picture()
         p = self.piece
         if p is not None and p.kind == "derotated" and p.time is not None:
-            s.title = f"Turned to {hms(p.time)} UT · {backend.meridians(p.object, p.time)}".rstrip(" ·")
+            s.title = f"Turned to {hms(p.time)} UTC · {backend.meridians(p.object, p.time)}".rstrip(" ·")
         s.before = None  # (the lines are what matters here)
         return s
 

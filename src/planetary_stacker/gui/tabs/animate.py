@@ -1,6 +1,7 @@
 """Animate: a planet's rotation, or anything that changes through the night, as a film."""
 from __future__ import annotations
 
+import html
 from dataclasses import replace
 
 from PySide6.QtWidgets import QGridLayout, QSpinBox
@@ -10,10 +11,10 @@ from ..picture import Marks
 from ..widgets import button, check, combo, note, pick, small, tip
 from .base import Shown, Tab
 
-SIZES = (("As large as the pictures", 0), ("1080 × 1080", 1080), ("720 × 720", 720), ("480 × 480", 480))
+SIZES = (("As large as the pictures", 0), ("At most 1080 px", 1080), ("At most 720 px", 720), ("At most 480 px", 480))
 ENDS = (("There and back", "back"), ("Begin again", "again"), ("Pause, then begin again", "pause"))
 EACH = (("One recording", 1), ("3 recordings", 3), ("5 recordings", 5))
-TEXTS = (("time", "Date and time (UT)", "When each picture was taken."), ("meridian", "Central meridian",
+TEXTS = (("time", "Date and time (UTC)", "When each picture was taken."), ("meridian", "Central meridian",
                                                                           "The longitude in the middle of the disk."),
          ("moons", "Moons' names", "The names of the moons in the picture."), ("telescope", "Telescope and camera",
                                                                                "What it was recorded with."))
@@ -72,26 +73,32 @@ class AnimateTab(Tab):
             g.addWidget(w, k // 2, k % 2)
         c.add(g)
 
-        c = self.card("Save as")
+        c = self.card("Do it")
         self.make_b = button("▶ Put it together", "Make all pictures of the film and play it here. Recordings that are not "
                                                   "stacked yet are stacked first.",
                              self.make, main=True)
         self.make_note = small()
         c.add(self.make_b, self.make_note, stretch=(0, 1))
+        self.result = note()
+        c.add(self.result)
+
+        c = self.card("Save as")
         self.format = combo([(f.name, f.key) for f in backend.animation_formats()], "The kind of file.",
                             lambda v: self._set("anim_format", v))
         c.field("File", self.format)
         self.format_note = note()
         c.add(self.format_note)
-        self.size = combo(SIZES, "How large the film is, in pixels.", lambda v: self._set("anim_size", v))
+        self.size = combo(SIZES, "How large the film is: its longer side in pixels at most. The shape of the pictures stays.",
+                          lambda v: self._set("anim_size", v))
         c.field("Size", self.size)
         self.save_b = button("Save animation", "Write the film into the folder with the results. An older one is never "
                                                "replaced.", lambda: self.save(), main=True)
         self.pictures_b = button("Save the pictures", "Write every picture of the film as a 16-bit PNG, for other programs.",
                                  lambda: self.save("png"))
-        c.add(self.save_b, self.pictures_b, None)
-        self.result = note()
-        c.add(self.result)
+        self.open_b = button("Open the folder", "Show the folder with the results.", self._open)
+        c.add(self.save_b, self.pictures_b, self.open_b, None)
+        self.saved = note()
+        c.add(self.saved)
         self.win.player.set_speed(s.anim_fps)
         self.win.player.end = s.anim_end
 
@@ -128,6 +135,20 @@ class AnimateTab(Tab):
 
     def save(self, format_: str = "") -> None:
         self.session.save_animation(format_ or self.settings.anim_format)
+
+    def _folder(self):
+        film = self.session.film
+        if film is not None and film.saved:
+            return film.saved[-1].parent
+        some = self._pieces()
+        if not some or some[0].path is None:
+            return None
+        return backend.results_folder(some[0].path, self.settings, self.session.night)
+
+    def _open(self) -> None:
+        folder = self._folder()
+        if folder is not None and folder.is_dir():
+            self.win.open_folder(folder)
 
     # -- what is shown -----------------------------------------------------------------------------
     def shown(self) -> None:
@@ -184,6 +205,14 @@ class AnimateTab(Tab):
                             "them: only Speed, At the end and File count at once.")
         self.result.setText("<br>".join(notes))
         self.result.setVisible(bool(self.result.text()))
+        folder = self._folder()
+        self.open_b.setEnabled(folder is not None and folder.is_dir())
+        files = film.saved if film is not None else []
+        earlier = f" (and {len(files) - 1} before it)" if len(files) > 1 else ""
+        self.saved.setText(f'<span style="color:#7ccf80">✓</span> Saved: {html.escape(files[-1].name)}{earlier}'
+                           f"<br>in {html.escape(str(files[-1].parent))}" if files else
+                           "Not saved yet." if film is not None else "")
+        self.saved.setVisible(bool(self.saved.text()))
         if self.win.tab is self:
             self._play_state()
 

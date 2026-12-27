@@ -17,6 +17,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
+from ..io import save
 from ..io.recording import RecordingError
 from ..jobs import Job, Stopped
 
@@ -38,8 +39,9 @@ def plain(e: BaseException, title: str = "") -> str:
         return head + f"no permission to read or write {e.filename or 'a file'}. Is it open in another program?"
     if isinstance(e, FileNotFoundError):
         return head + f"{e.filename or 'a file'} is not there. Was the disk taken out, or the file moved?"
-    if isinstance(e, OSError) and e.errno == 28:
-        return head + "the disk is full. Make room, or choose another folder for the results (Save tab)."
+    if save.is_full(e):
+        text = save.full_text()
+        return head + (text[0].lower() + text[1:] if head else text) + " (Save tab)."
     if isinstance(e, OSError):
         return head + (e.strerror or str(e))
     if isinstance(e, (PlainError, RecordingError)) or is_plain(e) or isinstance(e, ValueError) and raised_by_us(e):

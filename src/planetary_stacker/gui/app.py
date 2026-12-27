@@ -89,6 +89,7 @@ def _smoke(folder: Path) -> int:
     print("smoke test: " + ("stacked and sharpened a small recording" if code == 0
                             else "no picture: " + (w.log.toPlainText() or "too slow")), flush=True)
     w.ask_close = lambda _what: True
+    w.ask_unsaved = lambda _n: "discard"
     w.close()
     app.processEvents()
     return code

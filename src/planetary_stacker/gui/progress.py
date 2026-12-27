@@ -10,12 +10,12 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from .widgets import tip
 
-GROUND = {"working": "#1b4356", "night": theme.RECORDING, "done": theme.SAVED, "failed": "#5b1f1f"}
+GROUND = {"working": "#1b4356", "done": theme.SAVED, "failed": "#5b1f1f"}
 
 
 @dataclass(frozen=True)
 class Line:
-    kind: str = "off"  # "off" | "working" | "night" | "done" | "failed"
+    kind: str = "off"  # "off" | "working" | "done" | "failed"
     text: str = ""
     right: str = ""  # its parts are joined by " · "; the last go first when there is no room
     at: float = 1.0  # how much of the line is filled
@@ -28,8 +28,8 @@ class ProgressLine(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(self.fontMetrics().height() + 12)
         self.setAccessibleName("Progress")
-        tip(self, "What is being done, how far it is and how long it still takes. Green: done. Red: the whole night is being "
-                  "made.\n"
+        tip(self, "What is being done, how far it is and how long it still takes. Blue: working (● the whole night). Green: "
+                  "done. Red: it did not work.\n"
                   "S/N: how far the fine detail stands above the noise. Detail: the finest that is real.")
 
     def show_line(self, line: Line) -> None:

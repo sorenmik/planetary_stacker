@@ -238,6 +238,7 @@ def window(monkeypatch):
     from planetary_stacker.gui.settings import Settings
     app = make_app()
     w = MainWindow(Settings(check_updates=False, open_last=False, measure_at_once=False))
+    w.ask_unsaved = lambda _n: "discard"  # (nobody is there to answer)
     w.resize(1300, 800)
     w.show()
 
