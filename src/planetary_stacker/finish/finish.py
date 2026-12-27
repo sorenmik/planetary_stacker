@@ -46,6 +46,8 @@ STRENGTH_BASE = 16.0  # strength +1: the noise counted as 16 times weaker than m
 PAD = 32
 TABLE = 4097
 LAYER_SIZES = (1, 2, 4, 8, 16, 32)  # px: the detail each of the six layers holds
+# Saturn's globe looks 0.90 to 0.93 as high as wide. An outline flatter than this is that of the rings as well
+GLOBE = 0.85
 MARGIN = 2.0  # blurs: how far inside a fitted limb the halves are compared (nearer, its misfit is taken for detail)
 SKY_LEAST = 2e-3  # of the object's brightness: what is fainter in the sky far from the object is taken for sky
 
@@ -187,7 +189,10 @@ class Finisher:
         if ringed:
             # the globe's outline as the stacker worked it out. Its limb gives the blur where no ring passes, when that is
             # most of the way round: open rings cross the globe just inside its limb too, and leave no clean piece of it
-            outline, limb = (None if surface else st.outline), None
+            globe = st.outline
+            if globe is not None and globe.ratio < GLOBE and not surface:
+                globe = disk.globe_in_rings(lit, globe.pole_deg)
+            outline, limb = (None if surface else globe), None
             if outline is not None:
                 free = disk.free_limb(lum, outline, level)
                 limb = disk.fit_limb(img, outline, base, use=free, sky=sky_at) if free.mean() > 0.6 else None
@@ -196,7 +201,7 @@ class Finisher:
             limb = disk.fit_disk(img, outline, base, sky_at) if outline is not None else None
         job.step(0.5)
         p["ringed"] = ringed
-        p["outline"], p["limb"], p["surface"] = (limb.outline if limb else st.outline if ringed else outline), limb, surface
+        p["outline"], p["limb"], p["surface"] = (limb.outline if limb else globe if ringed else outline), limb, surface
         if limb is not None:
             sharp = limb.sharp(lum.shape)
             p["model_sharp"], p["model_blur"] = sharp, limb.through(sharp)
@@ -229,6 +234,11 @@ class Finisher:
         mid = min(1, nc - 1)
         spec = from_spectrum(d.freq, d.signal, d.noise, d.modes, base)
         p["blur_spectrum"] = spec
+        # Saturn with open rings: the part of the globe's limb that no ring crosses. Not where the recording has the seeing: on
+        # the bench that comes closer
+        rim = None
+        if ringed and limb is None and stacked is None and globe is not None:
+            rim = disk.globe_blur(lum, globe, base, mid)
         if limb is not None:
             blurs = [limb.blur_of(c) for c in range(nc)]
             # a stack aligned in patches can have a limb softer than its inside (no patch sits on the limb): when the detail
@@ -239,6 +249,8 @@ class Finisher:
                 most = max(1.25 * spec.fwhm(mid), 0.75 * have)
                 if have > most:
                     blurs = [replace(b.with_seeing(b.seeing * most / have), source="limb and detail") for b in blurs]
+        elif rim is not None:
+            blurs = [rim] * nc
         else:
             # without a limb the detail says little about the blur (how fast a surface's own detail fades is not known):
             # the seeing of the frames, when the recording has it, says more
@@ -439,6 +451,7 @@ class Finisher:
         rest = _mean(x - model * bal)
         if sh["clean"] == "edges":  # (the disk model knows how far the blur's light reaches; here it is measured)
             rest = rest - _glow(rest, beyond[..., 0])
+            rest = rest - _lines_beside(rest, beyond[..., 0], blur_px)
         kept = _sky_kept(rest, _mean(n), p["level"], blur_px, beyond, max(1.5, 2.5 * _clean_edge(p["detail"])),
                          2.0 * lost, p["few"])
         return x * kept + model * bal * ((1.0 - kept) * outside), kept
@@ -748,6 +761,48 @@ def _glow(lum: np.ndarray, beyond: np.ndarray, reach: int = 60) -> np.ndarray:
     middle = np.where(np.isfinite(middle), middle, 0.0)
     middle = np.append(np.minimum.accumulate(np.maximum(middle, 0.0)), 0.0)
     return np.where(beyond > 0, np.interp(beyond, np.arange(reach + 1) + 0.5, middle), 0.0).astype(np.float32)
+
+
+def _lines_beside(lum: np.ndarray, beyond: np.ndarray, blur_px: float) -> np.ndarray:
+    """Lines that run along an object's edge in the sky outside it, (h, w): what is left where the air drew the colours apart,
+    or where one side is more blurred than the other, so that it is not the same all the way round (`_glow`). Told by their
+    length: a moon is round and no longer than the blur. Not in a gap that the object encloses: Saturn's faint inner ring is
+    in there."""
+    out = np.zeros_like(lum)
+    sky = beyond > 0
+    near = sky & (beyond < 5.0 * blur_px)
+    if not near.any():
+        return out
+    n = int(math.ceil(max(4.0, 1.75 * blur_px)))
+    # (the globe's shadow cuts through the rings: narrow openings are closed before a gap is looked for, and from there the gap
+    # grows back into its narrow ends)
+    m = 2 * n
+    wide = cv2.copyMakeBorder((~sky).astype(np.uint8), m, m, m, m, cv2.BORDER_CONSTANT, value=0)
+    for r in (n, (2 * n + 2) // 3, (n + 2) // 3):  # (a gap that is narrow itself closes as well: then with less)
+        ball = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+        closed = cv2.morphologyEx(wide, cv2.MORPH_CLOSE, ball)
+        _, labels = cv2.connectedComponents(1 - closed, connectivity=4)
+        gap = ((labels != labels[0, 0]) & (closed == 0)).astype(np.uint8)
+        if gap.any():
+            break
+    if gap.any():
+        for _ in range(3 * n):
+            gap = cv2.dilate(gap, np.ones((3, 3), np.uint8)) & (1 - wide)
+    open_sky = sky & (gap[m:-m, m:-m] == 0)
+    ys, xs = np.nonzero(near & open_sky)
+    if not len(ys):
+        return out
+    part = np.s_[max(0, ys.min() - 2 * n):ys.max() + 2 * n + 1, max(0, xs.min() - 2 * n):xs.max() + 2 * n + 1]
+    a = np.where(open_sky[part], np.maximum(lum[part], 0.0), 0.0).astype(np.float32)
+    found = np.zeros_like(a)
+    for k in range(16):  # an opening with a short straight line in each direction: only what is as long as that stays
+        line = np.zeros((2 * n + 1, 2 * n + 1), np.uint8)
+        dx, dy = n * math.cos(math.pi * k / 16), n * math.sin(math.pi * k / 16)
+        cv2.line(line, (round(n - dx), round(n - dy)), (round(n + dx), round(n + dy)), 1)
+        found = cv2.max(found, cv2.morphologyEx(a, cv2.MORPH_OPEN, line, borderType=cv2.BORDER_CONSTANT, borderValue=0))
+    far = np.clip((5.0 * blur_px - beyond[part]) / blur_px, 0.0, 1.0)
+    out[part] = np.where(open_sky[part], cv2.GaussianBlur(found, (0, 0), 0.7) * far, 0.0)
+    return out
 
 
 def _edge_start(p: dict, blurs: list[Blur]) -> dict:

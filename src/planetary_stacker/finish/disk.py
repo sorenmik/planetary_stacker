@@ -423,6 +423,67 @@ def free_limb(lum: np.ndarray, outline: Outline, level: float) -> np.ndarray:
     return np.array([free[np.arange(i - n, i + n + 1) % N_ANGLES].all() for i in range(N_ANGLES)])
 
 
+RINGS = 2.27  # how far the outer edge of Saturn's ring A lies out, in radii of the globe (136,775 km of 60,268 km)
+GLOBE_DARKENS = 0.8  # Saturn's brightness falls towards the limb about as mu ** this
+
+
+def globe_in_rings(lit: np.ndarray, pole_deg: float) -> Outline | None:
+    """Saturn's globe, found from its rings: their outer edge lies at a known distance, and the globe in their middle. lit:
+    where the planet and its rings are; pole_deg: of the short axis of that. For a recording without a time, whose rings
+    nobody can work out. None: this is not as high and wide as Saturn is."""
+    ys, xs = np.nonzero(lit)
+    if len(xs) < 200:
+        return None
+    a = math.radians(pole_deg)
+    ex, ey = math.cos(a), math.sin(a)
+    (u0, u1), (v0, v1) = (np.percentile(w, (0.05, 99.95)) for w in (xs * ex + ys * ey, xs * ey - ys * ex))
+    r = 0.5 * (u1 - u0) / RINGS
+    if not 0.8 < 0.5 * (v1 - v0) / max(r, 1e-6) < 1.4:  # (wide open rings are a little higher than the globe)
+        return None
+    u, v = 0.5 * (u0 + u1), 0.5 * (v0 + v1)
+    return Outline(float(u * ex + v * ey), float(u * ey - v * ex), float(r), 0.92, pole_deg)
+
+
+def _edge_width(p: np.ndarray, x: np.ndarray, near: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Of each row (brightness at x px from the limb, outwards): (where the light falls fastest, how fast, over how many px
+    outwards of there the slope drops to one half). nan: it does not, or the light falls and rises again inside (a ring)."""
+    p = cv2.GaussianBlur(np.ascontiguousarray(p, np.float32), (0, 0), sigmaX=1.0 / (x[1] - x[0]), sigmaY=0.01)
+    d = cv2.GaussianBlur(p[:, :-2] - p[:, 2:], (0, 0), sigmaX=0.5 / (x[1] - x[0]), sigmaY=0.01)
+    at, rows = x[1:-1], np.arange(len(d))
+    i = np.argmax(np.where(np.abs(at) < near, d, -np.inf), axis=1)
+    top, wide = d[rows, i], np.full(len(d), np.nan)
+    for q in rows[top > 0]:
+        if i[q] and d[q, :i[q]].min() < -0.06 * top[q]:
+            continue
+        v = d[q, i[q]:]
+        j = int(np.argmax(v < 0.5 * top[q]))
+        if j:
+            wide[q] = (x[1] - x[0]) * (j - 1 + (v[j - 1] - 0.5 * top[q]) / (v[j - 1] - v[j]))
+    return at[i], top, wide
+
+
+def globe_blur(lum: np.ndarray, globe: Outline, base: Blur, channel: int = 0) -> Blur | None:
+    """The blur of a Saturn with open rings, from the part of the globe's limb that no ring crosses. Open rings leave too
+    little of the limb for `fit_limb`, and they disturb what lies inside it. So only the outer side of the edge is measured:
+    over how many px the slope drops to one half, against that of a globe seen through a known blur.
+
+    On simulated Saturns with a blur of 3 to 8 px and rings from 9 to 27 degrees open: right on average, 5 % off from one to
+    the next. None: there is no such part."""
+    r = globe.radius
+    x = np.arange(-0.45 * r, 0.45 * r + 0.25, 0.25)
+    at, top, wide = _edge_width(unwrap(lum, globe, x), x, 0.35 * r)
+    strong = top > 0.5 * np.percentile(top, 80)
+    ok = strong & (np.abs(at - np.median(at[strong])) < 0.08 * r) & np.isfinite(wide) if strong.any() else strong
+    if ok.sum() < N_ANGLES // 20:
+        return None
+    want, lo, hi = float(np.median(wide[ok])), 0.05, 0.4 * r
+    for _ in range(18):
+        see = 0.5 * (lo + hi)
+        got = _edge_width(profile_model(x, r, GLOBE_DARKENS, base.with_seeing(see), channel)[:1], x, 0.35 * r)[2][0]
+        lo, hi = (see, hi) if got < want else (lo, see)  # (nan: far too wide)
+    return replace(base.with_seeing(see), source="limb") if 0.06 < see < 0.38 * r else None
+
+
 def sharp_limb(lum: np.ndarray, outline: Outline, seeing: float) -> np.ndarray:
     """For each of N_ANGLES directions: does the light end there as it does at a limb? (Not where the night begins: Venus,
     Mercury and the Moon most of the time, Mars away from opposition.) Told by over how many px the light falls: on a disk

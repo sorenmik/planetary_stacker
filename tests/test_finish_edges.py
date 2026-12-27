@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 
 from planetary_stacker.finish import disk, trial
-from planetary_stacker.finish.blur import Blur
-from planetary_stacker.finish.finish import Finisher
+from planetary_stacker.finish.blur import Blur, from_telescope
+from planetary_stacker.finish.finish import Finisher, _lines_beside
 from planetary_stacker.finish.which import finisher_for
 from planetary_stacker.jobs import Job, Stopped
 from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
@@ -298,3 +298,49 @@ def test_little_sky_around_a_hazy_planet_is_enough(jupiter, margin):
     f = Finisher(replace(_all(hazy, cropped), weight=cropped(stack.weight), outline=replace(o, cx=o.cx - x0, cy=o.cy - y0)))
     assert f.linear(FinishSettings())[2]["blur_px"] == pytest.approx(usual, rel=0.08)
     assert _error(f, cropped(truth)) < 0.024
+
+
+def undated_saturn(radius=50.0, fwhm=5.0, noise=0.004):
+    """A Saturn nobody knows the time of: its outline is that of the rings and the globe together."""
+    truth, globe, _ = trial.planet("saturn", radius, (260, 300), datetime(2021, 8, 2, tzinfo=timezone.utc))
+    base = from_telescope(None, None, None, True)
+    lo, hi = 0.05, 20.0
+    for _ in range(30):
+        see = 0.5 * (lo + hi)
+        lo, hi = (see, hi) if base.with_seeing(see).fwhm(1) < fwhm else (lo, see)
+    both = Outline(globe.cx, globe.cy, 1.9 * radius, 0.4, globe.pole_deg)
+    st = trial.observed(truth, base.with_seeing(see), noise, outline=both)
+    st.meta.put("object", "saturn", "file")
+    return truth, globe, st
+
+
+@pytest.mark.parametrize("fwhm", [4.0, 6.0])
+def test_a_saturn_without_a_time_is_found_by_its_rings_and_measured_at_its_edge(fwhm):
+    truth, globe, st = undated_saturn(fwhm=fwhm)
+    p = Finisher(st).prepared()
+    o = p["outline"]
+    assert math.hypot(o.cx - globe.cx, o.cy - globe.cy) < 1.5 and o.radius == pytest.approx(globe.radius, rel=0.03)
+    assert p["limb"] is None and p["blurs"][1].source == "limb" and p["blurs"][1].fwhm(1) == pytest.approx(fwhm, rel=0.15)
+
+
+def test_no_lines_are_left_in_the_sky_round_a_saturn_without_a_time():
+    """The rings' outline was taken for the edge of a disk: arcs of light stood in the sky beside the rings."""
+    truth, _, st = undated_saturn()
+    out = Finisher(st).finish(FinishSettings()).image.mean(axis=2)
+    lit = cv2.GaussianBlur(truth.mean(axis=2), (0, 0), 1.0) > 0.02 * truth.max()
+    away = cv2.distanceTransform((~lit).astype(np.uint8), cv2.DIST_L2, 5)
+    assert out[away > 4].max() < 0.02 and out[lit].max() > 0.7
+
+
+def test_a_line_beside_the_edge_goes_and_a_moon_and_what_lies_in_a_gap_stay():
+    y, x = np.mgrid[0:220, 0:300].astype(np.float32)
+    r, rho = np.hypot(x - 150, y - 110), np.hypot(x - 150, (y - 110) / 0.8)
+    body = (r < 30) | ((rho > 55) & (rho < 75))
+    beyond = cv2.distanceTransform((~body).astype(np.uint8), cv2.DIST_L2, 5) - 0.5
+    line = 0.05 * np.exp(-0.5 * ((rho - 84) / 1.5) ** 2) * (y < 90)
+    moon = 0.05 * np.exp(-0.5 * ((x - 150) ** 2 + (y - 188) ** 2) / 1.8 ** 2)
+    inner = 0.05 * np.exp(-0.5 * ((rho - 45) / 1.5) ** 2)
+    gone = _lines_beside((line + moon + inner).astype(np.float32), beyond.astype(np.float32), 4.0)
+    left = line + moon + inner - gone
+    assert left[(line > 0.02)].max() < 0.02
+    assert left[188, 150] > 0.045 and left[(inner > 0.04)].min() > 0.035
