@@ -92,6 +92,7 @@ class MainWindow(QMainWindow):
         self._frame_picture: np.ndarray | None = None
         self._frame_stretch = None
         self._rec: tuple[str, object] | None = None  # (key, the open recording), only touched by the preview thread
+        self._result_of = ""  # the recording whose picture is shown as soon as it is stacked
         self._failed = ""  # why the last work failed: in the line until something else is done
         self.patch = -1  # the alignment patch that was clicked
         self._help: HelpDialog | None = None
@@ -1004,6 +1005,11 @@ class MainWindow(QMainWindow):
 
     def _stack_changed(self) -> None:
         self.singles.forget()
+        p = self.session.current
+        if p is not None and p.stack is not None and p.key == self._result_of:
+            self._result_of = ""
+            if self.tab in (self.quality, self.align) and self.frame is None:
+                self.show_tab(self.sharpen)  # (these two show the reference with its patches, not the result)
         self._show_facts()
         self._buttons()
 
@@ -1355,6 +1361,7 @@ class MainWindow(QMainWindow):
         self._failed = ""
         if len(some) > 1:  # (what is there already, with these settings, is not made again; all of it when nothing is left)
             some = [p for p in some if self.session.state_of(p.key) != "done"] or some
+        self._result_of = self.session.current_key
         self.session.stack_these(some)
         self._work_changed()
 

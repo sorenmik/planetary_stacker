@@ -73,6 +73,24 @@ def test_stop_takes_their_place_at_once_also_while_a_recording_is_measured(app, 
     assert ready(app, w) and shown() == (False, True) and not w.session.running
 
 
+def test_the_result_is_shown_when_a_recording_was_stacked(app, window):
+    w = window
+    p = w.session.current
+    w.session.measure(p, quiet=True)
+    assert ready(app, w)
+    for tab in (w.quality, w.align):  # (these show the reference: the result would not be seen)
+        w.show_tab(tab)
+        w.run_this()
+        assert pump(app, 1, lambda: w.tab is w.sharpen) and ready(app, w), log(w)
+        assert p.after is not None and w.view._after is not None
+    w.show_tab(w.stacking)  # (this one shows the result itself)
+    w.run_this()
+    assert ready(app, w) and w.tab is w.stacking
+    w.show_tab(w.quality)  # nothing was stacked: the tab stays
+    w.session.stack_changed.emit()
+    assert w.tab is w.quality
+
+
 def test_a_save_that_fails_keeps_the_picture(app, window, tmp_path):
     w = window
     (tmp_path / "a file").write_text("x")

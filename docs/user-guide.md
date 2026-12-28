@@ -125,7 +125,7 @@ This is the whole way once, with Jupiter. You can stop at any step and have a go
 1. **Open the night.** Press **Open…** or drop the folder on the window. The program reads the times, the scale and the
    direction of north from the files, and shows the recordings on the timeline. Red blocks had a problem.
 2. **Stack one.** Click a good recording: one where the orange line is low. Press **▶ Stack recording**. The best frames are
-   found, laid on each other and added up. The result is sharpened as far as its detail is real.
+   found, laid on each other and added up. The result is sharpened as far as its detail is real, and shown on the **Sharpen** tab.
 3. **Make it yours.** On the **Sharpen** tab, move the slider between softer and sharper. Or press **Ask the AI** (key A): it
    sets the controls for you. Or press **Choose by eye…**: six versions appear beside each other. Click the one you like, then
    press the button that takes it ("Use number 2"). Every change is shown at once and can be undone.

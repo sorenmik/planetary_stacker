@@ -1006,6 +1006,8 @@ def test_the_quality_tab_tells_how_auto_chooses(app, window, monkeypatch):
     assert "How Auto chooses" in why.text() and shares(tries) in why.text() and f"{guess:.0f} % is a first guess" in why.text()
     # stacked: with what it tried and what it took, and the graph's number is that one
     st = stacked(app, w).stack
+    assert w.tab is w.sharpen
+    w.show_tab(w.quality)
     found = backend.share_found(st)
     assert found.percent == st.settings.percent and found.tried == tries and found.percent in tries and not found.pieces
     assert "How Auto chose:" in why.text() and shares(tries) in why.text() and f"<b>{found.percent:.0f} %</b>" in why.text()
