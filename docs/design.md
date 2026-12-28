@@ -263,7 +263,8 @@ flowchart LR
 ```
 
 `analyse` reads every frame once: where the object is, how sharp it is place by place, the noise. Empty, double, torn, clouded and
-cut-off frames are left out, and so are the cells of a frame that a satellite or a bird flew through.
+cut-off frames are left out, and so are the cells of a frame that a satellite or a bird flew through. A rare jump of the air is taken for one too: in a real
+Jupiter 5 of 107,965 frames were marked, and nothing flew through any of them.
 
 **Every frame is moved once.** The move of the whole frame, the bending by the air, the colour shift and the enlargement are added up
 into one map, and the raw frame is resampled with it a single time.

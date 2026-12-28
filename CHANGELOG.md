@@ -54,7 +54,8 @@ same recordings.
 **The window**
 
 * **The night on a timeline**: the seeing, the planet's height, every recording and what was made of them.
-* **A slider through the frames** under the picture. On the *Derotate* tab it goes through the single stacks that
+* **A slider through the frames** under the picture: as they were recorded, from the sharpest to the worst, or only those in which
+  something may have flown through, with a mark around the place. On the *Derotate* tab it goes through the single stacks that
   the picture was added up from: the pieces of a long recording, or the recordings. A list on the picture chooses between them and the
   derotated picture on the *Quality*, *Align*, *Stack*, *Sharpen* and *Colour* tabs too. The lines of latitude and longitude and the axis
   over the planet can be switched off.

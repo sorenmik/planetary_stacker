@@ -1136,3 +1136,36 @@ def test_go_through_the_frames_from_the_sharpest_to_the_worst(app, window):
     s.measure()
     assert pump(app, 1, lambda: s.current.measured is not None) and ready(app, w)
     assert w.frame_order() == "sharp" == order.value()
+
+
+def test_look_at_the_frames_in_which_the_light_jumped(app, window):
+    w, s = window, window.session
+    w.show_tab(w.quality)
+    q, bar = w.quality, w.frames
+    s.measure()
+    assert pump(app, 1, lambda: s.current.measured is not None) and ready(app, w)
+    s.current.measured.crossed = {}
+    q.refresh()
+    assert not q.crossed.isVisibleTo(q)
+    s.current.measured.crossed = {21: (10.0, 20.0, 40.0, 50.0), 5: (0.0, 0.0, 30.0, 30.0)}
+    q.refresh()
+    assert q.crossed.isVisibleTo(q) and "In 2 frames the light jumped" in q.crossed.text() and "Look at them" in q.crossed.text()
+    q.crossed.linkActivated.emit("look")
+    assert pump(app, 1, lambda: w._frame_picture is not None) and w.frame == 5 and bar.text.text().startswith("no. 1 of 2")
+    assert w.view.title == "Frame 6 · the light jumped inside the mark" and q.order.value() is None
+    [box] = w.view.marks.seams
+    assert box.min() == -0.5 and box.max() == 29.5 and w.view.marks.legend
+    w.step_frame(1)
+    assert pump(app, 1, lambda: w.frame == 21 and "no. 2 of 2" in bar.text.text()) and w.view.marks.seams[0].max() == 49.5
+    w.step_frame(1)  # (there is no more)
+    assert w.frame == 21
+    # a frame that is not one of them: through all of them again, by the time
+    w.show_frame(9)
+    assert pump(app, 1, lambda: w.frame == 9 and bar.text.text().startswith("frame 10 of")) and q.order.value() == "time"
+    assert pump(app, 1, lambda: not w.view.marks.seams)
+    # back to the picture: the slider has all frames again
+    q.crossed.linkActivated.emit("look")
+    assert pump(app, 1, lambda: w.frame == 5)
+    w.escape()
+    assert w.frame is None and w.frame_order() == "time" == q.order.value()
+    assert bar.text.text() == f"{s.current.info.frames} frames"

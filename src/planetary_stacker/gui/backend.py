@@ -357,7 +357,9 @@ class Measured:
     notes: list = field(default_factory=list)
     at: np.ndarray | None = None  # (frames, patches): how sharp each frame is at each patch
     seconds: float = 0.0  # how long it took
-    crossed: int = 0  # so many frames show something that flew through the picture
+    # the frames in which the light jumped in one place, as when something flies through: number -> where in the frame
+    # (left, top, right, bottom)
+    crossed: dict[int, tuple[float, float, float, float]] = field(default_factory=dict)
 
 
 def measured(a) -> Measured:
@@ -379,7 +381,23 @@ def measured(a) -> Measured:
     return Measured(np.where(good, q, np.nan) if len(good) == len(q) else q, good, list(getattr(a, "why", []) or []),
                     getattr(a, "suggested_percent", None), rows, getattr(a, "outline", None), shown,
                     int(getattr(a, "info", {}).get("reference_frames") or 0), list(getattr(a, "notes", []) or []), at,
-                    crossed=int(getattr(a, "info", {}).get("crossed_frames") or 0))
+                    crossed=crossed_at(a))
+
+
+def crossed_at(a) -> dict[int, tuple[float, float, float, float]]:
+    """Measured.crossed from an Analysis."""
+    marked = getattr(a, "crossed", None)
+    if marked is None:
+        return {}
+    out = {}
+    for i in np.flatnonzero(marked.reshape(len(marked), -1).any(axis=1)):
+        rows, columns = np.nonzero(marked[i])
+        # the cells lie on the reference picture. A surface's stay where they are on the sensor
+        dx, dy = (-round(a.x0 / a.cell) * a.cell, -round(a.y0 / a.cell) * a.cell) if a.surface else (a.x[i] - a.x0, a.y[i] - a.y0)
+        box = (columns.min() * a.cell + dx, rows.min() * a.cell + dy, (columns.max() + 1) * a.cell + dx,
+               (rows.max() + 1) * a.cell + dy)
+        out[int(i)] = tuple(float(min(max(v, 0), most)) for v, most in zip(box, (a.width, a.height) * 2))
+    return out
 
 
 def patch_rows(p) -> np.ndarray | None:
@@ -450,6 +468,8 @@ def about_frame(m: Measured | None, i: int) -> str:
     """How sharp this frame is among the others, or why it is left out."""
     if m is None or not 0 <= i < len(m.quality):
         return ""
+    if i in m.crossed:
+        return "the light jumped inside the mark"
     if not m.good[i]:
         return "left out" + (f": {m.why[i]}" if i < len(m.why) and m.why[i] else "")
     q = m.quality[np.isfinite(m.quality)]

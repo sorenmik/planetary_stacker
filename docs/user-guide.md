@@ -154,8 +154,10 @@ picture.
 
 The second card shows what is known about the recording. With files from Planetary Imager it is called **What the imager knew**:
 **Seeing**, **Exposure**, **Rotation** (how long a recording may last before the planet's rotation smears it), **Lost** frames,
-**Scale**, **Camera**, **North** and **Telescope**. Rest the pointer on a value to read where it comes from. When a satellite, a
-plane or a bird flew through the picture, a line says in how many frames. Those places are left out of the stack.
+**Scale**, **Camera**, **North** and **Telescope**. Rest the pointer on a value to read where it comes from. A
+satellite, a plane or a bird that flies through the picture makes the light jump in one place. A line says in how many frames
+that happened, and these places are left out of the stack. Press **Look at them** to go through these frames, with a mark around
+the place. In a long recording a few of them are nearly always only the air.
 
 ### Align
 

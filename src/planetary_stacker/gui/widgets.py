@@ -198,7 +198,14 @@ class Choice(QWidget):
         self._buttons[0][0].setChecked(True)
 
     def value(self) -> object:
-        return next(v for b, v in self._buttons if b.isChecked())
+        return next((v for b, v in self._buttons if b.isChecked()), None)
+
+    def none(self) -> None:
+        """None of them is on."""
+        self._group.setExclusive(False)
+        for b, _ in self._buttons:
+            b.setChecked(False)
+        self._group.setExclusive(True)
 
     def set(self, value: object) -> None:
         """Show it, without telling anybody."""

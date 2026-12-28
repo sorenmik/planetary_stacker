@@ -99,7 +99,10 @@ class QualityTab(Tab):
             v.setAccessibleName(name)
             grid.addWidget(v, k // 2, 2 * (k % 2) + 1)
         self.known.add(grid)
-        self.crossed = note()
+        self.crossed = tip(note(), "A place that is suddenly brighter or darker than in the frames before and after. Whatever flew "
+                                   "through a frame shows like this, but a jump of the air at the planet's edge can do it too.\n"
+                                   "The frames are shown with a mark around the place. ▦ on the picture (key O) hides it.")
+        self.crossed.linkActivated.connect(lambda _: self.win.look_through("crossed"))
         self.known.add(self.crossed)
         self.problems = note()
         self.known.add(self.problems)
@@ -199,6 +202,7 @@ class QualityTab(Tab):
         self.measure_b.setEnabled(p is not None and p.path is not None and not self.session.work.busy(f"measure {p.key}"))
         self.order.setEnabled(p is not None and p.path is not None)
         self.order.button("sharp").setEnabled(m is not None)
+        self.order.none()  # (as when it goes through the frames with a jump of light)
         self.order.set(self.win.frame_order())
         self._facts()
         self._fit()  # (the texts may have more or fewer lines now)
@@ -252,9 +256,10 @@ class QualityTab(Tab):
             lab.setStyleSheet("" if text else "color: #5c5650;")
         from_imager = meta is not None and any(v.source == "imager" for v in meta.values())
         self.known.setTitle("WHAT THE IMAGER KNEW" if from_imager else "WHAT IS KNOWN")
-        n = p.measured.crossed if p is not None and p.measured is not None else 0
-        self.crossed.setText(f"Something flew through {n:,} frame{'s' if n != 1 else ''}: a satellite, a plane or a bird. "
-                             "Those places are left out of the stack.")
+        n = len(p.measured.crossed) if p is not None and p.measured is not None else 0
+        self.crossed.setText(f"In {n:,} frame{'s' if n != 1 else ''} the light jumped in one place: a satellite, a plane or a "
+                             "bird, or only the air. These places are left out of the stack. "
+                             f'<a href="look" style="color:{theme.ORANGE_HI}">{"Look at them" if n != 1 else "Look at it"}</a>')
         self.crossed.setVisible(n > 0)
         problems = [str(x) for x in getattr(p.info, "problems", [])] if p is not None else []
         bad = p.measured.why if p is not None and p.measured is not None else []

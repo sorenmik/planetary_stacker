@@ -401,3 +401,21 @@ def test_borrowed_memory_gives_the_same_field_and_frames():
     out = np.empty((40, 48), np.float32)
     assert src.luma(f, out) is out and np.array_equal(out, src.luma(f))
     assert src.as_float(f, 2.0, out) is out and np.array_equal(out, src.as_float(f, 2.0))
+
+
+def test_the_mark_for_the_window_lies_around_what_flew_through():
+    from planetary_stacker.gui import backend
+    f = surface()
+    ends = {i: ((20 + 60 * k, 150), (70 + 60 * k, 130)) for k, i in enumerate(range(50, 54))}
+    for i, (start, end) in ends.items():
+        cv2.line(f[i], start, end, 30, 7)
+    a = analyse(Memory(f))
+    at = backend.crossed_at(a)
+    assert set(ends) <= set(at) and len(at) == a.info["crossed_frames"]
+    for i, (start, end) in ends.items():
+        x0, y0, x1, y1 = at[i]
+        # (as fine as the cells are, and no larger than one more cell at each side)
+        assert x0 - a.cell / 2 <= start[0] and end[0] <= x1 + a.cell / 2 and y0 - a.cell / 2 <= end[1] and start[1] <= y1 + a.cell / 2
+        assert x1 - x0 <= 50 + 5 * a.cell and y1 - y0 <= 20 + 5 * a.cell and 0 <= x0 < x1 <= a.width and 0 <= y0 < y1 <= a.height
+    a.crossed = None
+    assert backend.crossed_at(a) == {}
