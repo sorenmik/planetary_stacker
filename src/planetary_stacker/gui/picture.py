@@ -144,10 +144,11 @@ class PictureView(QWidget):
         self._after: Pixels | None = None
         self.names = ("Stack", "Sharpened")
         self.compare = "split"  # "split" | "after" | "before"
-        self.split = 0.5
+        self.split = 0.5  # the line between before and after: 0 the left edge, 0.5 the picture's middle, 1 the right edge
         self.channel: int | None = None
         self.zoom: float | str = "fit"
         self.below = 0  # px at the bottom that are kept free of it
+        self.beside = 0  # px at the right where something lies on it: it moves to the left, as far as there is room
         self._bars: dict[QWidget, int] = {}
         self._pan = QPointF(0, 0)
         self._wheel = 0
@@ -242,14 +243,22 @@ class PictureView(QWidget):
         h, w = self.shape()
         s = self._scale()
         self._pan = self._clamp(self._pan, s)
-        below = self.below if self.zoom == "fit" else 0
-        return s, (self.width() - w * s) / 2 + self._pan.x(), (self.height() - below - h * s) / 2 + self._pan.y()
+        if self.zoom == "fit":
+            left = min((self.width() - w * s) / 2, self.width() - self.beside - w * s)
+            return s, max(0.0, left), (self.height() - self.below - h * s) / 2
+        return s, (self.width() - w * s) / 2 + self._pan.x(), (self.height() - h * s) / 2 + self._pan.y()
 
     def keep_free(self, bar: QWidget, px: int) -> None:
         """So many px at the bottom stay free of a picture that is shown whole: these buttons lie there."""
         self._bars[bar] = px
         if self.below != (most := max(self._bars.values())):
             self.below = most
+            self.update()
+
+    def keep_beside(self, px: int) -> None:
+        """So many px at the right are covered: a picture that is shown whole goes to the left of it, without getting smaller."""
+        if self.beside != px:
+            self.beside = px
             self.update()
 
     def bars(self) -> list[QWidget]:
@@ -330,8 +339,19 @@ class PictureView(QWidget):
         return t + f" · {w:,} × {h:,} px"
 
     # -- the mouse and the keyboard --------------------------------------------------------
+    def _middle(self) -> float:
+        """Where the picture's middle is when it is shown whole: it may stand beside the Object view."""
+        if self.zoom != "fit" or self._after is None:
+            return self.width() / 2
+        s, left, _ = self._geometry()
+        return left + self.shape()[1] * s / 2
+
+    def split_x(self) -> float:
+        """The place of the line between before and after, in the widget."""
+        return float(np.interp(self.split, (0, 0.5, 1), (0, self._middle(), self.width())))
+
     def _near_split(self, pos: QPointF) -> bool:
-        return self.two() and self.compare == "split" and abs(pos.x() - self.split * self.width()) <= GRAB_PX
+        return self.two() and self.compare == "split" and abs(pos.x() - self.split_x()) <= GRAB_PX
 
     def wheelEvent(self, e) -> None:  # noqa: N802
         self._wheel += e.angleDelta().y()
@@ -358,7 +378,7 @@ class PictureView(QWidget):
             self._update_cursor(e.position())
             return
         if self._on_split:
-            self.split = min(1.0, max(0.0, e.position().x() / max(1, self.width())))
+            self.split = float(np.interp(e.position().x(), (0, self._middle(), self.width()), (0, 0.5, 1)))
             self.update()
             return
         d = e.position() - self._press
@@ -470,7 +490,7 @@ class PictureView(QWidget):
             self._draw_said(p)
             return
         whole = QRectF(self.rect())
-        x = round(self.split * self.width())
+        x = round(self.split_x())
         split = self.two() and self.compare == "split"
         if split:
             self._draw_pixels(p, self._before, 0, QRectF(0, 0, x, self.height()))
@@ -530,8 +550,8 @@ class PictureView(QWidget):
             p.setFont(mono)
             room = self.width() - 24
             if self.two() and self.compare == "split":  # (not under the tags beside the line)
-                room = max(120, round(self.split * self.width()) - p.fontMetrics().horizontalAdvance(self.names[0]) - 60)
-                if self.split * self.width() < 200:
+                room = max(120, round(self.split_x()) - p.fontMetrics().horizontalAdvance(self.names[0]) - 60)
+                if self.split_x() < 200:
                     room = self.width() - 24
             self._tag(p, p.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, int(room)), QPointF(8, 8), "left",
                       "#ffe08a", mono)

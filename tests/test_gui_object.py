@@ -114,6 +114,41 @@ def test_it_lies_on_no_other_part(app, window):
     w.night_b.setChecked(False)
 
 
+def test_the_picture_makes_room_for_it(app, window):
+    w, v = window, window.object_view
+    assert drawn(app, w)
+    view = w.view
+    h, wide = view.shape()
+    w.resize(1600, 900)
+    pump(app, 0.2)
+
+    def ends() -> tuple[float, float, float]:
+        s, left, _ = view._geometry()
+        return s, left, left + wide * s
+
+    s, left, right = ends()
+    assert left >= 0 and (right <= v.x() or left == 0) and right <= view.width() + 0.5
+    # just too narrow for both in the middle: it goes to the left, and is as large as before
+    now = view.width()
+    w.resize(w.width() - now + round(wide * s) + v.width() + 40, 900)
+    pump(app, 0.2)
+    s2, left, right = ends()
+    assert s2 == pytest.approx(s, rel=0.03) and 0 <= left < (view.width() - wide * s2) / 2 - 20 and right <= v.x()
+    at = view.to_widget(wide / 2, h / 2)
+    assert view.to_picture(at) == pytest.approx((wide / 2, h / 2))
+    # the line between before and after stands on the picture's middle, and reaches both edges
+    view.split = 0.5
+    assert view.split_x() == pytest.approx((left + right) / 2, abs=1)
+    for view.split, x in ((0.0, 0), (1.0, view.width())):
+        assert view.split_x() == x
+    view.split = 0.5
+    v.title.click()  # folded: nothing is in its way
+    assert ends()[1] == pytest.approx((view.width() - wide * s2) / 2)
+    v.title.click()
+    view.set_zoom(300.0, view.to_widget(20, 30))  # enlarged from there: the same point stays under the pointer
+    assert view.beside and view.to_picture(at) is not None
+
+
 def test_what_nobody_knows_is_said(app, window):
     w, v, s = window, window.object_view, window.session
     p = s.current

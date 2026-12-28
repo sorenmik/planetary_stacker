@@ -135,6 +135,7 @@ class ObjectView(QFrame):
         if sky is None or not s.object_view:
             self.sky = None
             self.hide()
+            self.win.view.keep_beside(0)
             return
         new, self.sky = sky != self.sky, sky
         if new or not self.isVisibleTo(self.win.view) or self._room() != self._had:
@@ -209,6 +210,7 @@ class ObjectView(QFrame):
                 rows.pop()
                 self._say(rows)
         self.move(self.win.view.width() - self.width() - EDGE, top)
+        self.win.view.keep_beside(self.width() + 2 * EDGE if is_open else 0)
 
     def _say(self, rows: list[tuple[str, str]]) -> None:
         self.facts.setText("<table cellspacing='0' cellpadding='0'>" + "".join(
