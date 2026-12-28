@@ -25,7 +25,8 @@ archive and folder names, the Windows file properties and the git tag `v<version
    simulated night*, run the batch. Then press *Edit* and *Publish release*. Nothing publishes it for you. Running copies of the program find it with
    their daily update check.
 
-**For the first release** also: change "There is nothing to download yet" in the [README](../README.md#installation) and the first lines of the changelog.
+**For the first release** also: change two sentences of the README, "There is no release yet" at its top and "There is nothing to download yet" under
+[Installation](../README.md#installation), and the first lines of the changelog.
 
 **Betas.** Everything before 1.0.0 is a beta, and the release's title says so by itself. Give each one the next number: 0.1.0, then 0.1.1 for fixes or 0.2.0
 for new features. Never publish the same number twice: users are told about a new version only when its number is higher.

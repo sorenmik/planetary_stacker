@@ -85,7 +85,7 @@ COMMITTED=0
 rollback() {
     if [ $COMMITTED = 0 ] && [ -n "$(git status --porcelain -- "$INIT" CHANGELOG.md)" ]; then
         warn "rolling back the version and date changes"
-        git checkout -- "$INIT" CHANGELOG.md
+        git checkout HEAD -- "$INIT" CHANGELOG.md  # (HEAD: they may be staged already)
     fi
 }
 trap rollback EXIT
