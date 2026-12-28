@@ -335,11 +335,12 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
     for i in night.recordings:
         if not i.usable and i.name not in options.skip:
             plan.left_out.append((i, str(next((p for p in i.problems if p.kind == "broken"), "there are no frames in it"))))
-    tiles = {id(i) for m in night.mosaics for i in m.items} if options.make_mosaic else set()
+    # (of which only one tile was recorded: a recording like any other)
+    mosaics = [m for m in night.mosaics if options.make_mosaic and sum(t.best is not None for t in m.tiles) > 1]
+    tiles = {id(i) for m in mosaics for i in m.items}
     for span in night.nights:
         rows = _rows_of(span, night, options, tiles, store)
-        rows += [_mosaic_row(m, span, night, options) for m in night.mosaics
-                 if options.make_mosaic and m.items[0] in span.items]
+        rows += [_mosaic_row(m, span, night, options) for m in mosaics if m.items[0] in span.items]
         plan.rows += sorted(rows, key=lambda r: r.start or 0.0)
     seen: dict[str, int] = {}
     for r in plan.rows:

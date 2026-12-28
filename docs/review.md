@@ -13,7 +13,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 26 | 22 |
-| B: batch, command line, release | 17 | 13 |
+| B: batch, command line, release | 17 | 14 |
 | C: measuring and stacking | 15 | 1 |
 | F: sharpening, colour, the Sun | 16 | 0 |
 | A: animations and mosaics | 17 | 0 |
@@ -67,7 +67,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B10 | Low | The hidden folder `stacked/.work` can stay for good, with large files in it | done |
 | B11 | Low | `night` says nothing when a folder holds no recordings | done |
 | B12 | Low | One damaged file ends `info FOLDER` | done |
-| B13 | Low | A mosaic of which only one tile was recorded gives no picture and no reason | open |
+| B13 | Low | A mosaic of which only one tile was recorded gives no picture and no reason | done |
 | B14 | Low | Two nights that began on the same UTC date share the settings that were found on the first | open |
 | B15 | Low | `night -o FOLDER` does not look at what is in that folder already | open |
 | B16 | Low | `mosaic FOLDER` takes flats and darks for tiles | open |

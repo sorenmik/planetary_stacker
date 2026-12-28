@@ -21,7 +21,7 @@ def nothing_to_make(plan: Plan) -> dict[str, str]:
            "make_derotated": lambda: _derotated(alone, plan), "make_animation": lambda: _animation(alone, plan),
            "make_long_animation": lambda: _long(alone, plan),
            "make_colour": lambda: "it needs recordings of a planet through red, green and blue filters",
-           "make_mosaic": lambda: "it needs the tiles of a mosaic of the Moon or the Sun"}
+           "make_mosaic": lambda: "it needs 2 or more tiles of a mosaic of the Moon or the Sun"}
     return {name: f"Not here: {say()}." for name, say in why.items() if getattr(o, name) and name not in made}
 
 

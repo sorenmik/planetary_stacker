@@ -368,7 +368,7 @@ def test_why_nothing_is_made(folder):
         "make_derotated": "Not here: it needs 2 or more recordings of one planet. A single long one is derotated by itself.",
         "make_animation": "Not here: it needs 2 or more recordings of one planet, and the most is 1.",
         "make_colour": "Not here: it needs recordings of a planet through red, green and blue filters.",
-        "make_mosaic": "Not here: it needs the tiles of a mosaic of the Moon or the Sun."}
+        "make_mosaic": "Not here: it needs 2 or more tiles of a mosaic of the Moon or the Sun."}
     assert list(nothing_to_make(planned(folder, Options(make_animation=False, make_colour=False)))) == ["make_derotated",
                                                                                                         "make_mosaic"]
     record(folder, T0 + 9000, 120, frames=60)  # (too long after the first)
@@ -385,6 +385,18 @@ def test_why_nothing_is_made_of_a_mosaic(folder):
     assert said["make_pictures"] == "Not here: the recordings here are all tiles of a mosaic." and "make_mosaic" not in said
     assert said["make_derotated"] == "Not here: it needs recordings of a planet."
     assert said["make_long_animation"] == "Not here: it needs a recording of 10 min or more."
+
+
+def test_one_tile_alone_is_an_ordinary_recording(folder, fakes):
+    """The imager was stopped after the first tile of its mosaic: that one still becomes a picture."""
+    mosaic(folder, T0, count=3)
+    for p in sorted(folder.glob("*.ser"))[1:]:
+        p.unlink()
+    plan = planned(folder)
+    assert [p.what for p in plan.pieces] == ["picture"] and "picture" in plan.pieces[0].keep and plan.rows[0].mosaic is None
+    assert nothing_to_make(plan)["make_mosaic"] == "Not here: it needs 2 or more tiles of a mosaic of the Moon or the Sun."
+    report, _ = run(folder)
+    assert not report.failed and len(list((folder / "stacked").glob("*.png"))) == 1
 
 
 def test_nothing_is_missing_in_the_night_of_the_mock_up(folder):
