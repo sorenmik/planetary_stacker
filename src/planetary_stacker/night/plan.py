@@ -338,14 +338,12 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
     # (of which only one tile was recorded: a recording like any other)
     mosaics = [m for m in night.mosaics if options.make_mosaic and sum(t.best is not None for t in m.tiles) > 1]
     tiles = {id(i) for m in mosaics for i in m.items}
-    for span in night.nights:
-        rows = _rows_of(span, night, options, tiles, store)
-        rows += [_mosaic_row(m, span, night, options) for m in mosaics if m.items[0] in span.items]
-        plan.rows += sorted(rows, key=lambda r: r.start or 0.0)
     seen: dict[str, int] = {}
+    for span in night.nights:
+        rows = _rows_of(span, night, options, tiles, store, seen)
+        rows += [_mosaic_row(m, span, night, options, seen) for m in mosaics if m.items[0] in span.items]
+        plan.rows += sorted(rows, key=lambda r: r.start or 0.0)
     for r in plan.rows:
-        seen[r.id] = n = seen.get(r.id, 0) + 1  # (two nights that began on one date)
-        r.id += f" ({n})" if n > 1 else ""
         r.on = r.id not in options.off
         for p in r.pieces:
             p.units = units_of(p, store)
@@ -362,7 +360,13 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
     return plan
 
 
-def _rows_of(span: Span, night: Night, options: Options, tiles: set[int], store) -> list[Row]:
+def _own_id(name: str, seen: dict[str, int]) -> str:
+    """Two nights can begin on one date: the second gets a number, and with it a look of its own."""
+    seen[name] = n = seen.get(name, 0) + 1
+    return f"{name} ({n})" if n > 1 else name
+
+
+def _rows_of(span: Span, night: Night, options: Options, tiles: set[int], store, seen: dict[str, int]) -> list[Row]:
     skip = set(options.skip)
     by_object: dict[str, list[Item]] = {}
     for i in span.items:
@@ -371,7 +375,7 @@ def _rows_of(span: Span, night: Night, options: Options, tiles: set[int], store)
     rows = []
     for who, items in by_object.items():
         name = body_name(items[0].object) or items[0].target or "Not known"
-        row = Row(f"{who or 'unknown'} {span.label}", items[0].object, name, span.label, items)
+        row = Row(_own_id(f"{who or 'unknown'} {span.label}", seen), items[0].object, name, span.label, items)
         _fill(row, night, options, store)
         rows.append(row)
     return rows
@@ -643,9 +647,9 @@ def _best_first(pieces: list[Piece]) -> list[Piece]:
     return [best, *(p for p in pieces if p is not best)]
 
 
-def _mosaic_row(m: Mosaic, span: Span, night: Night, options: Options) -> Row:
+def _mosaic_row(m: Mosaic, span: Span, night: Night, options: Options, seen: dict[str, int]) -> Row:
     first = m.items[0]
-    row = Row(f"{first.object or 'unknown'} mosaic {span.label} {utc_hm(first.start)}", first.object,
+    row = Row(_own_id(f"{first.object or 'unknown'} mosaic {span.label} {utc_hm(first.start)}", seen), first.object,
               body_name(first.object) or first.target or "Not known", span.label, m.items, mosaic=m)
     skip = set(options.skip)
     keep = tuple(k for k in options.kept if k != "picture")  # (a tile alone is nothing to look at)

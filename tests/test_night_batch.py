@@ -1319,6 +1319,18 @@ def test_the_disk_goes_away_in_the_middle(folder, fakes, monkeypatch):
     monkeypatch.undo()
 
 
+def test_two_nights_that_began_on_one_date_have_a_look_each(folder, fakes):
+    for t in (T0 - 21 * 3600, T0):  # (UTC: just after midnight, and late in the evening)
+        record(folder, t, frames=30), record(folder, t + 240, frames=30)
+    options = Options(page=False, make_derotated=False, make_animation=False)
+    plan = planned(folder, options)
+    assert [r.id for r in plan.rows] == ["jupiter 2026-12-26", "jupiter 2026-12-26 (2)"]
+    first, second = ({p.look for p in r.pieces} for r in plan.rows)
+    assert len(first) == len(second) == 1 and first != second
+    run(folder, options)
+    assert len(State(folder / "stacked").looks) == 2
+
+
 def test_two_nights_and_what_cannot_be_used(folder, fakes):
     """Several nights in one folder, with an empty file, a broken one, one that is cut off, and one that is being copied."""
     a = [record(folder, T0 + 86400 * d + 300 * k, 60, frames=30) for d in (0, 1) for k in range(2)]
