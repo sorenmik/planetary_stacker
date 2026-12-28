@@ -35,6 +35,7 @@ from .surface import SunLook, hold_still
 ENDS = ("back", "again", "pause")
 UPS = ("north", "pole", "recorded")
 WORKERS = max(2, min(4, (os.cpu_count() or 4) // 3))
+FADED = 5.0  # times the usual distance of the recordings: what does not turn is not faded over a longer gap
 
 
 @dataclass
@@ -150,11 +151,13 @@ def make_plan(used: Sequence[float], left: Sequence[float], s: AnimationSettings
     # evenly in time, so that the planet turns evenly, however uneven the recordings are
     times = used.copy() if n == 0 else np.linspace(used[0], used[-1], n)
     wide = {(a, b) for a, b in zip(used, used[1:]) if turns and deg_per_s * (b - a) > FARTHEST}
+    # what does not turn is faded over a few recordings lost to clouds, but not from one night to the next
+    faded = {(a, b) for a, b in zip(used, used[1:]) if not turns and b - a > FADED * usual}
     gaps = [(a, b) for a, b in zip(used, used[1:]) if b - a > 1.6 * usual or (a, b) in wide]
     drop = np.zeros(len(times), bool)
     jumps, told = [], []  # the last recording before each gap that is not filled
     for a, b in gaps:
-        if s.fill_gaps and (a, b) not in wide:
+        if s.fill_gaps and (a, b) not in wide | faded:
             continue
         jumps.append(float(a))
         inside = (times > a + 0.5) & (times < b - 0.5)
@@ -228,7 +231,7 @@ def play_order(n: int, s: AnimationSettings) -> list[tuple[int, float]]:
 
 
 def _minutes(s: float) -> str:
-    return f"{s / 60:.0f} minutes" if s >= 90 else f"{s:.0f} s"
+    return f"{s / 3600:.0f} hours" if s >= 18000 else f"{s / 60:.0f} minutes" if s >= 90 else f"{s:.0f} s"
 
 
 def _clock(t: float) -> str:

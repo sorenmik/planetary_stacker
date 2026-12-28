@@ -198,6 +198,17 @@ def test_two_recordings_are_filled_in_only_as_far_as_the_planet_can_be_turned():
     assert not make_plan([0.0, 10800.0], [], AnimationSettings(between=0), True, speed).notes  # (nothing was to be filled in)
 
 
+@pytest.mark.parametrize("laid", [True, False])  # (the Moon; Venus)
+def test_what_does_not_turn_is_not_faded_from_one_night_to_the_next(laid):
+    first = [60.0 * i for i in range(10)]
+    plan = make_plan(first + [86400 + t for t in first], [], AnimationSettings(between=3), False, 0.0, None, laid)
+    assert len(plan.times) == 74 and len(plan.notes) == 1 and "gap of 24 hours after 00:09; the animation jumps" in plan.notes[0]
+    assert all(len({i < 10 for i, _ in p}) == 1 for p in plan.parts)
+    # over some recordings that were lost to clouds it is
+    plan = make_plan(first[:4] + first[7:], first[4:7], AnimationSettings(between=3), False, 0.0, None, laid)
+    assert not plan.notes and len(plan.times) == 37
+
+
 def steadied(n: int, minutes: float, wrong: float, mirrored: bool, rng) -> tuple[float, float]:
     """(how far the pole was put right, how far it is off afterwards), degrees, when it is off by `wrong` in all pictures
     alike."""
