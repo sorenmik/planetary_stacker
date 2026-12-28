@@ -62,6 +62,20 @@ def test_it_is_drawn_once_for_each_moment(app, window, monkeypatch):
     assert not w.object_view.isVisible() and w.object_view.sky is None
 
 
+def test_nothing_is_drawn_for_a_picture_without_a_time(app, window, monkeypatch):
+    from dataclasses import replace
+
+    from planetary_stacker.gui import object_view
+    w, v, go, draw = window, window.object_view, threading.Event(), object_view.draw
+    assert drawn(app, w)
+    monkeypatch.setattr(object_view, "draw", lambda sky: go.wait(30) and draw(sky))
+    v.show_for(replace(v.sky, time=v.sky.time + 3600))
+    assert pump(app, 1, lambda: v._busy is not None)
+    v.show_for(replace(v.sky, time=None))  # (clicked while the one before is being drawn)
+    go.set()
+    assert ready(app, w) and pump(app, 1.5) and "cannot be drawn" not in w.log.toPlainText()
+
+
 def test_folded_and_opened_again_and_remembered(app, window):
     w, v = window, window.object_view
     assert drawn(app, w)

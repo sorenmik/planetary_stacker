@@ -239,7 +239,7 @@ class ObjectView(QFrame):
     # -- the drawing ---------------------------------------------------------------------------------------------
     def _draw(self) -> None:
         sky = self.sky
-        if sky is None or sky == self.drawn or self._busy is not None or self._soon.isActive():
+        if sky is None or sky.time is None or sky == self.drawn or self._busy is not None or self._soon.isActive():
             return  # (one at a time: when it is done, it looks whether something else is wanted)
         wait = EVERY_S - (time.monotonic() - self._last)
         if wait > 0 and self.drawn is not None and sky.object == self.drawn.object:
