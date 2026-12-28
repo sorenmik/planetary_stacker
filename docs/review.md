@@ -12,7 +12,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | Part | Findings | Done |
 |---|---|---|
-| W: using the window | 26 | 22 |
+| W: using the window | 26 | 23 |
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 1 |
 | F: sharpening, colour, the Sun | 16 | 2 |
@@ -33,7 +33,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W7 | Medium | Opening the saved picture of the whole Sun (2100 × 2100 px) takes 14 seconds | open |
 | W8 | Low | The same moment is 18:09 in the title and 18:10 in the Object view | done |
 | W9 | Low | The Derotate tab draws N as if it were certain, while the Object view says that north is not known | done |
-| W10 | Low | "An animation of 2 or more recordings": "it needs 10 or more recordings of one object that does not turn" | open |
+| W10 | Low | "An animation of 2 or more recordings": "it needs 10 or more recordings of one object that does not turn" | done |
 | W11 | Low | "Finished in a minute" after 6 seconds of work, in the log and in the night report | open |
 | W12 | Low | "Jupiter: finished so far" when everything is finished | done |
 | W13 | Low | The recipe of a batch is called "The night's look", which says nothing | done |

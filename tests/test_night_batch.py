@@ -331,7 +331,7 @@ def test_of_what_does_not_turn_it_takes_a_series(folder):
     plan = planned(folder)
     assert plan.rows[0].becomes == "9 stacks"
     assert nothing_to_make(plan)["make_animation"] == \
-        "Not here: it needs 10 or more recordings of one object that does not turn, and the most is 9."
+        "Not here: the Moon shows no rotation, so an animation of it needs 10 or more recordings, and the most is 9."
     record(folder, T0 + 900, 90, target="Moon", frames=30)
     assert planned(folder).rows[0].becomes == "10 stacks → an animation"
 
@@ -379,10 +379,12 @@ def test_why_nothing_is_made(folder):
     assert not nothing_to_make(planned(folder / "empty"))
 
 
+
 def test_why_nothing_is_made_of_a_mosaic(folder):
     mosaic(folder, T0)
     said = nothing_to_make(planned(folder))
-    assert said["make_pictures"] == "Not here: the recordings here are all tiles of a mosaic." and "make_mosaic" not in said
+    assert said["make_pictures"] == said["make_animation"] == "Not here: the recordings here are all tiles of a mosaic."
+    assert "make_mosaic" not in said
     assert said["make_derotated"] == "Not here: it needs recordings of a planet."
     assert said["make_long_animation"] == "Not here: it needs a recording of 10 min or more."
 

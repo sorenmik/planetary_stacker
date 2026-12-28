@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..long import START, TURNING, limit_s
+from .items import body_name
 from .plan import (ANIMATE, LONG_S, SERIES, TOGETHER_ELSE_S, TOGETHER_S, Plan, Row, _lasts, _steps, _timed, _turns, film_gap_s,
                    no_film, whole_recordings)
 
@@ -58,18 +59,29 @@ def _derotated(rows: list[Row], plan: Plan) -> str:
 
 
 def _animation(rows: list[Row], plan: Plan) -> str:
+    if not rows:
+        return "the recordings here are all tiles of a mosaic"
     gaps = {id(r): film_gap_s(r.object, r.start) for r in rows}
     turning = [r for r in rows if gaps[id(r)] is not None]
-    rows, least, what = (turning, ANIMATE, "one planet") if turning else (rows, SERIES, "one object that does not turn")
+    rows, least = (turning, ANIMATE) if turning else (rows, SERIES)
+    needs = f"it needs {least} or more recordings of one planet" if turning else _still(rows)
     most = _most(rows)
     if most < least:
-        return f"it needs {least} or more recordings of {what}, and the most is {most}"
+        return f"{needs}, and the most is {most}"
     if not _times_known(rows, plan, least):
         return "it is not known when the recordings were made"
     if not turning:
-        return f"it needs {least} or more recordings of {what}, made in the same way one after the other"
+        return f"{needs}, made in the same way one after the other"
     longest = max(gaps[id(r)] for r in rows if len(r.items) >= least)
-    return f"it needs {least} or more recordings of {what}, made in the same way and no more than {_steps(longest)} apart"
+    return f"{needs}, made in the same way and no more than {_steps(longest)} apart"
+
+
+def _still(rows: list[Row]) -> str:
+    """Why 2 recordings, as the option says, are not enough here."""
+    body = max(rows, key=lambda r: len(r.items)).object
+    name = {"moon": "the Moon", "sun": "the Sun"}.get(body or "") or body_name(body)
+    why = f"{name} shows no rotation" if name else "it is not known what the recordings show"
+    return f"{why}, so an animation of it needs {SERIES} or more recordings"
 
 
 def _long(rows: list[Row], plan: Plan) -> str:
