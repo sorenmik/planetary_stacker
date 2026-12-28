@@ -18,7 +18,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 14 |
 | G: geometry, recordings and files | 12 | 4 |
-| V: the window's code | 19 | 2 |
+| V: the window's code | 19 | 3 |
 
 ## W: using the window
 
@@ -101,7 +101,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | V1 | High | A control moved while a recording is being stacked is ignored: the picture and the file are made without it, and nothing says that they are not saved | done |
 | V2 | High | **Apply to the whole night** is lost for every recording that is not open at that moment. So is a change made while a finished file is still being opened | done |
 | V3 | High | The memory limit counts a fourteenth of what is held. On a long night the program can take 20 GB | open |
-| V4 | High | **Undo** on another recording changes it without marking it as not saved | open |
+| V4 | High | **Undo** on another recording changes it without marking it as not saved | done |
 | V5 | Medium | Opening the same file a second time throws the changes away and leaves an empty picture | open |
 | V6 | Medium | When a recording is stacked again or another one is clicked at a bad moment, the picture shown can belong to older settings | open |
 | V7 | Medium | **Choose by eye…** goes on when another recording is clicked, and gives that one the settings of the first | open |

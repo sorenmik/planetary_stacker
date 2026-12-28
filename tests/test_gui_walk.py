@@ -299,6 +299,10 @@ def test_a_picture_opened_from_its_file_keeps_its_name_and_says_what_it_is(app, 
         assert v.quality.how.value() == "auto" and "several" not in v.quality.sorted.empty_text
         v.run_this()  # (key R: there is no recording to stack)
         assert "made already" in v.view.said
+        v.session.change("Gamma", finish={"gamma": 0.8})
+        assert v.unsaved() == [v.session.current]
+        v.undo()
+        assert ready(app, v) and not v.unsaved()
     finally:
         tools.gone(app, v)
 
@@ -671,8 +675,17 @@ def test_undone_back_to_what_was_saved_is_not_a_change(app, window):
     assert ready(app, w) and w.unsaved() == [p]
     w.save_tab.save()
     assert pump(app, 1, lambda: not p.unsaved and w.work.idle(), patience=30)
+    s.show(s.order[1])
+    q = stacked(app, w)
+    w.undo()  # (it shows the one it changes)
+    assert ready(app, w) and s.current is p and w.unsaved() == [p], "now the file has the other value"
+    s.change("Sharpness", finish={"strength": 0.5})
+    s.use_for_night()
+    for one in (p, q):
+        s.save(one)
+    assert ready(app, w) and not w.unsaved()
     w.undo()
-    assert ready(app, w) and w.unsaved() == [p], "now the file has the other value"
+    assert ready(app, w) and w.unsaved() == [q], "it was changed with the whole night, and saved so"
 
 
 def test_a_recording_with_a_problem_that_was_stacked_is_green_with_a_sign(app, window):

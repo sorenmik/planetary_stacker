@@ -411,7 +411,7 @@ class Session(QObject):
         if p.stack_settings != before[0]:
             self.states_changed.emit()
         if p.finish_settings != before[1] and p.stack is not None:
-            p.unsaved = p.finish_settings != p.saved_finish  # (undone back to what was saved: nothing to ask about)
+            p.unsaved = _in_no_file(p)
             self.refinish()
 
     def can_undo(self) -> str:
@@ -441,9 +441,9 @@ class Session(QObject):
                 q = self.pieces.get(key)
                 if q is not None:
                     self._put(q, before if back else after)
-                    q.picture = None
+                    q.picture, q.unsaved = None, _in_no_file(q)
             if s.key != self.current_key:
-                p.picture = None
+                p.picture, p.unsaved = None, _in_no_file(p)
                 self.show(s.key)
                 self.settings_changed.emit()
                 self.undo_changed.emit()
@@ -480,7 +480,7 @@ class Session(QObject):
                 was = self._state(q)
                 q.finish_settings, q.picture, q.unread = replace(finish), None, q.unread - {"finish"}
                 q.recipe_name = p.recipe_name if p.recipe_name != self.AI_NAME else ""
-                q.unsaved = q.stack is not None or bool(q.finished_files)
+                q.unsaved = _in_no_file(q)
                 others[q.key] = (was, self._state(q))
         now = self._state(p)
         if others:
@@ -872,7 +872,7 @@ class Session(QObject):
             p.object = p.object or stack.meta.get_value("object")
             self.took(p, stack, look, picture, before, after, replace(recipe.stack if recipe is not None else p.stack_settings))
             self._moved_since(p, finish)
-            p.unsaved = p.finish_settings != p.saved_finish  # (changed before it was opened)
+            p.unsaved = _in_no_file(p)  # (changed before it was opened)
             if p is self.current:
                 self.settings_changed.emit()
 
@@ -1295,6 +1295,11 @@ class Session(QObject):
                 done(files)
 
         return self.work.start(f"Saving {p.title}", run, saved, lambda text: self.told.emit("⚠ " + text), key="save")
+
+
+def _in_no_file(p: Piece) -> bool:
+    """Its sharpening and colours are not saved. Undone back to what was saved: nothing to ask about."""
+    return (p.stack is not None or bool(p.finished_files)) and "finish" not in p.unread and p.finish_settings != p.saved_finish
 
 
 def _open(p: Piece, path: Path) -> tuple:

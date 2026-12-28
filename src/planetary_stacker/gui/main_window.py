@@ -541,6 +541,7 @@ class MainWindow(QMainWindow):
                                        sources, recipe.object if recipe is not None else None,
                                        recipe.finish if recipe is not None else None)
             p.project, p.sources, p.stem = path, p.sources or [path], path.stem  # (its own name, spaces and all)
+            p.saved_finish = recipe.finish if recipe is not None else None
             if recipe is not None and backend.night_look(head):
                 p.given, p.night_look = recipe.finish, True
             if self.stage.currentWidget() is self.start_page:
