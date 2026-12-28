@@ -120,6 +120,30 @@ def test_disk_and_prominences_in_one_picture(whole):
     assert np.median(faint.image[strong]) < np.median(p.image[strong])
 
 
+def test_prominences_that_no_file_calls_h_alpha_are_told(sun, whole):
+    """Without a filter in the files the Sun is finished as white light, with a black sky: the prominences went without a
+    word."""
+    from planetary_stacker import pipeline
+    from planetary_stacker.finish.recipe import built_in
+    from planetary_stacker.model import FinishSettings
+    s = stack_of(whole, halpha=False)
+    p, _, notes = pipeline.finished(s, built_in("sun"))
+    assert not p.info["halpha"] and len(notes) == 1 and "choose H-alpha on the Colour tab" in notes[0]
+    assert pipeline.finished(s, built_in("sun"), ai=True)[2][-1] == notes[0]  # (the AI does not know the Sun: another way there)
+    d = np.hypot(*(np.mgrid[:700, :700] - np.array([344.8, 350.3])[:, None, None])) / 280.0
+    strong = (d > 1.02) & (d < 1.08) & (whole > 0.03)
+    assert p.image[strong].max() == 0
+    q = pipeline.finish_stack(s, FinishSettings(sun_light="halpha"))  # (what the note says to do shows them)
+    assert q.image[strong].max(axis=1).mean() > 0.35 and "notes" not in q.info
+    s.meta.put("filter", "Baader ND5", "file")
+    assert "notes" not in pipeline.finish_stack(s, built_in("sun").finish).info  # (the files say what it is)
+    y, x = np.mgrid[:700, :700].astype(np.float32)
+    glow = 0.018 * np.exp(-(np.hypot(x - 350.3, y - 344.8) / 280 - 1) / 0.2) * (d > 1)
+    for blur, more in ((1.2, 0), (4.0, 0), (1.2, glow)):  # real white light, in good and bad seeing, with a glow in the sky
+        white = stack_of((draw(sun, _view(), (700, 700), halpha=False) + more).astype(np.float32), blur=blur, halpha=False)
+        assert "notes" not in finish_sun(white, SunSettings()).info, blur
+
+
 def test_part_of_the_disk_and_no_edge_at_all(sun):
     arc = stack_of(draw(sun, _view(300, 900, 800), (600, 700)), noise=0.002)
     p = finish_sun(arc, SunSettings(halpha=True))

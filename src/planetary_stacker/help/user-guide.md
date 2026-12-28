@@ -271,7 +271,9 @@ warns when a version shows more than the frames contain.
 * **On the picture** (only for the Moon): the same names, grid and scale as on the **Mosaic** tab.
 * **The Sun** (only for the Sun): **White light** or **H-alpha**; under **Colour**: **As usual**, **None**, **Gold**, **Red** or
   **Yellow**; **Prominences** makes them brighter without changing the disk; **The disk as a negative** turns the disk's
-  brightness over.
+  brightness over. When neither a settings file nor the name says "H-alpha", the Sun is finished as white light, with a black
+  sky, and a line tells you when something beside the disk looks like prominences. Choose **H-alpha** then, or move
+  **Prominences**: that does the same.
 
 ### Animate
 
@@ -579,6 +581,7 @@ Some examples:
     planetary-stacker stack video.ser --percent 25 --out D:/results
     planetary-stacker stack long.ser --derotate --enlarge 1.5
     planetary-stacker finish picture.stacker --set strength=0.3 --set saturation=1.2
+    planetary-stacker finish picture.stacker --ai
     planetary-stacker night D:/captures/Jupiter/2026-12-26 --dry-run
     planetary-stacker night D:/captures --watch
     planetary-stacker night D:/captures --set anim_text=none --set make_mosaic=false

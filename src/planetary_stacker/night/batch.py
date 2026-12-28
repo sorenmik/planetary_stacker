@@ -409,7 +409,7 @@ class _Run:
         problems = [t for t in judge.look_at_stack(stack) if not any(t.kind == q.kind for i in p.sources for q in i.problems)]
         for i in p.sources if p.what == "picture" else ():
             i.problems += problems
-        p.notes += [*problems, *notes]
+        p.notes += [*problems, *notes, *picture.info.get("notes", [])]
         p.detail = picture.detail_arcsec if picture.detail_arcsec and math.isfinite(picture.detail_arcsec) else None
         p.detail_px = not stack.scale
         job.step(0.7, "Saving")

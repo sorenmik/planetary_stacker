@@ -11,6 +11,7 @@ from ..widgets import AutoSpin, Choice, Slider, check, combo, note, pick, row, s
 from .base import Tab
 
 USUAL = {True: "gold", False: "yellow"}  # the Sun's usual colour in H-alpha and in white light
+NO_EDGE = "No edge of the Sun is in this picture, so there are no prominences and no darker edge."
 
 
 class ColourTab(Tab):
@@ -106,22 +107,29 @@ class ColourTab(Tab):
         c.field("Colour", self.tint, self.tint_note)
         self.prominences = Slider(0, 2, 1, "Prominences are a hundred times fainter than the disk. Left end: as faint as they "
                                            "are; further right they become brighter. The disk stays as it is.", 0.02)
-        self.prominences.moved.connect(lambda x: self.session.change("Prominences", finish={"prominences": round(x, 2)}))
+        self.prominences.moved.connect(self._prominent)
         self.prominences_label = c.field("Prominences", row(self.prominences, self.prominences.number(), stretch=(1, 0)))
         self.negative = check("The disk as a negative", "Dark becomes bright and bright becomes dark on the disk, as some like "
                                                         "it for H-alpha. The prominences stay as they are.", False,
                               lambda on: self.session.change("Negative", finish={"invert": on}))
         c.add(self.negative)
-        self.sun_note = note("No edge of the Sun is in this picture, so there are no prominences and no darker edge.")
+        self.sun_note = note(NO_EDGE)
         c.add(self.sun_note)
 
     # -- the controls --------------------------------------------------------------------
     def _sunlight(self, light: str) -> None:
+        self.session.change("The Sun's light", finish=self._for_light(light))
+
+    def _for_light(self, light: str) -> dict:
         """The contrast and the darker edge go along, when they are still those of the recipe for the other light."""
         s, new = self.finishing, {"sun_light": light}
         was, now = (backend.built_in("sun-halpha" if x == "halpha" else "sun").finish for x in (self._sun_light(), light))
-        new |= {k: getattr(now, k) for k in ("local_contrast", "even_limb") if getattr(s, k) == getattr(was, k)}
-        self.session.change("The Sun's light", finish=new)
+        return new | {k: getattr(now, k) for k in ("local_contrast", "even_limb") if getattr(s, k) == getattr(was, k)}
+
+    def _prominent(self, x: float) -> None:
+        """White light shows none: who moves this has a picture in H-alpha that no file says so of."""
+        new = {"prominences": round(x, 2)}
+        self.session.change("Prominences", finish=new if self._sun_light() == "halpha" else self._for_light("halpha") | new)
 
     def _tint(self, colour: str) -> None:
         grey = self.finishing.saturation == 0 and colour not in ("none", "auto")
@@ -229,5 +237,7 @@ class ColourTab(Tab):
         self.prominences.set(s.prominences)
         for w in (self.prominences, self.prominences_label):
             w.setVisible(sky)
-        self.sun_note.setVisible(not edge)
+        said = pic.info.get("notes", []) if pic is not None else []
+        self.sun_note.setText(NO_EDGE if not edge else "\n".join(said).partition(" (command line")[0])
+        self.sun_note.setVisible(not edge or bool(said))
         tick(self.negative, s.invert)

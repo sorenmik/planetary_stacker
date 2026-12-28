@@ -123,6 +123,11 @@ class Outside:
     middle: float  # the middle of the disk
 
 
+IN_HALPHA = ("Faint light beside the Sun's disk looks like prominences, but the files do not say that this is H-alpha. So it "
+             "is finished as white light, with a black sky. To see them, choose H-alpha on the Colour tab, or move Prominences "
+             "there (command line: --set sun_light=halpha)")
+
+
 @dataclass
 class Steps:
     """What was found on the way, for the window and for whoever goes on working with it."""
@@ -298,6 +303,8 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
         t = t * t * (3 - 2 * t)
         screen = screen * (1 - t) + outside * t
         info["prominences_top"] = o.top / max(o.middle, 1e-9)  # against the middle of the disk
+        if not halpha and not stack.meta.get_value("filter") and _like_prominences(o, d, c, seen):
+            info["notes"] = [IN_HALPHA]
     info["look"] = {**got.to_json(), "quiet": quiet}
     screen = np.where(seen, np.clip(screen, 0, 1), 0).astype(np.float32)
     colour = s.colour if s.colour != "auto" else ("gold" if halpha else "yellow")
@@ -395,6 +402,14 @@ def _outside(x: np.ndarray, c: Circle, d: np.ndarray, seen: np.ndarray, plain: n
     top = float(np.percentile(vals, 99.8)) if vals.size else 0.0
     noise = 1.4826 * float(np.median(np.abs(vals - np.median(vals)))) if vals.size else 0.0
     return Outside(p * _plainly_there(plain - bg, unsure, ring, seen), max(top, 12 * noise, 0.01 * middle), noise, middle)
+
+
+def _like_prominences(o: Outside, d: np.ndarray, c: Circle, seen: np.ndarray) -> bool:
+    """Whether something stands beside the disk that is as bright and as large as a prominence: a hundredth of the disk's
+    brightness, over a few hundredths of its radius each way. A white-light picture with an even glow has nothing like it."""
+    ring = (d > 1.006 + 1.5 * c.width / c.radius) & (d < 1.5) & seen
+    _, _, found, _ = cv2.connectedComponentsWithStats(((o.light > 0.01 * o.middle) & ring).astype(np.uint8), connectivity=8)
+    return len(found) > 1 and float(found[1:, cv2.CC_STAT_AREA].max()) > 3.0 * (0.01 * c.radius) ** 2
 
 
 def _plainly_there(left: np.ndarray, unsure: np.ndarray, ring: np.ndarray, seen: np.ndarray) -> np.ndarray:

@@ -714,7 +714,7 @@ class Session(QObject):
         if size:
             text += f", detail to {size:.2f}″" if s.scale else f", detail to {size:.1f} px"
         self.told.emit(text)
-        for n in p.notes:
+        for n in [*p.notes, *(p.picture.info.get("notes", []) if p.picture is not None else [])]:
             self.told.emit(f"{p.title}: {n}")
         if files:
             self.told.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))

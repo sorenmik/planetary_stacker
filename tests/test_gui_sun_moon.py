@@ -24,13 +24,14 @@ def window(app):
     assert not [t.name for t in threading.enumerate() if t.name in ("work", "preview")]
 
 
-def sun(folder, halpha=True, edge=True):
+def sun(folder, halpha=True, edge=True, told=True):
+    """told: the file says which light it is."""
     from planetary_stacker.sun.rotation import Axis
     from planetary_stacker.sun.trial import SunView, draw, stack_of, surface
     view = SunView(130, 125, 95 if edge else 600, Axis(15, 4))
     clean = draw(surface(1, 300, halpha), view, (250, 260), halpha)
-    path = folder / f"sun-{'halpha' if halpha else 'white'}.npz"
-    stack_of(clean, noise=0.01, scale=10.0, halpha=halpha, time=1.7982e9).save(path)
+    path = folder / (f"sun-{'halpha' if halpha else 'white'}.npz" if told else "s1.npz")
+    stack_of(clean, noise=0.01 if told else 0.002, scale=10.0, halpha=halpha and told, time=1.7982e9).save(path)
     return path
 
 
@@ -95,6 +96,23 @@ def test_every_control_for_the_sun_does_something(app, window, tmp_path, halpha,
     assert c.sun_card.isVisible() and not c.balance_card.isVisible() and not c.moon_card.isVisible()
     assert c.light.value() == ("halpha" if halpha else "white") and c.tint_note.text() == ("gold" if halpha else "yellow")
     assert c.prominences.isVisible() == c.even.isVisible() == edge and c.sun_note.isVisible() == (not edge)
+
+
+def test_prominences_in_a_picture_that_no_file_calls_h_alpha(app, window, tmp_path):
+    w = window
+    p = opened(app, w, sun(tmp_path, told=False))
+    c = w.colour
+    w.show_tab(c)
+    assert c.light.value() == "white" and c.sun_note.isVisible() and "choose H-alpha" in c.sun_note.text()
+    w.session._tell_stack(p, [])  # (what is written when a recording has been stacked)
+    assert "looks like prominences" in w.log.toPlainText()
+    before = p.after
+    c.prominences.setValue(round(0.7 * c.prominences.maximum()))
+    assert ready(app, w)
+    assert p.finish_settings.sun_light == "halpha" and c.light.value() == "halpha" and p.finish_settings.prominences > 1
+    beside = before.max(axis=2) == 0
+    assert (p.after.max(axis=2)[beside] > 60).sum() > 100  # (it did nothing at all)
+    assert not c.sun_note.isVisible()
 
 
 def test_recipes_for_the_sun(app, window, tmp_path):
