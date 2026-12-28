@@ -132,7 +132,14 @@ class SharpenTab(Tab):
         self.denoise = Slider(0, 2, 1, "How much of the noise is taken out in all layers. The middle: as much as was measured.",
                               0.05)
         self.denoise.moved.connect(lambda x: self.session.change("Noise", finish={"denoise": round(x, 2)}))
-        self.denoise_label = c.field("Noise out, all", self.denoise)
+        self.denoise_label = c.field("Noise out, all", row(self.denoise, self.denoise.number(), stretch=(1, 0)))
+
+        self.trained = check("Trained noise remover",
+                             "A small neural network decides how much of each layer is noise, place by place, instead of the "
+                             "usual formula. It has learned from simulated planets. It can only take away, never add, and the "
+                             "saved picture says that it was used. Works with Auto.", False,
+                             lambda on: self.session.change("Trained noise remover", finish={"trained_noise": on}))
+        c.add(self.trained)
 
         self.edge_card = c = self._card(v, "The edge")
         self.limb = check("No bright or dark ring at the limb",
@@ -360,6 +367,8 @@ class SharpenTab(Tab):
         pick(self.method, s.method)
         self._show_layers(p, scale)
         tick(self.linked, s.linked)
+        tick(self.trained, s.trained_noise)
+        self.trained.setEnabled(s.auto and s.method != "none")
         self._only_what_works(p, pic)
         self.denoise.set(s.denoise)
         tick(self.limb, s.clean_limb)
@@ -381,7 +390,7 @@ class SharpenTab(Tab):
     def _only_what_works(self, p, pic) -> None:
         """The Sun is finished in its own way: without the six layers, and without a graph."""
         sun = p is not None and p.object == "sun"
-        for w in (self.how, self.method, self.method_label, self.six, self.linked):
+        for w in (self.how, self.method, self.method_label, self.six, self.linked, self.trained):
             w.setVisible(not sun)
         self.layers_card.setTitle("NOISE" if sun else "LAYERS")
         self.denoise_label.setText("Noise out" if sun else "Noise out, all")

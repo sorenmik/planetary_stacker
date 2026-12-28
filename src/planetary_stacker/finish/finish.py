@@ -30,7 +30,7 @@ from ..jobs import Job
 from ..model import FinishSettings, Picture, Stack
 from . import colour as colour_
 from . import detail as detail_
-from . import disk, light, smear as smear_, wavelets
+from . import disk, light, smear as smear_, trained_noise, wavelets
 from .blur import Blur, freq_grid, from_frames, from_spectrum, from_telescope, nelder_mead
 from .together import together as _together
 
@@ -559,6 +559,15 @@ class Finisher:
         # (the emptied sky has no noise left; layers taken out beside the limb would leave a glow there)
         return parts["x"] + (out - parts["x"]) * parts["sky"]
 
+    @staticmethod
+    def _denoised_by_net(parts: dict, sh: dict, bal: np.ndarray, p: dict, amount: float) -> np.ndarray:
+        """The same by the trained remover: another number for how much of a layer stays at each place."""
+        x, sky, n = parts["x"], parts["sky"], sh["noise"] * bal
+        nc = p["nc"]
+        out = trained_noise.clean(x, n if sky is None else n * sky, amount, sh["blurs"][min(1, nc - 1)].fwhm(min(1, nc - 1)),
+                                  p["detail"].detail_px, bool(p["surface"]))
+        return out if sky is None else x + (out - x) * sky
+
     # ------------------------------------------------------------------ all of it
     def linear(self, settings: FinishSettings | None = None, job: Job | None = None) -> tuple[np.ndarray, FinishSettings, dict]:
         """The picture sharpened, noise taken out and balanced, still linear and with the sky at 0 (the shape of the stack's
@@ -640,6 +649,9 @@ class Finisher:
             return sh["sharp"] * bal, sh, key
         parts = self._step("noise_layers", key, lambda: self._layers_for_noise(sh, bal, p))
         key = (*key, round(float(s.denoise), 4))
+        if s.trained_noise and trained_noise.net() is not None:
+            key = (*key, "trained")
+            return self._step("trained", key, lambda: self._denoised_by_net(parts, sh, bal, p, float(s.denoise))), sh, key
         return self._step("denoised", key, lambda: self._denoised(parts, float(s.denoise))), sh, key
 
     def _by_layers(self, name: str, p: dict, s: FinishSettings, layers: list[tuple[float, float]],

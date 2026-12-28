@@ -185,6 +185,7 @@ class FinishSettings:
     layers: list | None = None  # six of (amount, denoise), finest first; None: found by itself
     linked: bool = False  # layers: each coarser one is what is left of the sharpened finer ones ("linked wavelets" in RegiStax)
     denoise: float = 1.0  # 0 none .. 1 as measured .. 2
+    trained_noise: bool = False  # the noise taken out by a trained network that can only take away (finish/trained_noise.py)
     clean_limb: bool = True
     balance: list | None = None  # factors for red, green, blue; None: from the object's known colour
     saturation: float = 1.0
