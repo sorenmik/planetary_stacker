@@ -15,7 +15,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W: using the window | 26 | 24 |
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 2 |
-| F: sharpening, colour, the Sun | 16 | 3 |
+| F: sharpening, colour, the Sun | 16 | 4 |
 | A: animations and mosaics | 17 | 0 |
 | G: geometry, recordings and files | 12 | 0 |
 | V: the window's code | 19 | 0 |
@@ -78,7 +78,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | | | What is wrong | State |
 |---|---|---|---|
 | F1 | High | Saving a recipe replaces another one without a word when their names differ only in a special character or in capital letters | done |
-| F2 | High | On the Sun, "As it is" in **Choose by eye…**, **Contrast** makes the picture darker: it uses the planets' gamma | open |
+| F2 | High | On the Sun, "As it is" in **Choose by eye…**, **Contrast** makes the picture darker: it uses the planets' gamma | done |
 | F3 | Medium | The automatic white balance has no limit. When a colour is almost missing, its noise is made a thousand times brighter | open |
 | F4 | Medium | An animation of the Sun fails when the circle of its middle picture is measured wrong | open |
 | F5 | Medium | The copied line "The same picture again" gives another picture for Venus, Uranus and Jupiter when a control stands where the program's default is | open |

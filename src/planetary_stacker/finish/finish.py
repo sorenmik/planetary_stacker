@@ -753,6 +753,7 @@ class Finisher:
         0.4: close, for the second). Each has a label in plain words; the label and `picture.info["past_agreement"]` say
         when a version shows more than the two halves agree on."""
         s = around or FinishSettings()
+        here = self.finish(s)  # (its gamma: "auto" is another one on the Sun)
         steps = (-1.0, -0.5, 0.0, 0.5, 1.0, 1.5)
         out = []
         for i, t in enumerate(steps):
@@ -769,14 +770,14 @@ class Finisher:
                     v = replace(s, denoise=0.0)
             elif what == "contrast":
                 v = replace(s, local_contrast=float(np.clip(s.local_contrast + 0.3 * spread * t, 0.0, 1.0)),
-                            gamma=float(np.clip((s.gamma or light.GAMMA) * (1 - 0.12 * spread * t), 1.0, 3.2)))
+                            gamma=float(np.clip(here.settings.gamma * (1 - 0.12 * spread * t), 1.0, 3.2)))
                 label = ("Flattest", "Flatter", "As it is", "More contrast", "Much more contrast", "Strongest contrast")[i]
             elif what == "colour":
                 v = replace(s, saturation=float(np.clip(s.saturation * (1 + 0.3 * spread * t), 0.0, 3.0)))
                 label = ("Palest", "Paler", "As it is", "More colour", "Much more colour", "Strongest colour")[i]
             else:
                 raise ValueError(f"versions of what? {what!r}: sharpness, noise, contrast or colour")
-            pic = self.finish(v)
+            v, pic = (s, here) if t == 0 else (v, self.finish(v))
             if pic.info.get("past_agreement"):
                 label += ": past what the two halves agree on"
             out.append((label, v, pic))

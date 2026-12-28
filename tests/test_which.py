@@ -104,7 +104,10 @@ def test_the_sun_by_its_recipes_and_its_sliders(monkeypatch):
         assert np.abs(f.finish(replace(look, **change)).image - p.image).max() > 0.02, change
     assert np.allclose(f.finish(p.settings).image, p.image, atol=1e-4)
     assert f.finish(built_in("sun").finish).info["halpha"] is False
-    assert len(f.versions("contrast", look)) == 6
+    six = f.versions("contrast", look)
+    bright = [float(pic.image.mean()) for _, _, pic in six]
+    assert len(six) == 6 and bright == sorted(bright, reverse=True)
+    assert six[2][1] == look and np.array_equal(six[2][2].image, p.image)  # "As it is" is as it is
     assert f.before(p.settings).shape == p.image.shape
 
 
