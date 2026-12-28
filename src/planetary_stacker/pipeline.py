@@ -30,6 +30,7 @@ from .model import FinishSettings, Picture, Stack, StackSettings
 
 PROJECT = ".stacker"
 KEEP = ("project", "stack", "picture")
+ENDS = {"project": PROJECT, "stack": "-stack.tif", "picture": ".png"}  # how their names end
 AT_ONCE = 3  # single stacks finished at the same time: more are not faster
 
 
@@ -378,12 +379,13 @@ def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None 
 
 
 def write_results(made: Made, recipe, folder: Path, stem: str, keep: Sequence[str] = KEEP, extra: dict | None = None,
-                  wrote: Callable[[Path], None] | None = None) -> None:
-    """The files of a finished piece of work, all with the same new name. wrote: told about each file as soon as it is there."""
+                  wrote: Callable[[Path], None] | None = None, beside: str = "") -> None:
+    """The files of a finished piece of work, all with the same new name. wrote: told about each file as soon as it is there.
+    beside: the name of the files of the same work that are there already, which these belong to."""
     from .io import save
     wrote = wrote or (lambda _path: None)
     folder.mkdir(parents=True, exist_ok=True)
-    stem = free_stem(folder, stem)
+    stem = free_stem(folder, stem, keep, beside)
     stack, picture = made.stack, made.picture
     if "picture" in keep and picture is not None:
         made.files["picture"] = save.save_picture(folder / f"{stem}.png", picture.image, bits=16, meta=stack.meta,
@@ -421,10 +423,12 @@ def write_impacts(made: Made, folder: Path, stem: str, job: Job | None = None) -
             made.notes.append(f"The animation of the possible impact could not be made: {error}")
 
 
-def free_stem(folder: Path, stem: str) -> str:
-    """The name, or the name with _2, _3...: none of its files exists yet."""
+def free_stem(folder: Path, stem: str, keep: Sequence[str] = KEEP, beside: str = "") -> str:
+    """The name, or the name with _2, _3...: none of its files exists yet. beside: see `write_results`."""
+    if beside and not any((folder / f"{beside}{ENDS[k]}").exists() for k in keep if k in ENDS):
+        return beside
     k, name = 1, stem
-    while any((folder / f"{name}{end}").exists() for end in (".png", "-stack.tif", PROJECT)):
+    while any((folder / f"{name}{end}").exists() for end in ENDS.values()):
         k += 1
         name = f"{stem}_{k}"
     return name

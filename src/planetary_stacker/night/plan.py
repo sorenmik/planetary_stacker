@@ -134,6 +134,7 @@ class Piece:
     files: dict[str, Path] = field(default_factory=dict)
     project: Path | None = None  # the stack for the pieces made from it, kept or not
     there: dict[str, Path] = field(default_factory=dict)  # files of it from an earlier run that are still right
+    lacks: tuple[str, ...] = ()  # the files that can be made from `project` without stacking anything again
     notes: list[str] = field(default_factory=list)
     derotated: bool = False  # a picture of one long recording, made of its pieces
     impacts: list[dict] = field(default_factory=list)  # possible impacts in this recording (core/impact.py)

@@ -18,6 +18,7 @@ from pathlib import Path
 from ..io import singles
 from ..long import derotated_in, turned
 from ..model import FinishSettings, StackSettings
+from ..pipeline import KEEP
 from .items import DARK, FLAT
 from .plan import PIECES, WORK, Piece, Plan, recipe_of, stacking_of
 
@@ -25,6 +26,7 @@ log = logging.getLogger(__name__)
 
 FILE = "planetary-stacker-night.json"
 LOCK = "planetary-stacker-night.lock"
+QUICK_S = 3.0  # to write a file again from a stack that is there
 ALONE = ("picture", "derotated", "colour")  # works whose files are each written from the same stack
 PROJECT = ".stacker"
 PIECE_FILE = re.compile(r"-piece-(\d+)(?:_\d+)?\.png$")  # the picture of one piece of a recording
@@ -43,7 +45,9 @@ def key_of(p: Piece, options, store=None) -> str:
     files = [i.path for i in p.sources if not p.needs or i.path.exists()]
     use = [k for k, on in ((FLAT, stacking.use_flat), (DARK, stacking.use_dark)) if on]
     files += {i.uses[k] for i in p.sources for k in use if k in i.uses and i.uses[k].exists()}
-    settings = {"what": p.what, "stack": _settled(p, stacking).to_json(), "finish": r.finish.to_json(), "keep": sorted(p.keep),
+    # (of a picture any file can be made later from its stack: which ones are kept makes it no other work)
+    keep = sorted(KEEP if p.what in ALONE else p.keep)
+    settings = {"what": p.what, "stack": _settled(p, stacking).to_json(), "finish": r.finish.to_json(), "keep": keep,
                 "same look": options.same_look if p.look else "each"}
     if options.ai:
         settings["ai"] = True
@@ -245,19 +249,34 @@ class State:
 
     def take(self, key: str, p: Piece, need_project: bool, need_pieces: bool = False) -> bool:
         """Whether it was made earlier and is still there; then `p` gets what is known about it. need_pieces: its project must
-        have the single stacks of the pieces in it; older versions did not keep them. When only its stack is missing, `p.there`
-        gets the files that need not be written again."""
-        p.there = {}
+        have the single stacks of the pieces in it; older versions did not keep them. When only some of its files are missing,
+        `p.there` gets the others, and `p.lacks` what can be made from its stack."""
+        p.there, p.lacks = {}, ()
         rec = self.made.get(key)
         if rec is None:
             return False
         files = {k: self.folder / f for k, f in rec.get("files", {}).items()}
         there = {k: f for k, f in files.items() if f.exists()}
         project = self.folder / rec["project"] if rec.get("project") else None
-        lacking = need_project and (project is None or not project.exists())
-        if (files and not there) or lacking or (need_pieces and singles.lost(project)):
-            p.there = there if lacking and p.what in ALONE else {}
+        stacked = project is not None and project.exists()
+        # what was never kept, or the picture itself: who has deleted a stack does not want it back
+        lacks = tuple(k for k in p.keep if k not in files or k == "picture" and k not in there) if p.what in ALONE else ()
+        if need_pieces and singles.lost(project) or files and not there and not (lacks and stacked):
             return False
+        if lacks and rec.get("without"):  # (made without a picture that failed then: that one may be there now)
+            return False
+        if need_project and not stacked or lacks and not stacked:
+            p.there = there if p.what in ALONE else {}
+            return False
+        self._known(p, rec, there, project)
+        if lacks:
+            p.there, p.lacks = there, lacks
+            return False
+        p.state = "before"
+        return True
+
+    @staticmethod
+    def _known(p: Piece, rec: dict, there: dict[str, Path], project: Path | None) -> None:
         p.files, p.project = there, project
         p.notes, p.detail, p.detail_px = list(rec.get("notes", [])), rec.get("detail"), bool(rec.get("detail_px"))
         p.derotated = bool(rec["derotated"] if "derotated" in rec else  # (older versions did not write it down)
@@ -265,8 +284,6 @@ class State:
         p.impacts = [dict(e) for e in rec.get("impacts") or []]
         p.took, p.without = float(rec.get("seconds") or 0.0), list(rec.get("without", []))
         p.finish = FinishSettings.from_json(rec["finish"]) if rec.get("finish") else None
-        p.state = "before"
-        return True
 
     # -- one look for the night --------------------------------------------------------------------
     def look(self, name: str, recipe) -> dict | None:
@@ -327,7 +344,9 @@ def mark_finished(plan: Plan, store=None) -> None:
         except OSError:
             done = False
         done = done or by_hand(p, plan.night.results, store)
-        if not done and p.on and not p.waits:
+        if p.lacks and not done:
+            p.seconds = QUICK_S
+        elif not done and p.on and not p.waits:
             needed |= {id(q) for q in p.needs}
             cut |= {id(q) for q in p.needs if p.what == "pieces"}
 

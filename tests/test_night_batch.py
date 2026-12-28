@@ -108,10 +108,10 @@ class Fakes:
         return Picture(stack.image, found, detail_arcsec=0.5)
 
     @staticmethod
-    def write_results(made, recipe, out, stem, keep=pipeline.KEEP, extra=None, wrote=None):
+    def write_results(made, recipe, out, stem, keep=pipeline.KEEP, extra=None, wrote=None, beside=""):
         import cv2
         out.mkdir(parents=True, exist_ok=True)
-        stem = pipeline.free_stem(out, stem)
+        stem = pipeline.free_stem(out, stem, keep, beside)
         for kind, end in (("picture", ".png"), ("stack", "-stack.tif")):
             if kind in keep:
                 cv2.imencode(".png", (made.picture.image * 255).astype(np.uint8))[1].tofile(out / f"{stem}{end}")
@@ -675,9 +675,52 @@ def test_finished_work_is_not_done_again(folder, fakes):
     record(folder, T0 + 960, frames=30, Seeing_arcsec=1.0)
     report, _ = run(folder)
     assert len(fakes.stacked) == 5 and fakes.joined == [4, 5] and fakes.films == [4, 5] and len(report.made) == 3
-    # another recipe or other files to keep: all of it
-    run(folder, Options(keep="pictures", page=False))
-    assert len(fakes.stacked) == 10
+    # other files to keep: nothing has to be made for that
+    report, _ = run(folder, Options(keep="pictures", page=False))
+    assert len(fakes.stacked) == 5 and not report.made
+
+
+def test_a_deleted_picture_is_made_again_from_its_stack(folder, fakes):
+    sequence(folder, 3, frames=30)
+    run(folder)
+    out = folder / "stacked"
+    pictures = sorted(out.glob("*.png"))
+    assert len(pictures) == 4 and len(fakes.stacked) == 3  # (one of them derotated)
+    for f in pictures:
+        f.unlink()
+    plan = planned(folder)
+    assert sum(p.state == "waiting" for p in plan.pieces) == 4 and plan.seconds < 15 and "made already" not in plan.as_text()
+    report, _ = run(folder)
+    assert sorted(out.glob("*.png")) == pictures and len(fakes.stacked) == 3 and fakes.joined == [3] and len(fakes.films) == 1
+    assert len(report.made) == 4 and not report.failed and all(p.notes is not None and p.detail for p in report.made)
+    report, _ = run(folder)
+    assert not report.made and len(report.before) == 5
+
+
+def test_stacks_are_kept_from_now_on(folder, fakes):
+    """First only the pictures are kept, then everything: the stacks have to be made again, under the pictures' names."""
+    sequence(folder, 2, frames=30)
+    pictures, everything = Options(keep="pictures", page=False, make_derotated=False, make_animation=False), Options(
+        page=False, make_derotated=False, make_animation=False)
+    run(folder, pictures)
+    out = folder / "stacked"
+    before = {f: f.read_bytes() for f in out.glob("*.png")}
+    run(folder, everything)
+    assert len(fakes.stacked) == 4 and {f: f.read_bytes() for f in out.glob("*.png")} == before
+    assert {f.stem for f in out.glob("*.stacker")} == {f.stem for f in before} and len(list(out.glob("*-stack.tif"))) == 2
+    run(folder, everything)
+    assert len(fakes.stacked) == 4
+
+
+def test_a_picture_whose_stack_is_damaged_is_stacked_again(folder, fakes):
+    sequence(folder, 2, frames=30)
+    options = Options(page=False, make_derotated=False, make_animation=False)
+    run(folder, options)
+    picture = sorted((folder / "stacked").glob("*.png"))[0]
+    picture.unlink()
+    picture.with_suffix(".stacker").write_bytes(b"cut off")
+    report, _ = run(folder, options)
+    assert len(fakes.stacked) == 3 and not report.failed and len(list((folder / "stacked").glob("*.png"))) == 2
 
 
 def test_pictures_only_and_one_more_recording(folder, fakes):
@@ -1108,7 +1151,7 @@ def test_killed_while_saving_leaves_nothing_twice(folder, fakes, monkeypatch):
     sequence(folder, 3, frames=30)
     out, real, calls = folder / "stacked", pipeline.write_results, []
 
-    def dying(made, recipe, o, stem, keep=pipeline.KEEP, extra=None, wrote=None):
+    def dying(made, recipe, o, stem, keep=pipeline.KEEP, extra=None, wrote=None, beside=""):
         calls.append(stem)
         if len(calls) == 2:
             real(made, recipe, o, stem, ("picture", "stack"), extra, wrote)

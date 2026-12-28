@@ -13,10 +13,10 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 26 | 0 |
-| B: batch, command line, release | 17 | 2 |
-| C: measuring and stacking | *being read* | |
+| B: batch, command line, release | 17 | 4 |
+| C: measuring and stacking | 15 | 0 |
 | F: sharpening, colour, the Sun | 16 | 0 |
-| A: animations and mosaics | *being read* | |
+| A: animations and mosaics | 17 | 0 |
 | G: geometry, recordings and files | *being read* | |
 | V: the window's code | 19 | 0 |
 
@@ -59,11 +59,11 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B2 | Medium | With "Finished pictures only", recordings are stacked twice when the batch watches the folder or gets one more recording, and every picture is there twice | done |
 | B3 | Medium | `derotate stacked/` takes every stack twice, and the old derotated result as well | open |
 | B4 | Medium | The command line never uses the user's own recipes | open |
-| B5 | Medium | A finished picture that was deleted is never made again: "Everything is made already" | open |
+| B5 | Medium | A finished picture that was deleted is never made again: "Everything is made already" | done |
 | B6 | Medium | A damaged `.stacker` file or recipe ends the command line with a Python traceback | open |
 | B7 | Medium | The guide's commands show nothing in the Windows download, where they are in `planetary-stacker-cli.exe` | open |
 | B8 | Medium | With one folder for all results, the report of one night replaces that of another planet from the same date | open |
-| B9 | Low | Changing what is kept stacks the whole night again, though the stacks are there | open |
+| B9 | Low | Changing what is kept stacks the whole night again, though the stacks are there | done |
 | B10 | Low | The hidden folder `stacked/.work` can stay for good, with large files in it | open |
 | B11 | Low | `night` says nothing when a folder holds no recordings | open |
 | B12 | Low | One damaged file ends `info FOLDER` | open |
@@ -117,3 +117,45 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | V17 | Low | Large pictures are worked on in the window's own thread: the window can stand still for seconds | open |
 | V18 | Low | The Object view can report an error of the program when the time of a picture is not known | open |
 | V19 | Low | A damaged settings file can keep the program from starting | open |
+
+## A: animations and mosaics
+
+| | | What is wrong | State |
+|---|---|---|---|
+| A1 | High | A mosaic whose tiles fall into two groups that do not touch (a missing row) gets one group nearly black | open |
+| A2 | High | One recording whose north is not known turns the others upside down in an animation, also those whose north is known | open |
+| A3 | Medium | Two recordings of a planet hours apart, or several with the same long gaps, are filled in with invented rotation, without a word | open |
+| A4 | Medium | An animation of the Moon or the Sun fills the hours between two nights with thousands of pictures | open |
+| A5 | Medium | Two mosaics chosen together lose tiles: the same number is taken for the same tile | open |
+| A6 | Medium | After the Moon's maps have been fetched, the program says that they are missing until it is started again | open |
+| A7 | Medium | For the Moon the Animate tab says 10 pictures, and 37 are made | open |
+| A8 | Medium | An animation saved as APNG is shown as a still picture | open |
+| A9 | Medium | A large mosaic does not look at how much memory is free | open |
+| A10 | Low | With as many red as green and blue recordings, chance decides which filter is animated | open |
+| A11 | Low | The steadying of an animation is wrong when its first recording has another image scale | open |
+| A12 | Low | One empty stack ends the whole animation with an error message of a library | open |
+| A13 | Low | Notes about tiles that are wrong: "missing" for tiles that were not chosen, and an exposure that no tile had | open |
+| A14 | Low | Some saved videos play at a wrong speed when they are opened again | open |
+| A15 | Low | On the command line a long recording is cut into four times as many pieces as the design says | open |
+| A16 | Low | The file beside a saved animation can name an old length | open |
+| A17 | Low | Tiles with square brackets in their name are stacked again every time | open |
+
+## C: measuring and stacking
+
+| | | What is wrong | State |
+|---|---|---|---|
+| C1 | High | A very small planet in a large frame (less than about 0.5 % of it) is taken for a surface, or is placed wrong and gets blurred | open |
+| C2 | Medium | The time of a possible impact does not follow when the time of the recording is corrected | open |
+| C3 | Medium | In a long recording, a possible impact can get a wrong place on the planet, or none | open |
+| C4 | Medium | A small share of the frames can be refused with "not enough usable frames", which is not true | open |
+| C5 | Medium | Work that is too large for the memory is refused only after all frames were measured | open |
+| C6 | Medium | A results folder that cannot be written is noticed only when all the work is done | open |
+| C7 | Medium | Notes about the stacking (graphics card not used, two objects) are not told for long recordings | open |
+| C8 | Medium | A `.stacker` file of a newer version cannot be opened when it has one more field | open |
+| C9 | Low | A failed write (full disk) leaves its half file, as large as the stack | open |
+| C10 | Low | Two works beside each other can leave the program on one processor thread until it is closed | open |
+| C11 | Low | Long recordings measure 18 seconds of frames at every cut again, only to look for impacts, and cannot be stopped there | open |
+| C12 | Low | With **Look for impacts on planets** off, a long recording says "looked, none found" | open |
+| C13 | Low | The noise of a very small disk is not a number | open |
+| C14 | Low | An empty `.stacker` file raises an error that is not caught | open |
+| C15 | Low | A function that only a test uses | open |

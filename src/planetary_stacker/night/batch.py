@@ -31,6 +31,7 @@ from ..jobs import Job, Stopped
 from ..io.singles import Singles
 from ..long import SAID, derotated, told
 from ..model import FinishSettings, Stack
+from ..pipeline import ENDS
 from ..finish import ai
 from ..core import impact
 from . import judge
@@ -38,7 +39,7 @@ from .items import plural, utc_hm
 from .plan import (PIECES, SPARE, WORK, Piece, Plan, Row, _pieces_in, bytes_on_the_way, free_bytes, recipe_of, size_text, stacking_of,
                    time_text)
 from .speed import Speeds
-from .state import PROJECT, BusyError, State, by_hand, key_of
+from .state import PROJECT, QUICK_S, BusyError, State, by_hand, key_of
 
 log = logging.getLogger(__name__)
 
@@ -176,6 +177,8 @@ class _Run:
                     raise _Halt(gone, away=True) from e
                 self._failed(p, e)
                 continue
+            if p.lacks:
+                continue
             needed |= {id(q) for q in p.needs}
             cut |= {id(q) for q in p.needs if p.what == "pieces"}
         if self.report.before:
@@ -217,7 +220,7 @@ class _Run:
             return False  # (the others were not kept: the older one with fewer in it stays)
         self.again.add(id(p))
         self.report.before.remove(p)
-        p.files, p.there, p.notes, p.derotated, p.impacts = {}, {}, [], False, []
+        p.files, p.there, p.lacks, p.notes, p.derotated, p.impacts = {}, {}, (), [], False, []
         return True
 
     def _state(self, p: Piece) -> State:
@@ -245,7 +248,8 @@ class _Run:
             return
         self._room_for(p)
         state = self._state(p)
-        p.state, p.without = "running", [q.stem for q in p.needs if q.project is None]
+        p.state = "running"
+        p.without = [q.stem for q in p.needs if q.project is None and not p.lacks]
         self._tell("start", p.title, p)
         t0 = time.perf_counter()
         rest = sum(self._takes(q) for q in self.pieces if q is p or not q.ended)
@@ -255,7 +259,7 @@ class _Run:
             key = key_of(p, self.plan.options, self.store)
             state.begin(key, p)
             with self.pacer.threads():
-                getattr(self, f"_{p.what}")(p, self.pacer.job(part, p.title), state, key)
+                (self._from_its_stack if p.lacks else getattr(self, f"_{p.what}"))(p, self.pacer.job(part, p.title), state, key)
             p.took = time.perf_counter() - t0
             state.finish(key, p, p.project)
         except (Stopped, KeyboardInterrupt):  # (Ctrl + C on the command line)
@@ -275,14 +279,14 @@ class _Run:
             return
         p.state = "done"
         self.report.made.append(p)
-        if not self.pacer.slowed:
+        if not self.pacer.slowed and not p.lacks:
             self.speeds.learn(p.work, p.units, p.took)
         said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else told(p.notes))
         said = [impact.told(e) for e in p.impacts] + said
         self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({p.took:.0f} s)", *said]), p)
 
     def _takes(self, p: Piece) -> float:
-        return self.speeds.seconds(p.work, p.units)
+        return QUICK_S if p.lacks else self.speeds.seconds(p.work, p.units)
 
     def _away(self, p: Piece) -> str:
         """Why nothing at all can be read or written any more, "" when it can."""
@@ -300,7 +304,7 @@ class _Run:
     def _cannot(self, p: Piece) -> str:
         """Why what it needs is not there, "" when it is. A few missing ones do not matter to a derotated picture or an
         animation."""
-        if not p.needs:
+        if not p.needs or p.lacks:
             return ""
         there = [q for q in p.needs if q.project is not None]
         gone = [q for q in p.needs if q.project is None]
@@ -340,6 +344,26 @@ class _Run:
             pipeline.write_impacts(made, p.folder, p.stem, job.part(0.99, 1.0))
             p.files |= made.files
             p.notes += made.notes
+
+    def _from_its_stack(self, p: Piece, job: Job, state: State, key: str) -> None:
+        """Files that are gone, or that were not kept until now: from the stack of an earlier run, which has its settings."""
+        from .. import pipeline
+        job.step(0.0, "Opening the stack")
+        try:
+            stack, recipe, head = pipeline.open_project(p.project)
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+            if p.what != "picture":
+                raise CannotError(f"{p.project.name} is damaged. Delete it, and run the batch again") from e
+            p.lacks = ()
+            self._picture(p, job, state, key)
+            return
+        picture = pipeline.finish_stack(stack, recipe.finish, job.part(0.1, 0.8))
+        made = pipeline.Made([i.path for i in p.sources], stack, picture, notes=list(p.notes))
+        about = {k: head[k] for k in ("night", "notes") if k in head}
+        job.step(0.8, "Saving")
+        pipeline.write_results(made, recipe, p.folder, p.stem, p.lacks, about, state.wrote, _name(p))
+        p.files = p.there | made.files
+        p.project = made.files.get("project", p.project)
 
     def _pieces(self, p: Piece, job: Job, state: State, key: str) -> None:
         """A picture of each of the single stacks that a long recording was turned and added up from: finished by itself, in
@@ -509,11 +533,11 @@ class _Run:
         about = {"night": {"key": key, "what": p.what, "look": p.look}, "notes": list(p.notes)}
         keep = tuple(k for k in p.keep if k not in p.there)  # (its picture may be there: only the stack was needed again)
         if keep:
-            pipeline.write_results(made, recipe, p.folder, p.stem, keep, about, state.wrote)
+            pipeline.write_results(made, recipe, p.folder, p.stem, keep, about, state.wrote, _name(p))
         p.files = p.there | made.files
         p.project = made.files.get("project")
         # (also for those that wait for more recordings: they are made in a later run)
-        if p.project is None and any(p in q.needs and not q.ended for q in self.plan.pieces):
+        if p.project is None and any(p in q.needs and not q.ended and not q.lacks for q in self.plan.pieces):
             made.files = {}
             pipeline.write_results(made, recipe, p.folder / WORK, p.stem, ("project",), about)
             p.project = made.files["project"]
@@ -548,6 +572,14 @@ class _Run:
             return
         left = sum(self._takes(q) for q in self.pieces if not q.ended and q.state != "running")
         self.on_event(Event(kind, text, p, self.row_of.get(id(p)) if p else None, self.at, left))
+
+
+def _name(p: Piece) -> str:
+    """What its files from an earlier run are called, "" when there are none."""
+    if p.lacks and p.project is not None:
+        return p.project.name.removesuffix(PROJECT)
+    kind = next(iter(p.there), None)
+    return p.there[kind].name.removesuffix(ENDS[kind]) if kind in ENDS else ""
 
 
 def _which_way(stacks: list[Stack], job: Job) -> list[str]:
