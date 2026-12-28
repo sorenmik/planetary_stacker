@@ -800,7 +800,7 @@ class MainWindow(QMainWindow):
     def show_finished(self, file: str) -> None:
         """A finished item of the whole night was clicked: it is shown in a window of its own, where one can go through all
         that are finished."""
-        items = [(f, text) for f, text, _pic in self.batch_view.finished.items]
+        items = [(o.file, o.text) for o in self.batch_view.finished.items]
         if file not in (f for f, _ in items):
             items = [(file, "animation" if backend.is_film(Path(file)) else "picture")]
         if self._viewer is None:

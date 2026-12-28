@@ -348,8 +348,12 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
   whether the stacks stay. **The page about the night** is a page for your browser with the pictures, the seeing and what went
   wrong.
 
-The finished pictures of the chosen object are shown below the table as they are made, and the animations too. Click one to look
-at it in a window of its own: a picture can be zoomed, an animation plays. ◀ and ▶ (the arrow keys) go on to the others.
+The finished pictures of the chosen object are shown below the table as they are made, and the animations too. The small icon in
+the corner says what each one is: sheets on each other for a single stack, a planet with an arrow around it for a derotated
+picture, a screen for an animation, three circles for a colour picture made through filters, four squares for a mosaic.
+
+Click one to look at it in a window of its own: a picture can be zoomed, an animation plays. ◀ and ▶ (the arrow keys) go on to
+the others.
 **Change it …** opens a picture on the **Sharpen** tab, **To the Animate tab** does the same for an animation, **To the
 Derotate tab** for a piece of a long recording, and **Open in another program** gives the file to the program your computer has
 for it.

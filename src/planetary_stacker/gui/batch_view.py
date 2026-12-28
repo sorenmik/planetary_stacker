@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
 from planetary_imager.gui import theme
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem,
     QVBoxLayout,
@@ -24,6 +25,63 @@ HEADS = ("", "", "Object", "Time (UTC)", "Recorded", "Size", "Becomes", "Takes a
 ON, THUMB, OBJECT, TIME, RECORDED, SIZE, BECOMES, TAKES, PROGRESS = range(9)
 SMALL, GAP = 112, 7  # px: a finished picture, and between two of them
 MOST = 60  # so many of them are shown, the last ones
+BADGE = 22  # px: the small icon in the corner of each, which says what it is
+KINDS = {"single": "A single stack", "derotated": "Derotated: several stacks, turned to one moment and added up",
+         "animation": "An animation", "colour": "A colour picture, joined from recordings through different filters",
+         "mosaic": "A mosaic, joined from several tiles"}
+
+
+class Output(NamedTuple):
+    """One finished picture or animation, as it is shown."""
+
+    file: str
+    text: str  # below it
+    picture: QPixmap | None = None
+    kind: str = ""  # one of KINDS
+
+
+def kind_of(p) -> str:
+    """What a piece of the night's work gives. (A long recording is stacked in pieces: its picture is derotated too.)"""
+    if p.what in KINDS:
+        return p.what
+    return "derotated" if p.what == "picture" and turned(p.notes) else "single"
+
+
+def draw_badge(p: QPainter, kind: str, corner: QPointF) -> None:
+    """The icon of a kind on a dark plate, so that it is seen on the bright Moon as well."""
+    p.save()
+    p.translate(corner)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(20, 18, 16, 215))
+    p.drawRoundedRect(QRectF(0, 0, BADGE, BADGE), 4, 4)
+    p.translate((BADGE - 16) / 2, (BADGE - 16) / 2)  # (all of them are drawn on 16 x 16)
+    ink = QColor(theme.TEXT if kind == "single" else theme.ORANGE_HI)
+    p.setPen(QPen(ink, 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+
+    def shape(*points: tuple[float, float]) -> QPolygonF:
+        return QPolygonF([QPointF(x, y) for x, y in points])
+    if kind == "single":  # sheets on each other
+        p.drawPolygon(shape((8, 1.5), (14.5, 5), (8, 8.5), (1.5, 5)))
+        for y in (8, 11):
+            p.drawPolyline(shape((1.5, y), (8, y + 3.5), (14.5, y)))
+    elif kind == "derotated":  # a planet, and an arrow around it
+        p.drawArc(QRectF(2, 2, 12, 12), 60 * 16, 290 * 16)
+        p.setBrush(ink)
+        p.drawEllipse(QPointF(8, 8), 1.9, 1.9)
+        p.drawPolygon(shape((9.9, 4.5), (13.6, 4.3), (11.8, 1.1)))
+    elif kind == "animation":  # a screen that plays
+        p.drawRoundedRect(QRectF(1.2, 2.5, 13.6, 11), 2, 2)
+        p.setBrush(ink)
+        p.drawPolygon(shape((6.6, 5.6), (6.6, 10.4), (10.6, 8)))
+    elif kind == "colour":  # three colours that overlap
+        for (x, y), c in zip(((8, 5.4), (5.2, 10.2), (10.8, 10.2)), ("#ff6b5e", "#6fd66f", "#6fa8ff")):
+            p.setPen(QPen(QColor(c), 1.4))
+            p.drawEllipse(QPointF(x, y), 3.9, 3.9)
+    elif kind == "mosaic":  # tiles
+        for x, y in ((1.8, 1.8), (8.8, 1.8), (1.8, 8.8), (8.8, 8.8)):
+            p.drawRect(QRectF(x, y, 5.4, 5.4))
+    p.restore()
 
 
 def pixmap(img: np.ndarray, side: int, dpr: float = 1.0) -> QPixmap:
@@ -76,12 +134,12 @@ class Finished(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.items: list[tuple[str, str, QPixmap | None]] = []  # (file, time, picture)
+        self.items: list[Output] = []
         self.columns = 1
         self.setMouseTracking(True)
         self.setAccessibleName("Finished pictures")
 
-    def set_items(self, items: list[tuple[str, str, QPixmap | None]]) -> None:
+    def set_items(self, items: list[Output]) -> None:
         self.items = items
         self.resize(self.sizeHint())
         self.update()
@@ -113,15 +171,18 @@ class Finished(QWidget):
     def mousePressEvent(self, e) -> None:  # noqa: N802
         k = self.at(e.position())
         if k is not None:
-            self.clicked.emit(self.items[k][0])
+            self.clicked.emit(self.items[k].file)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        self.setCursor(Qt.CursorShape.ArrowCursor if self.at(e.position()) is None else Qt.CursorShape.PointingHandCursor)
+        k = self.at(e.position())
+        self.setCursor(Qt.CursorShape.ArrowCursor if k is None else Qt.CursorShape.PointingHandCursor)
+        said = "" if k is None else KINDS.get(self.items[k].kind, "")
+        self.setToolTip(f"{said}. Click to look at it." if said else "")
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for k, (_f, text, pm) in enumerate(self.items):
+        for k, (_f, text, pm, kind) in enumerate(self.items):
             r = self.place(k)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0))
@@ -129,6 +190,8 @@ class Finished(QWidget):
             if pm is not None:
                 w, h = pm.width() / pm.devicePixelRatio(), pm.height() / pm.devicePixelRatio()
                 p.drawPixmap(QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h).topLeft(), pm)
+            if kind:
+                draw_badge(p, kind, r.topLeft() + QPointF(4, 4))
             if k == len(self.items) - 1:
                 p.setPen(QPen(QColor(theme.ORANGE), 1))
                 p.setBrush(Qt.BrushStyle.NoBrush)
@@ -361,20 +424,20 @@ class BatchView(QWidget):
             w.setVisible(bool(done))
         from ..night.items import utc_hm
 
-        there: list[tuple[Path, str]] = []
+        there: list[tuple[Path, str, str]] = []
         for p in done:
             if film := p.files.get("animation"):
-                there.append((film, "▶ animation"))
+                there.append((film, "animation", "animation"))
             for when, f in p.pictures:
                 n = piece_number(f)
                 there.append((f, f"piece {n + 1} · {when[:5]}" if n is not None else p.what if p.what != "picture" else
-                              f"{utc_hm(p.sources[0].mid)}{' derotated' if turned(p.notes) else ''}"))
+                              f"{utc_hm(p.sources[0].mid)}{' derotated' if turned(p.notes) else ''}", kind_of(p)))
         items = []
-        for path, text in there[-MOST:]:
+        for path, text, kind in there[-MOST:]:
             f = str(path)
             if f not in self.pictures:
-                self.pictures[f] = self._load_film(path) if text.startswith("▶") else self._load(path)
-            items.append((f, text, self.pictures[f]))
+                self.pictures[f] = self._load_film(path) if kind == "animation" else self._load(path)
+            items.append(Output(f, text, self.pictures[f], kind))
         if items != self.finished.items:
             self.finished.set_items(items)
             self.scroll.arrange()

@@ -14,6 +14,7 @@ pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QImage, QMouseEvent, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 REAL = Path(__file__).parents[1] / "training_data" / "jupiter" / "2024-10-29_astrocreation"
@@ -374,15 +375,41 @@ def test_the_batch_tab_says_what_the_night_has_no_recordings_for(app, window):
     assert pump(app, 1, lambda: not tab.nothing["make_long_animation"].isHidden())
 
 
+def test_a_small_icon_says_what_each_output_is(app):
+    """Top left on the picture, one of its own for each kind, also on a bright picture. The tooltip says it in words."""
+    from planetary_stacker.gui.batch_view import BADGE, KINDS, SMALL, Finished, Output
+    from planetary_stacker.night.plan import WHAT
+    assert set(WHAT) - {"picture", "pieces"} < set(KINDS)
+    bright = QPixmap(SMALL, SMALL)
+    bright.fill(Qt.GlobalColor.white)
+    seen = {}
+    for kind in ("", *KINDS):
+        strip = Finished()
+        strip.arrange(600)
+        strip.set_items([Output("a.png", "21:00", bright, kind), Output("b.png", "21:10")])
+        img = strip.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
+        k = img.width() / strip.width()
+        a = np.array([[img.pixel(x, y) & 0xFFFFFF for x in range(int(SMALL * k))] for y in range(int(SMALL * k))])
+        seen[kind] = a
+        at, none = strip.place(0).center(), Qt.MouseButton.NoButton
+        strip.mouseMoveEvent(QMouseEvent(QEvent.Type.MouseMove, at, at, none, none, Qt.KeyboardModifier.NoModifier))
+        assert strip.toolTip().startswith(KINDS.get(kind, "")) and bool(strip.toolTip()) == bool(kind)
+    for kind in KINDS:
+        ys, xs = np.nonzero(seen[kind] != seen[""])
+        assert len(ys) > 200 and max(ys.max(), xs.max()) <= (BADGE + 5) * k
+        assert all((seen[kind] != seen[other]).sum() > 40 for other in KINDS if other != kind)
+
+
 @pytest.mark.parametrize("size", [(1500, 950), (1100, 600)])
 def test_many_finished_pictures_stand_in_rows(app, window, size):
+    from planetary_stacker.gui.batch_view import Output
     w, view = window, window.batch_view
     w.resize(*size)
     w.show_tab(w.batch)
     assert pump(app, 1, lambda: w.session.plan is not None and w.work.idle())
     strip, shelf, opened = view.finished, view.scroll, []
     shelf.show()
-    strip.set_items([(f"{k}.png", f"piece {k + 1}", None) for k in range(40)])
+    strip.set_items([Output(f"{k}.png", f"piece {k + 1}") for k in range(40)])
     shelf.arrange()
     pump(app, 0.05)
     assert strip.columns >= 2 and strip.width() <= shelf.viewport().width() + 7 and not shelf.horizontalScrollBar().isVisible()
@@ -417,8 +444,8 @@ def test_a_click_on_what_is_finished_shows_it_in_a_window_of_its_own(app, window
     row[0].state, row[0].files = "done", {"picture": photo}
     row[-1].what, row[-1].state, row[-1].files = "animation", "done", {"animation": film}
     w.batch_view.refresh()
-    file, text, small = w.batch_view.finished.items[-1]
-    assert file == str(film) and text == "▶ animation" and small is not None and not small.isNull()
+    file, text, small, kind = w.batch_view.finished.items[-1]
+    assert file == str(film) and text == kind == "animation" and small is not None and not small.isNull()
     elsewhere = []
     monkeypatch.setattr(viewer.QDesktopServices, "openUrl", lambda url: elsewhere.append(Path(url.toLocalFile())))
     w.show_finished(file)
@@ -471,6 +498,7 @@ def test_the_pieces_of_a_long_recording_among_what_is_finished(app, window, tmp_
     items = w.batch_view.finished.items
     assert [i[1] for i in items[:3]] == ["piece 1 · 23:11", "piece 2 · 23:12", "piece 3 · 23:13"]
     assert items[3][1].endswith(" derotated") and len(items) == 4 and all(i[2] is not None for i in items)
+    assert [i.kind for i in items] == ["single"] * 3 + ["derotated"]
     # from its window to the Derotate tab, with this one in the picture
     for k in (1, 2):
         w.show_finished(items[k][0])
