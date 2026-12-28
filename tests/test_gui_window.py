@@ -950,6 +950,7 @@ def test_the_whole_night(app, window, night):
     assert pump(app, 1, lambda: not w.session.running and w.work.idle(), patience=100), w.log.toPlainText()
     made = {f.name for f in (night / "stacked").glob("*.stacker")}
     assert len(made) == 4 and w.session.plan.rows[0].progress()[0] >= 1
+    assert w.batch_view.done_head.text() == "JUPITER: FINISHED"  # (not "so far": nothing more comes)
     # what was typed in the window counts in the batch
     from planetary_stacker.model import Stack
     metas = [Stack.load(night / "stacked" / f).meta for f in made]

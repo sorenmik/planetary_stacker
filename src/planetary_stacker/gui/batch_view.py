@@ -527,7 +527,8 @@ class BatchView(QWidget):
                 ] if r is not None else []
         # (first the single ones, then what was made from several of them; the pieces of a recording are its first)
         done.sort(key=lambda p: (p.what not in ("pieces", "picture"), p.sources[0].start or 0.0, p.what != "pieces"))
-        self.done_head.setText(f"{r.name.upper()}: FINISHED SO FAR" if r is not None else "")
+        more = r is not None and self.session.running and any(p.state in ("waiting", "running") for p in r.pieces)
+        self.done_head.setText(f"{r.name.upper()}: {'FINISHED SO FAR' if more else 'FINISHED'}" if r is not None else "")
         for w in (self.done_head, self.scroll):
             w.setVisible(bool(done))
         from ..night.items import utc_hm

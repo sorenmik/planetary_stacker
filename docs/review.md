@@ -12,7 +12,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | Part | Findings | Done |
 |---|---|---|
-| W: using the window | 26 | 8 |
+| W: using the window | 26 | 9 |
 | B: batch, command line, release | 17 | 4 |
 | C: measuring and stacking | 15 | 0 |
 | F: sharpening, colour, the Sun | 16 | 0 |
@@ -35,7 +35,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W9 | Low | The Derotate tab draws N as if it were certain, while the Object view says that north is not known | done |
 | W10 | Low | "An animation of 2 or more recordings": "it needs 10 or more recordings of one object that does not turn" | open |
 | W11 | Low | "Finished in a minute" after 6 seconds of work, in the log and in the night report | open |
-| W12 | Low | "Jupiter: finished so far" when everything is finished | open |
+| W12 | Low | "Jupiter: finished so far" when everything is finished | done |
 | W13 | Low | The recipe of a batch is called "The night's look", which says nothing | open |
 | W14 | Low | The graph on the Quality tab explains "before Record" for recordings that have no such frames | open |
 | W15 | Low | Damaged recordings are named on the Batch tab only, with their name twice ("a.ser: a.ser is not a SER file"). An empty file is "not a SER file" too | open |
