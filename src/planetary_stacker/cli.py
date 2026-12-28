@@ -25,10 +25,16 @@ class Problem(Exception):
 def info(a: argparse.Namespace) -> int:
     """What is known about recordings, and where each value came from."""
     from .io.recording import open_recording
-    out = []
+    failed, out = 0, []
     for path in _files(a.files):
-        with open_recording(path) as rec:
-            notes = list(rec.notes)
+        try:
+            with open_recording(path) as rec:
+                notes = list(rec.notes)
+        except (ValueError, OSError) as e:  # (one that cannot be read does not hide the others)
+            print(f"{path.name}: failed: {e}", file=sys.stderr, flush=True)
+            out.append({"file": str(path), "error": str(e)})
+            failed += 1
+            continue
         out.append({"file": str(path), "frames": rec.n, "width": rec.width, "height": rec.height,
                     "colour": rec.colour or rec.bayer or "mono",
                     "meta": rec.meta.to_json(), "notes": notes})
@@ -41,7 +47,7 @@ def info(a: argparse.Namespace) -> int:
                 print(f"  ! {n}")
     if a.json:
         print(json.dumps(out, default=str, indent=1))
-    return 0
+    return 1 if failed else 0
 
 
 def stack(a: argparse.Namespace) -> int:

@@ -98,6 +98,18 @@ def test_one_damaged_recording_is_told_and_does_not_stop_the_others(how, monkeyp
         assert "not a SER file" in first["error"] and second["frames_used"] == 3
 
 
+def test_one_damaged_recording_does_not_hide_the_others(capsys, tmp_path):
+    import json
+    (tmp_path / "a-damaged.ser").write_bytes(b"")
+    _small_recording(tmp_path / "b-good.ser")
+    assert main.main(["info", str(tmp_path)]) == 1
+    said = capsys.readouterr()
+    assert "a-damaged.ser" in said.err and "b-good.ser: 3 frames" in said.out
+    assert main.main(["info", str(tmp_path), "--json"]) == 1
+    first, second = json.loads(capsys.readouterr().out)
+    assert first["error"] and second["frames"] == 3
+
+
 def test_a_damaged_stack_or_recipe_is_told_plainly(capsys, tmp_path):
     import numpy as np
 
