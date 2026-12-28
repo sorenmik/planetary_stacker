@@ -64,6 +64,11 @@ all three. This is "drizzle", made for the Hubble telescope.
 Measured, simulated: detail lies within 0.02 to 0.03 pixels of its true place. The patches bring 2 to 13 points of 100 over
 moving whole frames. Letting each place choose its frames brings about 1 point, raw colour 0.2 to 0.5.
 
+**And the moons beside the planet?** They are followed by themselves. The patches lie on the planet, and a moon beside it dances
+in the air in its own way. It also moves along its orbit. So its place is looked for in every frame, and it is laid on its own
+middle. Where a moon is too faint for a single frame, only its path is followed. The result is kept only when the moon came out
+sharper. Measured on two real recordings: the moons danced by 1.05 pixels against the planet, and Io became 13 % narrower.
+
 With **Stack on the graphics card** in the settings the same steps are worked out for many frames at once. 12,000 frames
 took 36 to 53 seconds instead of 150 to 230 on the laptop where it was measured (AMD Radeon 860M, with other work going on).
 Finding the sharp frames stays with the processor. The picture is the same: 99.9 % of the pixels agree to 0.002 % of the
@@ -129,15 +134,37 @@ from the stack. What is left has no step. That is sharpened. Then the disk is pu
 
 Measured, simulated: rings of 5 to 11 % of the disk's brightness shrink to about 1 %.
 
+### Moons beside the planet
+
+A moon of Jupiter is a disk of a few pixels, hardly wider than the blur. Sharpening that is made for clouds turns it into a
+coloured blob. But more is known about a moon than about a cloud: its place and its size, from its orbit. So the program takes
+each moon out of the stack and finishes it by itself:
+
+1. It looks for the blur that makes a round disk of the known size look like the moon in the stack, in each colour. The colours
+   are laid on each other.
+2. It draws the disk with a clean edge, as soft as the planet's. **The edge is worked out and not seen.** The picture's notes say
+   so, and **Clean moons beside the planet** on the **Sharpen** tab switches it off.
+3. Brightness and colour are measured: all the light of the moon in the stack, spread over the disk.
+4. Dark and bright places on the moon are shown only where both halves of the stack have them, and clearly stronger than what the
+   halves share just outside the disk. There can be nothing there, so that is the telescope's own lopsided light. On most
+   recordings no such places are left.
+
+A moon close to the planet's edge, in front of the planet, at the border of the picture, or smaller than 1.4 pixels across is left
+as it was.
+
+Measured, simulated, against the true picture: the error of the moons fell from 37 to 9 % in good seeing, and from 49 to 21 % in
+poor seeing.
+
 ## 7. Colour
 
 Nothing on a planet is white, so "make the white white" does not work. But the colour of every planet as a whole is known from
 measurements. The program sets red, green and blue so that the whole disk has this colour, as seen in sunlight. That is good to
 a few per cent. Your taste may differ, and **By hand** is there for it.
 
-The air also spreads the colours: blue stands a little higher than red. The three colours are laid on each other by the detail
-they show. Inside each colour the spread is a small blur in one direction. With a colour camera the program takes out a part of
-it.
+The air also spreads the colours: blue stands a little higher than red. The three colours are laid on each other by the planet's
+edge and by the detail they show. The edge alone can be wrong: light that spreads to one side in one colour moves the edge, but
+not the clouds. Inside each colour the spread is a small blur in one direction. With a colour camera the program takes out a part
+of it.
 
 ## 8. Derotation
 
@@ -149,8 +176,9 @@ It is laid on the stack and changed until it fits: the middle, the size, the dir
 belts tell the direction as well. Saturn is drawn with its rings.
 
 **Which way does it turn?** Planetary Imager writes down where north is and whether the picture is mirrored. When that is
-missing, two stacks of one night tell it: the detail must move the right way from one to the other. One picture alone cannot
-tell which end of Jupiter is north.
+missing, two stacks of one night tell it: the detail must move the right way from one to the other. One picture of Jupiter is
+enough when moons stand beside it: their places are known for every minute, and they fit only one way. Without moons, one picture
+cannot tell which end is north.
 
 **How fast?** A planet of gas has no single day. Each latitude has its own wind. The program uses measured winds: Jupiter's from
 the Hubble telescope, Saturn's from the Voyager probes. Mars turns as the solid body it is.
@@ -287,6 +315,7 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 * Saturn: small marks can stay in the gap between the globe and the rings after sharpening.
 * In thick haze the glow around the planet can be taken for blur, up to 40 % too much. The picture is then too sharp: move the
   slider to **Softer**, or type in the **Blur** of another recording of the same evening.
+* In poor seeing the moons beside the planet stay further from the truth than the planet.
 * A moon or its shadow that is just crossing the planet's edge is a little smeared in a derotated picture. A few minutes later
   it is right.
 * One recording of many minutes: beside a strong spot close to the planet's edge, faint arcs can stay where the pieces were added

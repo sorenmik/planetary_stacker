@@ -61,6 +61,8 @@ STANDARD = (
                     sensor=Sensor(file_bits=16), seed=130),)),
     Recipe("jupiter-moon", "Io and Europa in front of Jupiter, and their shadows on it",
            (replace(_JUPITER, start="2026-12-19T00:49:00", seeing=1.1, seed=140),)),
+    Recipe("jupiter-beside", "Io, Europa and Callisto beside Jupiter, a wide picture, seeing 1.5″",
+           (replace(_JUPITER, start="2027-01-30T13:40:00", seconds=40.0, seeing=1.5, size=(640, 400), layers=JET, seed=145),)),
     Recipe("saturn", "Saturn with open rings: dim, long exposures, 14 bit converter",
            (Shot(partial(Planet, "saturn", supersample=2), "saturn", "Saturn", "2029-10-20T01:00:00", 80.0, 30.0, 25.0,
                  (560, 320), 0.13, 1.2,

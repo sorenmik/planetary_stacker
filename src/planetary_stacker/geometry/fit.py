@@ -516,6 +516,11 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
 
     # north and mirroring
     name = b.name
+    moons = None
+    if stack is not None and b.key == "jupiter" and flat_enough and mirrored is None and north_deg is None:
+        moons = _told_by_moons(stack, outline, b.key, time, sun_side_known and len(tried) > 1)
+    if moons is not None:
+        outline = res.outline = moons[0]
     if north_deg is not None and mirrored is not None:
         res.north_known = res.mirrored_known = True
         how["north"] = how["mirrored"] = "the imager's values"
@@ -528,14 +533,18 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
         if mirrored is None:
             notes.append("Whether the picture is mirrored cannot be told from one picture of Saturn. Two stacks of the night, or the "
                          "imager's notes, settle it.")
+    elif moons is not None and moons[1]:
+        res.north_known, res.mirrored_known = True, True
+        how["north"] = how["mirrored"] = "the places of the moons"
     elif mirrored is not None and sun_side_known:
         res.north_known, res.mirrored_known = True, True
         how["north"] = f"{name}'s phase: the darker limb is away from the Sun"
         how["mirrored"] = "given"
-    elif sun_side_known:
-        how["north"] = how["mirrored"] = "half known from the phase"
+    elif sun_side_known or moons is not None:
+        how["north"] = how["mirrored"] = "half known from the phase" if sun_side_known else "half known from the moons"
         other = "north is at the other end of the axis and it is mirrored" if flat_enough else "it is mirrored and the pole points elsewhere"
-        notes.append(f"The phase shows where the Sun is, so either north is as found and the picture is not mirrored, or {other}. "
+        shown = "The phase shows where the Sun is" if sun_side_known else f"The moons show which way {name} turns"
+        notes.append(f"{shown}, so either north is as found and the picture is not mirrored, or {other}. "
                      f"Two stacks of the night, or the imager's notes, settle it.")
     else:
         how["north"] = how["mirrored"] = "not known"
@@ -545,7 +554,8 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
         elif not free_pole:
             notes.append(f"Where {name}'s pole points cannot be told from this picture: its disk is round and fully lit.")
 
-    res.turn_known = bool((res.north_known and res.mirrored_known) or (sun_side_known and len(tried) > 1 and flat_enough))
+    res.turn_known = bool((res.north_known and res.mirrored_known) or (sun_side_known and len(tried) > 1 and flat_enough)
+                          or moons is not None)
     # against the imager's values
     if expected is not None:
         d_r = outline.radius / expected.radius - 1.0
@@ -567,6 +577,46 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
                          f"says ({scale:.4f}″ per pixel written, {found_scale:.4f}″ measured). The measured scale is used.")
         res.agrees = bool(ok)
     return res
+
+
+def _told_by_moons(stack: Stack, outline: Outline, body, time: float, side_known: bool) -> tuple[Outline, bool] | None:
+    """Which end of the axis is north, and whether the picture is mirrored, from the moons beside the planet: they stand where
+    the orbits put them in one of the four ways only. (the outline that way round, whether that settles both; if not, only which
+    way the planet turns is sure). None: they do not tell.
+
+    side_known: which way the planet turns is known already, so only two of the four ways are possible."""
+    from ..core.moons import find_spots
+    from .moons import ORBIT_ERROR, moons_at
+    spots = find_spots(replace(stack, outline=outline))
+    if not spots:
+        return None
+    at = np.array([(s.x, s.y) for s in spots])
+    h, w = stack.image.shape[:2]
+    edge = 0.05 * outline.radius
+    ways = []
+    for turn, other in ((0.0, False), (180.0, True), (180.0, False), (0.0, True)):
+        side = (turn > 0) != other  # (turned round and mirrored as well, the planet still turns the same way)
+        if side and side_known:
+            continue
+        o = replace(outline, pole_deg=(outline.pole_deg + turn) % 360.0, mirrored=outline.mirrored != other)
+        seen = missing = 0
+        apart = 0.0
+        for m in moons_at(PlanetView.for_time(body, time, o)):
+            if m.kind != "moon" or not m.visible or m.on_disk or not (edge < m.x < w - edge and edge < m.y < h - edge):
+                continue
+            d = float(np.hypot(at[:, 0] - m.x, at[:, 1] - m.y).min())
+            if d < ORBIT_ERROR * outline.radius + 1.0:
+                seen, apart = seen + 1, apart + d
+            elif math.hypot(m.x - o.cx, m.y - o.cy) > 1.25 * o.radius:  # (nearer, it may be lost in the planet's light)
+                missing += 1
+        ways.append((seen - missing, seen, apart / max(seen, 1), side, o))
+    best = max(v[0] for v in ways)
+    same = [v for v in ways if v[0] == best and v[1] > 0]
+    if best < 1 or not same or len({v[3] for v in same}) > 1:
+        return None
+    as_found = [v for v in same if v[4] == outline]
+    taken = as_found[0] if as_found else min(same, key=lambda v: v[2])
+    return taken[4], len(same) == 1
 
 
 def _as_written(found: tuple, lum: np.ndarray, radius: float, middle: tuple | None, free: tuple) -> tuple | None:

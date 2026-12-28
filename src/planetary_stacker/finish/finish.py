@@ -16,6 +16,8 @@ The way, each step measured rather than set by taste:
    noise is there; colour noise more firmly than brightness noise.
 6. Colour from the object's known colour (colour.py), then light (light.py).
 
+Moons beside the planet are taken out before step 3, finished by themselves and put back after step 5 (moons.py).
+
 `Finisher` keeps every step's result and repeats only what a changed setting needs, so sliders are live.
 """
 from __future__ import annotations
@@ -30,7 +32,7 @@ from ..jobs import Job
 from ..model import FinishSettings, Picture, Stack
 from . import colour as colour_
 from . import detail as detail_
-from . import disk, light, smear as smear_, trained_noise, wavelets
+from . import disk, light, moons as moons_, smear as smear_, trained_noise, wavelets
 from .blur import Blur, freq_grid, from_frames, from_spectrum, from_telescope, nelder_mead
 from .together import together as _together
 
@@ -133,7 +135,7 @@ class Finisher:
 
     def __init__(self, stack: Stack) -> None:
         self.stack = stack
-        self._prep: dict[tuple[bool, bool], dict] = {}
+        self._prep: dict[tuple[bool, ...], dict] = {}
         self._cache: dict[str, tuple[tuple, object]] = {}
 
     # ------------------------------------------------------------------ step 1: what does not depend on a slider
@@ -294,6 +296,17 @@ class Finisher:
         self._prep[(align_colours, smear)] = p
         return p
 
+    def _without_moons(self, align_colours: bool, smear: bool, job: Job | None = None) -> dict:
+        """As `prepared`, with the moons beside the planet taken out of the picture and its halves: they are in "moons"."""
+        key = (align_colours, smear, True)
+        if key not in self._prep:
+            p = self.prepared(align_colours, job, smear)
+            img, a, b, found = p["img"], p["a"], p["b"], []
+            if p["has_sky"] and not p["surface"]:
+                img, a, b, found = moons_.take_out(self.stack, img, a, b, p["blurs"], p["lit"])
+            self._prep[key] = {**p, "img": img, "a": a, "b": b, "moons": found} if found else p
+        return self._prep[key]
+
     def _blurs(self, p: dict, s: FinishSettings) -> list[Blur]:
         """The blur of each colour; with a width typed in, the measured ones made wider or narrower to that width."""
         blurs = p["blurs"]
@@ -339,7 +352,7 @@ class Finisher:
         # wherever no disk was found: the model of plain edges
         by_limb = p.get("model_sharp") is not None
         edges, plain = None, layers is None and s.method == "none"
-        measured = (s.align_colours, s.smear)
+        measured = (s.align_colours, s.smear, s.clean_moons)
         if s.clean_limb and not by_limb and p["has_sky"] and not plain:
             edges = self._step("edges", (*measured, s.psf_fwhm), lambda: _edge_model(p, blurs))
         use_model = s.clean_limb and (by_limb or edges is not None) and not plain
@@ -370,7 +383,7 @@ class Finisher:
             out["layers"] = layers
             out["past"] = False
         else:
-            cv = self.cross_validation(*measured)
+            cv = self.cross_validation(s.align_colours, s.smear)
             strength = float(s.strength) + float(np.clip(cv["best"], -0.5, 0.5))
             # the filter depends on the detail size alone: worked out for 4097 sizes and looked up for every place
             table_k = np.linspace(0.0, 0.7072, TABLE, dtype=np.float32)
@@ -579,6 +592,8 @@ class Finisher:
         s = settings or FinishSettings()
         job = job or Job()
         p = self.prepared(s.align_colours, job.part(0.0, 0.6), s.smear)
+        if s.clean_moons:
+            p = self._without_moons(s.align_colours, s.smear)
         job.step(0.6, "Sharpening")
         nc = p["nc"]
         if nc == 3:
@@ -592,10 +607,13 @@ class Finisher:
         if s.auto or s.method != "none":
             x, sh, key = self._found(p, s, balv, job)
         layers, past = _six(s.layers), False
+        sharpened = 1.0  # how far from the plain stack (0) to the picture that Auto makes: the moons go the same way
         if s.auto:
             layers, past = sh["layers"], sh["past"]
+            sharpened = float(s.method != "none")
         elif s.method == "none":
             x, sh, key = self._by_layers("sharpen", p, s, layers, balv)
+            sharpened = float(any(v[0] != 1.0 for v in layers))
         else:
             # By hand begins where Auto ends. Six numbers cannot follow Auto's filter at every size of detail, so what the
             # six that come closest leave of Auto's picture is added: all of it at the start, less the nearer the amounts
@@ -608,7 +626,7 @@ class Finisher:
                 past = sh["past"]
             else:
                 a0, a1 = (np.array([v[0] for v in w]) - 1.0 for w in (begin, layers))
-                part = float(np.clip((a0 @ a1) / max(float(a0 @ a0), 1e-9), 0, 1))
+                part = sharpened = float(np.clip((a0 @ a1) / max(float(a0 @ a0), 1e-9), 0, 1))
                 found = x
                 x, _, hand_key = self._by_layers("hand", p, s, layers, balv)
                 if part > 0:
@@ -617,6 +635,8 @@ class Finisher:
         d = p["detail"]
         blur_mid = sh["blurs"][min(1, nc - 1)]
         fwhm_px = blur_mid.fwhm(min(1, nc - 1))
+        if p.get("moons"):
+            x = moons_.put_in(x, p["moons"], balv, _clean_edge(d, fwhm_px), sharpened)
         used = replace(s, psf_fwhm=fwhm_px * (p["scale"] or 1.0), layers=[list(v) for v in layers],
                        balance=bal if nc == 3 else None)
         info = {
@@ -632,6 +652,9 @@ class Finisher:
             "black": [float(v) for v in p["black"]], "past_agreement": bool(past),
             "noise": sh["noise_rms"],
         }
+        if p.get("moons") and sharpened > 0:
+            info["moons"] = [m.info for m in p["moons"]]
+            info["notes"] = [moons_.note(p["moons"])]
         if "rounds" in sh:
             info["richardson_lucy_rounds"] = sh["rounds"]
         if "strength_used" in sh:
@@ -641,7 +664,8 @@ class Finisher:
 
     def _found(self, p: dict, s: FinishSettings, bal: np.ndarray, job: Job) -> tuple[np.ndarray, dict, tuple]:
         """The picture as Auto makes it: (balanced and without noise, what `_sharpen` gave, its key)."""
-        key = (s.align_colours, s.smear, round(float(s.strength), 4), s.psf_fwhm, s.method, s.clean_limb, bool(s.linked))
+        key = (s.align_colours, s.smear, s.clean_moons, round(float(s.strength), 4), s.psf_fwhm, s.method, s.clean_limb,
+               bool(s.linked))
         sh = self._step("sharpen", key, lambda: self._sharpen(p, s, job=job.part(0.6, 0.8)))
         job.step(0.8, "Taking out noise")
         key = (*key, *(round(float(v), 5) for v in bal))
@@ -658,7 +682,7 @@ class Finisher:
                    bal: np.ndarray) -> tuple[np.ndarray, dict, tuple]:
         """The same made with six layers and nothing else. `denoise` lessens or strengthens the noise removal of all six."""
         six = [(a, d * float(s.denoise)) for a, d in layers]
-        key = ("layers", s.align_colours, s.smear, s.psf_fwhm, s.clean_limb, bool(s.linked), *six)
+        key = ("layers", s.align_colours, s.smear, s.clean_moons, s.psf_fwhm, s.clean_limb, bool(s.linked), *six)
         sh = self._step(name, key, lambda: self._sharpen(p, s, six))
         key = (*key, *(round(float(v), 5) for v in bal))
 

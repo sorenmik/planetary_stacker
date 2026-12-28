@@ -93,6 +93,11 @@ def find_on_picture(image: np.ndarray, place: MoonPlace, view: PlanetView, blur:
         usable = light.rho < 0.97
         sub = sub / (light.shade(0.9, blur) + 0.03)
     size = max(1.0, 0.7 * place.radius, blur)
+    if not on_globe:  # the planet's limb beside it is no other spot: only the sky is looked at
+        r = view.outline.radius
+        gap = (float(view.body_points(place.x, place.y)[2]) - 1.0) * r
+        usable = (np.asarray(view.body_points(xx.astype(np.float64), yy.astype(np.float64))[2]) - 1.0) * r \
+            > min(3.0 * size + 2.0 * blur, 0.5 * gap)
     detail = cv2.GaussianBlur(sub, (0, 0), size) - cv2.GaussianBlur(sub, (0, 0), 2.5 * size)
     if on_globe:
         strips = np.where(usable, np.round((light.lat + 90.0) / 180.0 * np.pi * view.outline.radius), -1).astype(np.int64)

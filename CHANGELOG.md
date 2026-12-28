@@ -16,6 +16,9 @@ The first version. In development; not yet compared with other programs on the s
 * Goes on with finished stacks of other programs (one TIFF, PNG or FITS picture).
 * Aligns and stacks in patches, for planets and for surfaces; colour and mono; flats and darks.
 * Sharpens by itself as far as two halves of the frames agree; also by eye, or by hand with deconvolution and layers.
+* Follows the moons beside the planet by themselves in every frame and finishes them by themselves, as clean disks of their known
+  size with the measured brightness and colours. The picture's notes say so, and a switch turns it off. Jupiter's moons also tell
+  where north is and whether the picture is mirrored.
 * *Ask the AI* sets the controls of the Sharpen and Colour tabs for the stack at hand. It never touches the picture: the same numbers
   typed in by hand give the same picture. Every slider has a box for the exact number, and *Copy the settings* writes them all out.
 * An option that is off: a trained noise remover, which can only take away.

@@ -191,8 +191,8 @@ nothing is smeared. Choose the recordings on the timeline first.
 * **Turn to**: **Time (UTC)** is the moment the picture will show. By itself it is the middle. **Facing us** tells the longitude
   in the middle of the disk then.
 * **The planet in the picture**: **Outline** is the disk as it was found. **North** and **Mirrored** come from Planetary Imager.
-  Without them they are found from the way the detail moves from one recording to the next. Correct them here when they are
-  wrong.
+  Without them they are found from the way the detail moves from one recording to the next, or from the places of Jupiter's
+  moons. Correct them here when they are wrong.
 * **How it turns**: every latitude turns at its own measured speed. With **Jupiter's equator a little faster (System I)** two
   speeds are used instead, as visual observers do. **Moons and their shadows move on their own** keeps them round. **Keep the
   best single one when that is better** compares the result with the best single recording, and keeps the better of the two.
@@ -237,7 +237,10 @@ joined without the map.
   **Linked** each layer works on what the finer ones have made. **Noise out, all** changes all of them together. **Trained
   noise remover** is off. It lets a [small network](how-it-works.md#12-the-two-trained-networks) say how much of each layer is
   noise. It can only take away, and the saved picture says that it was used.
-* **The edge**: **No bright or dark ring at the limb** keeps the planet's edge clean. Leave it on for planets.
+* **The edge**: **No bright or dark ring at the limb** keeps the planet's edge clean. Leave it on for planets. **Clean moons
+  beside the planet** finishes each moon by itself, as a disk of its known size. It is there when the picture has such a moon. The
+  moon's edge is then worked out and not seen, and the picture's notes say so. Switched off, the moons are sharpened like the
+  clouds and look like soft blobs. [How it works](how-it-works.md#moons-beside-the-planet).
 * **Keep it**: **Use it for the whole night** gives all recordings of this object the same look. **Remember it…** saves a
   [recipe](#9-recipes-and-settings). **Copy the settings** copies every setting of the picture as text, by the names of the
   controls.
@@ -415,8 +418,9 @@ Doubled spots, or the sentence that turning did not help.
 A star diagonal mirrors the picture. Left and right are then exchanged, and no turning puts that right.
 
 * Planetary Imager writes into the `.txt` whether the picture is mirrored, once lock-on is calibrated.
-* Without that, **Mirrored** on the **Derotate** tab finds it out from two or more recordings. Check it: with north up and not
-  mirrored, spots on Jupiter move from left to right.
+* Without that, **Mirrored** on the **Derotate** tab finds it out from two or more recordings. Where moons stand beside Jupiter,
+  one recording is enough, if its time is right. Check it: with north up and not mirrored, spots on Jupiter move from left to
+  right.
 * Animations are shown right way round when it is known. Single pictures are saved as they were recorded.
 
 ### The time is wrong

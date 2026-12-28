@@ -22,7 +22,7 @@ from . import recipes
 from .run import Changes
 from .score import Truth, halves, score
 
-CASES = ("jupiter-good", "jupiter-poor", "saturn", "moon-surface")
+CASES = ("jupiter-good", "jupiter-poor", "jupiter-beside", "saturn", "moon-surface")
 WORSE = 0.5  # points of a number
 SLOWER = 1.25
 SAME = 0.05  # % of the picture's brightness: less is resampling and rounding
@@ -58,6 +58,8 @@ def measure(name: str, out: Path, reps: int, job: Job, workers: int = 6) -> tupl
     truth = Truth.load(path)
     s, p = score(stack, truth, same_time=False), score(picture, truth, scale=stack.scale, outline=stack.outline)
     numbers = {"stack": s.number, "finished": p.number, "halves": halves(stack)["number"], "places": -100 * s.position}
+    if p.moons:
+        numbers["moons"] = -float(p.moon_error)
     numbers = {k: round(float(v), 3) for k, v in numbers.items()}  # more is better, for all of them
     return {"ms": {k: round(v, 1) for k, v in best.items()}, "numbers": numbers, "frames": stack.frames_total,
             "used": stack.frames_used}, \
@@ -121,7 +123,10 @@ def compare_case(old: dict, new: dict, speed: bool = True) -> list[tuple[str, st
     """("ok" | "FAIL" | "slow", text) for each number and time."""
     lines = []
     for k, v in new["numbers"].items():
-        was = old["numbers"].get(k, v)
+        if k not in old["numbers"]:
+            lines.append(("ok", f"{k:<18}{'new':>9} -> {v:9.2f}   (not in the baseline)"))
+            continue
+        was = old["numbers"][k]
         lines.append(("FAIL" if v < was - WORSE else "ok", f"{k:<18}{was:9.2f} -> {v:9.2f}   {v - was:+.2f}"))
     for k, v in new["ms"].items():
         was = old["ms"].get(k, v)

@@ -178,6 +178,22 @@ class Source:
             a[y[some], x[some]] = np.round(v[some])
         return a
 
+    def part(self, i: int, x0: int, y0: int, x1: int, y1: int) -> np.ndarray:
+        """A piece of frame(i), for work on small places: of a file of plain frames only that piece is read. Not to be written
+        to. x0 and y0 even for a colour sensor, so that the piece begins with the same colour."""
+        if self.calibration is not None:
+            return self.raw(i)[y0:y1, x0:x1]
+        whole = np.asarray(self.rec.raw(i))
+        a = whole[y0:y1, x0:x1]
+        if self._hot is not None:
+            y, x, ny, nx, ok, count, some = self._hot
+            here = np.nonzero(some & (y >= y0) & (y < y1) & (x >= x0) & (x < x1))[0]
+            if len(here):
+                a = a.copy()
+                v = (whole[ny[:, here], nx[:, here]] * ok[:, here]).sum(0) / count[here]
+                a[y[here] - y0, x[here] - x0] = np.round(v) if a.dtype != np.float32 else v
+        return a
+
     def as_float(self, f: np.ndarray, scale: float = 1.0, out: np.ndarray | None = None) -> np.ndarray:
         """What frame() gave as float32, 1.0 = full scale, times `scale`. A new array, or `out` (float32, of the frame's
         shape) filled."""

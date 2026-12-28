@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 
+from ...finish.moons import SWITCH
 from ...model import FinishSettings
 from .. import backend
 from ..choose import Version
@@ -156,6 +157,14 @@ class SharpenTab(Tab):
                           "Sharpening makes a false ring where the bright planet meets the black sky. This keeps "
                           "it away.", True, lambda on: self.session.change("Ring at the limb", finish={"clean_limb": on}))
         c.add(self.limb)
+        self.moons = check("Clean moons beside the planet",
+                           "A moon is hardly wider than the blur, and the planet's sharpening makes a coloured blob of it. This "
+                           "finishes each moon by itself: a disk of its known size with a clean edge, with the brightness and "
+                           "the colours measured in the stack. Off: the moons are sharpened like the clouds.", True,
+                           lambda on: self.session.change("Clean moons", finish={"clean_moons": on}))
+        c.add(self.moons)
+        self.moons_note = note()  # what of them is worked out and not seen
+        c.add(self.moons_note)
 
         c = self._card(v, "Keep it")
         self.night_b = button("Use it for the whole night",
@@ -401,6 +410,7 @@ class SharpenTab(Tab):
         self._only_what_works(p, pic)
         self.denoise.set(s.denoise)
         tick(self.limb, s.clean_limb)
+        tick(self.moons, s.clean_moons)
         self.sure.setEnabled(pic is not None and pic.certainty is not None)
         n = len(self.session.same_object())
         self.night_b.setEnabled(p is not None and n > 1)
@@ -440,8 +450,14 @@ class SharpenTab(Tab):
         graph = not sun or pic is not None and bool(pic.curve)
         self.detail_card.setVisible(graph)
         # (no edge in the picture: nothing to keep clean)
-        self.edge_card.setVisible(not sun and not (self.finishing.clean_limb and pic is not None
-                                                   and pic.info.get("clean_edges") == "none"))
+        edge = not (self.finishing.clean_limb and pic is not None and pic.info.get("clean_edges") == "none")
+        moons = not self.finishing.clean_moons or pic is not None and bool(pic.info.get("moons"))
+        self.limb.setVisible(edge)
+        self.moons.setVisible(moons)
+        said = next((n for n in (pic.info.get("notes", []) if pic is not None else []) if n.endswith(SWITCH)), "")
+        self.moons_note.setText(html.escape(said.removesuffix(SWITCH).strip()))
+        self.moons_note.setVisible(bool(said))
+        self.edge_card.setVisible(not sun and (edge or moons))
         self.eye_detail_card.setVisible(graph)
 
     def _show_layers(self, p, scale: float | None) -> None:

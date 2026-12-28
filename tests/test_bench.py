@@ -300,6 +300,8 @@ def test_check_says_what_is_worse():
     assert {s for s, _ in compare_case(old, {"numbers": {"stack": 60.2}, "ms": {"stack": 900.0}})} == {"ok"}
     assert [s for s, _ in compare_case(old, {"numbers": {"stack": 58.0}, "ms": {"stack": 1000.0}})] == ["FAIL", "ok"]
     assert [s for s, _ in compare_case(old, {"numbers": {"stack": 60.0}, "ms": {"stack": 2000.0}})] == ["ok", "FAIL"]
+    (_, first), _, _ = compare_case(old, {"numbers": {"moons": -9.0, "stack": 60.0}, "ms": {"stack": 1000.0}})
+    assert "not in the baseline" in first  # (and not "+0.00")
     slow = {"numbers": {"stack": 60.0}, "ms": {"stack": 2000.0}}
     assert [s for s, _ in compare_case(old, slow, speed=False)] == ["ok", "slow"]
     a = np.ones((4, 4), np.float32)

@@ -139,6 +139,7 @@ class Score:
     colour_shift: dict  # "red", "blue": (x, y) arcsec against green, on the truth's picture
     found: dict  # shift, turn_deg, size (against what was expected), mirrored, gamma
     colours: dict = field(default_factory=dict)  # "red", "green", "blue": number of each channel
+    moons: dict = field(default_factory=dict)  # the moons that stand free beside the planet, see _moons
     # (h, w, 2) px of the truth's picture, x and y; nan outside
     position_map: np.ndarray | None = field(default=None, repr=False)
     # the result laid on the truth, straightened, each colour's brightness fitted
@@ -149,6 +150,11 @@ class Score:
         """A step that is no accident. (In a very smooth picture anything stands out, so it must be large enough to see,
         too.)"""
         return self.seam_sure > SEAM and self.seam > 0.7
+
+    @property
+    def moon_error(self) -> float | None:
+        """The mean error of the moons beside the planet, %. None: there is none."""
+        return float(np.mean([m["error"] for m in self.moons.values()])) if self.moons else None
 
     def to_json(self) -> dict:
         d = {k: v for k, v in self.__dict__.items() if k not in ("position_map", "aligned")}
@@ -168,7 +174,8 @@ ROWS = (("number (0..100)", "number", "{:.1f}"), ("finest detail, ″", "detail_
         ("  how sure (>6.5: real)", "seam_sure", "{:.1f}"),
         ("invented or noise, %", "invented", "{:.2f}"), ("noise on the disk, %", "noise_disk", "{:.2f}"),
         ("noise in the sky, %", "noise_sky", "{:.3f}"),
-        ("places shifted, ″ rms", "position", "{:.3f}"), ("  at most, ″", "position_max", "{:.3f}"))
+        ("places shifted, ″ rms", "position", "{:.3f}"), ("  at most, ″", "position_max", "{:.3f}"),
+        ("moons' error, %", "moon_error", "{:.1f}"))
 
 
 def compare(scores: dict[str, Score]) -> str:
@@ -560,6 +567,63 @@ def _limb(a: np.ndarray, truth: Truth, r: np.ndarray, disk: float) -> tuple[floa
     return 100 * max(0.0, float(np.mean(inner, axis=0).max())) / disk, 100 * float(np.median(outer)) / disk if outer else 0.0
 
 
+def _moons(a: np.ndarray, truth: Truth, covered: np.ndarray) -> dict:
+    """For each moon that stands free beside the planet: "error", how far its picture is from the true one, all colours together, in
+    % of the true one's light (root mean square; 0 the same, 100 as far off as no moon at all); "light", how much light it has
+    against the truth; "off", how far its middle lies from the right place, arcsec.
+
+    Both pictures are looked at as sharp as the telescope could show them: finer than that nothing is asked for. The sky's
+    level round the moon does not count."""
+    if truth.surface or truth.outline is None or truth.empty:
+        return {}
+    from ..geometry.moons import moons_at
+    from ..geometry.planet import PlanetView
+    fine = truth.scale / truth.enlarge
+    o = truth.outline.scaled(truth.enlarge)
+    limit = truth.limit / fine
+    try:
+        there = moons_at(PlanetView.for_time(truth.info["shot"]["key"], truth.time, o))
+    except (KeyError, ValueError):
+        return {}
+    ref = truth.perfect
+    a, ref = (v[..., None] if v.ndim == 2 else v for v in (a, ref if a.ndim == 3 else _luma(ref)))
+    out = {}
+    for p in there:
+        reach = p.radius + 3.0 * limit
+        if p.kind != "moon" or not p.visible or p.on_disk or math.hypot(p.x - o.cx, p.y - o.cy) < o.radius + 1.6 * reach:
+            continue
+        r = int(math.ceil(1.6 * reach)) + 1
+        x0, y0 = int(round(p.x)) - r, int(round(p.y)) - r
+        if x0 < 0 or y0 < 0 or x0 + 2 * r + 1 > a.shape[1] or y0 + 2 * r + 1 > a.shape[0]:
+            continue
+        here = np.s_[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1]
+        if not covered[here].all():
+            continue
+        yy, xx = np.mgrid[here]
+        far = np.hypot(xx - p.x, yy - p.y)
+        ring, disk = far > 1.25 * reach, far <= reach
+
+        def seen(v: np.ndarray) -> np.ndarray:
+            v = cv2.GaussianBlur(v[here].astype(np.float32), (0, 0), limit / 2.355)
+            v = v.reshape(*far.shape, -1)
+            return v - np.median(v[ring], axis=0)
+
+        have, want = seen(a), seen(ref)
+        light = float(want[disk].sum())
+        if light <= 0:
+            continue
+
+        def middle(v: np.ndarray) -> np.ndarray:
+            v = np.maximum(v.sum(axis=2), 0) * disk
+            v = np.where(v > 0.3 * v.max(), v, 0)
+            return np.array([(v * xx).sum(), (v * yy).sum()]) / max(float(v.sum()), 1e-12)
+
+        out[p.name] = {"error": round(100 * math.sqrt(float(((have - want)[disk] ** 2).sum() / (want[disk] ** 2).sum())), 2),
+                       "light": round(float(have[disk].sum()) / light, 3),
+                       "off": round(float(np.hypot(*(middle(have) - middle(want)))) * fine, 3)}
+    return out
+
+
 def _positions(a: np.ndarray, ref: np.ndarray, mask: np.ndarray, window: float) -> np.ndarray:
     """(h, w, 2): how far each place of a lies from where it is in ref, px (Lucas & Kanade 1981, with a Gauss window). nan where
     nothing tells."""
@@ -723,7 +787,7 @@ def score(result: Stack | Picture | np.ndarray | str | Path, truth: Truth | str 
                 colour_shift[name] = [round(float(v), 3) for v in at - green]
     return Score(kind, number, None if truth.empty else _finest(bands), bands, ring_in, ring_out, 100 * seam / disk, sure,
                  invented, noise_disk, noise_sky,
-                 position, position_max, colour_shift, found, colours, places, fitted)
+                 position, position_max, colour_shift, found, colours, _moons(fitted, truth, covered), places, fitted)
 
 
 def _number(bands: list[dict], kind: str) -> float:

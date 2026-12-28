@@ -14,6 +14,7 @@ CONTROLS = (
     ("method", "Method", "Sharpen"), ("layers", "Layers", "Sharpen"), ("linked", "Linked", "Sharpen"),
     ("denoise", "Noise out, all", "Sharpen"), ("trained_noise", "Trained noise remover", "Sharpen"),
     ("clean_limb", "No bright or dark ring at the limb", "Sharpen"),
+    ("clean_moons", "Clean moons beside the planet", "Sharpen"),
     ("sun_light", "The Sun", "Colour"), ("sun_colour", "Colour", "Colour"), ("prominences", "Prominences", "Colour"),
     ("invert", "The disk as a negative", "Colour"),
     ("balance", "White balance", "Colour"), ("align_colours", "Lay red and blue onto green", "Colour"),
@@ -24,7 +25,8 @@ CONTROLS = (
 NAME = {k: name for k, name, _tab in CONTROLS}
 TAB = {k: tab for k, _name, tab in CONTROLS}
 _SUN = ("sun_light", "sun_colour", "prominences", "invert")
-_NOT_SUN = ("trained_noise", "auto", "method", "layers", "linked", "clean_limb", "balance", "align_colours", "smear")
+_NOT_SUN = ("trained_noise", "auto", "method", "layers", "linked", "clean_limb", "clean_moons", "balance", "align_colours",
+            "smear")
 _COLOUR = ("balance", "align_colours", "smear", "saturation")
 WORDS = {"wiener": "Deconvolution, then layers", "richardson-lucy": "Deconvolution in steps (Richardson-Lucy)",
          "none": "Layers only", "halpha": "H-alpha", "white": "White light"}
@@ -72,8 +74,9 @@ def as_text(asked: FinishSettings, used: FinishSettings | None = None, stack: St
     colour = stack is None or stack.colour
     out, tab = [], ""
     for name, words, where in CONTROLS:
-        if (name in (_NOT_SUN if sun else _SUN) or name == "terminator" and not moon or name in _COLOUR and not colour
-                and not sun or name in ("strength", "psf_fwhm") and not asked.auto and not sun or name == "layers" and asked.auto):
+        if (name in (_NOT_SUN if sun else _SUN) or name == "terminator" and not moon or name == "clean_moons" and moon
+                or name in _COLOUR and not colour and not sun
+                or name in ("strength", "psf_fwhm") and not asked.auto and not sun or name == "layers" and asked.auto):
             continue
         if where != tab:
             tab = where

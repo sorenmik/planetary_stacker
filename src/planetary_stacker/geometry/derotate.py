@@ -708,6 +708,7 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
                    last=max(s.last or s.time for s in stacks), frames_used=sum(s.frames_used for s in stacks),
                    frames_total=sum(s.frames_total for s in stacks), black=r.black, scale=(onto or r).scale, outline=to.outline,
                    surface=False, meta=meta, settings=r.settings, info=dict(r.info))
+    result.info.pop("moons_followed", None)  # (where they were on the one stack that the result is drawn on)
     if moons and patches:
         from .moons import put_moons
         put_moons(result, stacks, views, to, patches, q)

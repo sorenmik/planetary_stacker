@@ -22,6 +22,7 @@ from . import align, gpu
 from .agree import band_powers, best_of, likeness
 from .analyse import Analysis, analyse
 from .frames import Some, Source, each_frame, free_memory, threads
+from .moons import follow as follow_moons
 
 BLOCK_SECONDS = 0.5  # the two halves take turns in stretches of this length
 BLOCK_FRAMES = 25  # ... or of this many frames, when the times are not known
@@ -807,7 +808,7 @@ class _Made:
         run = self.run = _Run(rec, self.settings, analysis, calibration, self.geometry, quick)
         run.workers = workers
         gpu.wake(run)
-        plans = [frame_weights(analysis, p, settings.same_frames) for p in percents]
+        plans = self.plans = [frame_weights(analysis, p, settings.same_frames) for p in percents]
         widest = plans[int(np.argmax(percents))][0]
         refs = run.references(widest, job.part(0, 0.15))
         used_any = np.zeros(analysis.n, bool)
@@ -822,8 +823,8 @@ class _Made:
         self.seconds = round(time.perf_counter() - self.began, 2)
 
     def stack(self, which: int, free: bool = False, job: Job | None = None) -> Stack:
-        """The stack of share number `which`. free: its sums are given up (they are large). job: where it can be stopped
-        (a large picture takes seconds)."""
+        """The stack of share number `which`. free: its sums are given up (they are large), and it is made ready: the moons
+        beside the planet followed by themselves (moons.py). job: where it can be stopped (a large picture takes seconds)."""
         job = job or Job()
         job.step(0.0)
         run, rec, analysis, settings, raw = self.run, self.rec, self.analysis, self.settings, self.raw
@@ -881,6 +882,8 @@ class _Made:
         st.info["agreement"] = round(float(np.mean(likeness(signal, noise, count))), 4)
         st.info["finest_px"] = round(self.finest, 2)
         st.info["bands"] = {"signal": signal.tolist(), "noise": noise.tolist(), "count": count.tolist()}
+        if free and not run.quick:
+            follow_moons(run, self.plans[which], raw, st, job.part(0.8, 1.0))
         return st
 
 

@@ -312,3 +312,26 @@ def test_linked_layers(app, window, tmp_path):
     broken.write_bytes(path.read_bytes()[:3000])
     with pytest.raises(PlainError, match="damaged"):
         open_stack(broken)
+
+
+def test_clean_moons_have_a_switch_when_there_are_any(app, window, tmp_path):
+    from planetary_stacker.finish.trial import Blur, observed, planet
+    from test_moons import drawn
+    drawn()[0].save(tmp_path / "jupiter.npz")
+    truth, outline, _scale = planet("jupiter", 40, (110, 120))
+    observed(truth, Blur(4.0), outline=outline).save(tmp_path / "alone.npz")
+    w, s = window, window.sharpen
+    p = opened(app, w, tmp_path / "jupiter.npz")
+    w.show_tab(s)
+    assert s.moons.isVisible() and s.moons.isChecked()
+    said = s.moons_note.text()  # what is worked out is told
+    assert s.moons_note.isVisible() and "Callisto" in said and "clean edge" in said and said.endswith("are measured.")
+    before = p.after
+    s.moons.click()
+    assert ready(app, w)
+    assert not p.finish_settings.clean_moons and "moons" not in p.picture.info and not np.array_equal(p.after, before)
+    assert s.moons.isVisible() and not s.moons_note.isVisible()  # (else it could not be switched on again)
+    w.session.undo()
+    assert ready(app, w) and s.moons.isChecked() and np.array_equal(p.after, before)
+    opened(app, w, tmp_path / "alone.npz")
+    assert not s.moons.isVisible() and not s.moons_note.isVisible() and s.limb.isVisible()

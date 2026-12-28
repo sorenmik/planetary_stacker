@@ -194,6 +194,7 @@ class FinishSettings:
     denoise: float = 1.0  # 0 none .. 1 as measured .. 2
     trained_noise: bool = False  # the noise taken out by a trained network that can only take away (finish/trained_noise.py)
     clean_limb: bool = True
+    clean_moons: bool = True  # moons beside the planet finished by themselves, with a clean edge (finish/moons.py)
     balance: list | None = None  # factors for red, green, blue; None: from the object's known colour
     saturation: float = 1.0
     black: float | None = None

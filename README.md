@@ -27,6 +27,9 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
   noise, contrast, colours and brightness where it thinks they are best. It never touches the picture: every number can be read, changed
   and copied, and whoever sets the same numbers by hand gets the same picture, bit for bit.
 * **A clean edge**: no bright or dark ring around the planet.
+* **Clean moons.** A moon beside the planet is followed by itself through the frames and finished by itself, so it is a round disk
+  and not a coloured blob. Its brightness and colours are measured. Its edge is worked out from its known size: the picture's notes say
+  so, and a switch turns it off.
 * **Turns the planet back.** Jupiter turns visibly within two minutes. Several recordings, also through red, green and blue filters,
   are turned to one moment and added up.
 * **Animations** of a rotating planet, of the Sun or of a moving shadow: smooth in-between pictures, one brightness, no wobble. Of
@@ -37,7 +40,7 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
   page about the night. Stop at any time: it goes on from there. It can also stack live, while the imager records.
 * **Without the window**: `planetary-stacker night FOLDER` and seven more commands.
 
-Your recordings are only read: never changed, moved or deleted. Nothing is painted in: no network in it draws. One sets the controls,
+Your recordings are only read: never changed, moved or deleted. No network in it draws. One sets the controls,
 when you ask it to; another, an option that is off, tells noise from detail and can only take away. Both learned from simulated planets,
 run on your computer and send nothing. How close the pictures come to the truth is
 [measured on simulated recordings](test-results/README.md).
