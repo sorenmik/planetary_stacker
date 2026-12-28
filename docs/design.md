@@ -267,6 +267,10 @@ flowchart LR
 cut-off frames are left out, and so are the cells of a frame that a satellite or a bird flew through. A rare jump of the air is taken for one too: in a real
 Jupiter 5 of 107,965 frames were marked, and nothing flew through any of them.
 
+How bright the object is decides what is planet and what is sky (`frames.bright_level`): the level that 0.5 % of the picture reaches. A planet that
+covers less than that would be lost in the sky's noise, so there it is a part of what 50 px of the recording reach. Simulated planets are found down to
+a radius of 5 px in a frame of 640 × 480; from 0.8 % of the frame on, and in nine real recordings, the stack stays the same.
+
 **Impacts.** During the same pass `core/impact.py` keeps a small picture of every frame of a planet and looks for a round flash that comes and goes at
 one place of it ([how](how-it-works.md#flashes-of-impacts)). What it finds is in `info["impacts"]` of the analysis and of the stack: frames, time,
 place on the picture, brightness, and longitude and latitude once the outline is known. `long.py` joins what the pieces found and looks at the cuts

@@ -15,7 +15,7 @@ from ..io.recording import Recording
 from ..jobs import Job
 from ..model import Outline, StackSettings
 from . import align, impact
-from .frames import Source, each_frame
+from .frames import Source, bright_level, each_frame
 
 SMALL = 160  # the long side of the small picture used to find the planet
 FINE, COARSE = 1.0, 2.0  # the sharpness is the detail between these two smoothings (sigma, px)
@@ -94,11 +94,12 @@ class Analysis:
         return self.x - self.x0, self.y - self.y0
 
 
-def _levels(small: np.ndarray, surface: bool) -> tuple[float, float]:
+def _levels(small: np.ndarray, surface: bool, size: float = 1.0) -> tuple[float, float]:
+    """The sky's brightness and the object's. size: how many px of the recording a px of the picture is wide."""
     v = small.ravel()
-    k_lo, k_hi = int((0.01 if surface else 0.2) * (v.size - 1)), int(0.995 * (v.size - 1))
-    p = np.partition(v, (k_lo, k_hi))
-    return float(p[k_lo]), float(p[k_hi])
+    k = int((0.01 if surface else 0.2) * (v.size - 1))
+    low = float(np.partition(v, k)[k])
+    return low, bright_level(small, low, surface, size)
 
 
 def _border_share(mask: np.ndarray) -> float:
@@ -232,7 +233,7 @@ class _Measure:
                 self.count += 1
         crc = zlib.adler32(np.ascontiguousarray(mono[::3, ::3]).tobytes())
         small = self.small(lum)
-        lo, hi = _levels(small, self.surface)
+        lo, hi = _levels(small, self.surface, self.f)
         span = hi - lo
         bad = (i, np.nan, 0.0, np.nan, np.nan, span, False, 0.0, np.nan, crc, None, 0.0, lo, None, None, None, None)
         if span <= 1e-6:
@@ -449,7 +450,7 @@ def suggest_percent(quality: np.ndarray, good: np.ndarray, noise: float = 0.0) -
 def _outline(ref: np.ndarray, background: float) -> Outline | None:
     small_f = max(1, max(ref.shape) // 400)
     s = cv2.resize(ref, (ref.shape[1] // small_f, ref.shape[0] // small_f), interpolation=cv2.INTER_AREA)
-    hi = float(np.quantile(s, 0.995))
+    hi = bright_level(s, background, size=small_f)
     mask = s > background + 0.2 * (hi - background)
     b = _biggest(mask)
     if b is None:
@@ -485,7 +486,7 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     shares, sizes = [], []
     for i in some[spans > 0.3 * typical][:16]:
         s = probe.small(src.luma(src.frame(int(i))))
-        lo, hi = _levels(s, False)
+        lo, hi = _levels(s, False, probe.f)
         mask = s > lo + 0.25 * (hi - lo)
         shares.append(_border_share(mask))
         if (b := _biggest(mask)) is not None:
@@ -611,9 +612,10 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
 
     outline = None if surface else _outline(ref, background)
     patch = int(settings.patch) if settings.patch else align.auto_patch(surface, outline, h, w)
-    high = float(np.quantile(ref, 0.995))
+    high = bright_level(ref, background, bool(surface))
     patches = align.place_patches(ref, patch, noise_level, max(len(use), 1), bool(src.bayer),
-                                  background + 0.15 * (high - background)) if len(use) else np.zeros((0, 3), np.float32)
+                                  background + 0.15 * (high - background), surface=bool(surface)
+                                  ) if len(use) else np.zeros((0, 3), np.float32)
     info = {"border_share": round(share, 3), "anchor_frame": int(anchor_frame), "hot_pixels": int(len(hot)),
             "reference_frames": int(len(use)), "left_out": {t: why.count(t) for t in sorted(set(why)) if t},
             "tear_limit": round(tear_limit, 3), "noise_to_detail": round(band_noise, 4),

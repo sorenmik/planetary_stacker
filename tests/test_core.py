@@ -192,6 +192,19 @@ def test_analysis_finds_position_and_sharp_frames():
     assert 0.5 < a.noise_level / 0.02 < 1.6
 
 
+@pytest.mark.parametrize("radius", [6, 16])
+def test_a_small_planet_in_a_large_frame_is_found(radius):
+    """It covers less of the frame (0.05 and 0.35 %) than the share of px that tells how bright the object is."""
+    rng = np.random.default_rng(3)
+    truth, moves = planet(rng, 480, radius), 4 * rng.standard_normal((20, 2))
+    frames = np.array([digital(see(truth, *m), rng, 0.02) for m in moves])
+    frames[:, rng.integers(0, 480, 20), rng.integers(0, 480, 20)] = 255  # sensor pixels that are always bright are no planet
+    a = analyse(Memory(frames))
+    assert not a.surface and a.good.all() and abs(a.outline.radius - radius) < 2.5
+    assert np.std(a.x - moves[:, 0]) < 0.25 and np.std(a.y - moves[:, 1]) < 0.25
+    assert np.hypot(a.patches[:, 0] - a.outline.cx, a.patches[:, 1] - a.outline.cy).max() < 2 * radius + 24  # none on the sky
+
+
 def test_analysis_can_be_saved_and_read(tmp_path):
     rec, _, _ = recording(n=30)
     a = analyse(rec)

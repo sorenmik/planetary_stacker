@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from ..model import Outline
-from .frames import band, noise_gain
+from .frames import band, bright_level, noise_gain
 
 SIGMA = 1.5  # smoothing before matching, px
 GLOBAL_SIDE = 160  # the whole-frame move is found on a picture of about this size
@@ -52,7 +52,7 @@ def grid(h: int, w: int, step: int) -> tuple[int, int]:
 
 
 def place_patches(ref: np.ndarray, size: int, noise: float, frames: int, bayer: bool, object_level: float,
-                  errors: bool = False) -> np.ndarray:
+                  errors: bool = False, surface: bool = False) -> np.ndarray:
     """Alignment patches where a single frame can be matched to the reference: (m, 3) of centre x, centre y, side.
 
     For each place the smallest patch is taken, of `size`, twice or four times that, whose place in a frame can be found to
@@ -71,7 +71,7 @@ def place_patches(ref: np.ndarray, size: int, noise: float, frames: int, bayer: 
     slope_noise = noise_slope(bayer, SIGMA, wide) * noise * noise / max(frames, 1)
     smooth = cv2.GaussianBlur(ref, (0, 0), 2)
     obj = (smooth > object_level).astype(np.float32)
-    floor = (0.002 * float(np.quantile(smooth, 0.995))) ** 2
+    floor = (0.002 * bright_level(smooth, 0.0, surface)) ** 2
     ny, nx = grid(h, w, step)
     free = np.ones((ny, nx), bool)
     out = []

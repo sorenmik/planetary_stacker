@@ -21,7 +21,7 @@ from ..model import Outline, Stack, StackSettings
 from . import align, gpu
 from .agree import band_powers, best_of, likeness
 from .analyse import Analysis, analyse
-from .frames import Some, Source, each_frame, free_memory, threads
+from .frames import Some, Source, bright_level, each_frame, free_memory, threads
 from .moons import follow as follow_moons
 
 BLOCK_SECONDS = 0.5  # the two halves take turns in stretches of this length
@@ -152,10 +152,11 @@ class _Run:
         self.size = align.whole_size(settings.patch or analysis.patch)
         self.patches = analysis.patches
         if self.size != align.whole_size(analysis.patch):
-            high = float(np.quantile(analysis.reference, 0.995))
+            high = bright_level(analysis.reference, analysis.background, analysis.surface)
             made_of = int(analysis.info.get("reference_frames", 8))
             self.patches = align.place_patches(analysis.reference, self.size, analysis.noise_level, made_of,
-                                               bool(self.src.bayer), analysis.background + 0.15 * (high - analysis.background))
+                                               bool(self.src.bayer), analysis.background + 0.15 * (high - analysis.background),
+                                               surface=analysis.surface)
         self.field = align.Field(self.h, self.w, self.size, self.patches)
         self.half = halves(analysis, rec.times)
         self.ox, self.oy = (a.astype(np.float64) for a in analysis.offsets())
@@ -750,10 +751,11 @@ def _has_shadow(lum: np.ndarray) -> bool:
     return first > 0.005 and first > second
 
 
-def _black(image: np.ndarray, weight: np.ndarray, analysis: Analysis) -> float | list:
+def _black(image: np.ndarray, weight: np.ndarray, analysis: Analysis, size: float = 1.0) -> float | list:
+    """The sky's level, for each colour. size: how many px of the recording a px of the stack is wide."""
     lum = image.mean(axis=2) if image.ndim == 3 else image
     lum = cv2.GaussianBlur(lum, (0, 0), 2)
-    high = float(np.quantile(lum, 0.995))
+    high = bright_level(lum, analysis.background, analysis.surface, size)
     good = weight > 0.5 * float(weight.max() or 1)
     sky = good & (lum < analysis.background + 0.08 * (high - analysis.background))
     if analysis.surface and good.any() and not _has_shadow(lum[good]):
@@ -878,7 +880,7 @@ class _Made:
                    frames_used=a.frames + b.frames, frames_total=rec.n, black=0.0, scale=scale / k if scale else None,
                    outline=analysis.outline.scaled(k) if analysis.outline else None, surface=analysis.surface,
                    meta=rec.meta, settings=used, info=info)
-        st.black = _black(image, weight, analysis)
+        st.black = _black(image, weight, analysis, 1 / k)
         job.step(0.7)
         signal, noise, count = band_powers(half_a, half_b, agreement_mask(st), k, self.finest)
         st.info["agreement"] = round(float(np.mean(likeness(signal, noise, count))), 4)

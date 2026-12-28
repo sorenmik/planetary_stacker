@@ -91,6 +91,28 @@ def each_frame(items: Iterable, work: Callable, job: Job | None = None, text: st
         cv2.setNumThreads(before)
 
 
+BRIGHT_SHARE = 0.005  # the object's brightness is what this share of a picture reaches ...
+BRIGHT_LEAST = 50  # ... or, for a planet that covers less than that, a part of what this many px of the recording reach.
+# On 33 real recordings the share's level was 0.83 to 0.99 of it (planets) and 0.61 to 0.94 (Moon, Sun): there nothing changes
+BRIGHT_PART = 0.6
+_RING = np.array([[1, 1, 1], [1, 0, 1], [1, 1, 1]], np.uint8)
+
+
+def bright_level(a: np.ndarray, low: float, surface: bool = False, size: float = 1.0) -> float:
+    """How bright the object on a picture is. low: how bright the sky is. size: how many px of the recording a px of `a` is wide.
+
+    The share alone would be the sky's noise when a small planet stands in a large frame."""
+    v = a.ravel()
+    k = int((1 - BRIGHT_SHARE) * (v.size - 1))
+    level = float(np.partition(v, k)[k])
+    least = max(1, round(BRIGHT_LEAST / size ** 2))
+    if surface or least >= v.size - k:
+        return level
+    # a px counts no more than the brightest one beside it: a sensor pixel that is always bright stands alone
+    v = np.minimum(a, cv2.dilate(a, _RING)).ravel()
+    return max(level, low + BRIGHT_PART * (float(np.partition(v, v.size - least)[v.size - least]) - low))
+
+
 class Some(Recording):
     """Some of the frames of a recording, as a recording of its own. Nothing is copied: the frames are read from the first."""
 
