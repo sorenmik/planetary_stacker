@@ -604,6 +604,7 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
     rest = {n: [np.zeros(shape, np.float64) for _ in range(n_ch)] for n in names}
     wsum = np.zeros(shape, np.float64)
     rest_w = np.zeros(shape, np.float64)
+    stays = np.zeros(shape, np.float64)
     light = np.zeros(shape, np.float32)
     per_stack = []
     patches = []
@@ -652,6 +653,8 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
                     pieces[n].append(turned[y0:y1, x0:x1].copy())
                 acc[n][c] += w * turned
                 rest[n][c] += qn[i] * gains[i] * m.sky(left, interpolation)
+        if still is not None:
+            stays += qn[i] * m.sky(still, interpolation)
         rest_w += qn[i] * (1.0 if keep is None else m.sky(keep, cv2.INTER_LINEAR, 1.0))
         floor_to += qn[i] * FLOOR * np.array([float(shades[c].max() or 1.0) for c in range(n_ch)])
         wsum += w
@@ -661,10 +664,9 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
                           "shift_px": [float(shifts[i][0]), float(shifts[i][1])]})
     blk_ref = _black(stacks[ref].black, n_ch)
     out = {}
-    turning = 1.0
-    if key == "saturn":
-        from .saturn import static_mask
-        turning = 1.0 - static_mask(to, shape, target.blur)
+    # what is left for the turned globe: exactly what the stacks' own masks did not keep still (a mask made for the result
+    # differs by parts of a pixel, which draws rows of dots along the rings)
+    turning = 1.0 - stays
     hidden = 1.0 - np.clip(rest_w, 0.0, 1.0)  # (what flatten left over is not there where a moon or shadow was cut out)
     on_globe = np.clip((0.99 - rho_to) / 0.02, 0.0, 1.0) if spots else 0.0
     rest_w = np.maximum(rest_w, 1e-3)

@@ -147,6 +147,22 @@ def test_saturns_globe_turns_and_its_rings_stay():
     assert res.info["derotation"]["helped"]["noise_ratio"] < 0.75
 
 
+def test_no_dots_along_saturns_rings_when_the_stacks_lie_elsewhere():
+    """No two stacks have the planet at the same part of a pixel: globe and rings must meet all the same."""
+    t0 = sim.utc(2025, 9, 21, 22, 0)  # (the rings nearly closed)
+    shape, stacks = (170, 240), []
+    for k, (dx, dy) in enumerate(((0.0, 0.0), (0.6, -1.3), (-2.4, 0.7))):
+        o = outline_for("saturn", t0 + 300 * k, 9.7 / 40.0, 8.0, False, (120.2 + dx, 85.3 + dy))
+        stacks.append(sim.stack("saturn", t0 + 300 * k, o, shape, noise=0.002, seed=k))
+    res = derotate(stacks, time=t0 + 300)
+    truth, v = sim.picture("saturn", t0 + 300, stacks[1].outline, shape)
+    still, rho = static_mask(v, shape, 1.5), v.body_points(*v.grid(shape))[2]
+    edge = (still > 0.05) & (still < 0.95) & (rho < 0.9)
+    level = np.median(truth[(still < 0.02) & (rho < 0.85)])
+    off = np.abs(res.image - truth - 0.02)[edge] / level
+    assert math.sqrt((off ** 2).mean()) < 0.01 and off.max() < 0.04  # (measured: 0.4 and 1.3 %; 3 and 11 % with a mask of its own)
+
+
 # ------------------------------------------------------------------------------------------------ filters
 def test_filters_and_colour_from_mono_stacks():
     s = sim.stack("jupiter", T0, outline_for("jupiter", T0, 0.3, 0.0, False, (50, 50)), (20, 20), filter_name="Red")
