@@ -62,6 +62,10 @@ def test_off_unless_asked_for(planet_and_noise):
     ours = f.finish(replace(built_in("jupiter").finish, trained_noise=True))
     assert ours.settings.trained_noise and not np.array_equal(ours.image, usual.image)
     assert np.array_equal(f.finish(built_in("jupiter").finish).image, usual.image)
+    # where it has nothing to do the picture is the same, and the file must not say that it was used
+    for other in ({"method": "none"}, {"method": "none", "auto": False, "layers": [[2.0, 0.5]] * 6}, {"denoise": 0.0}):
+        with_, without = (f.finish(replace(built_in("jupiter").finish, trained_noise=v, **other)) for v in (True, False))
+        assert not with_.settings.trained_noise and np.array_equal(with_.image, without.image)
     assert ai.suggest(stack, replace(built_in("jupiter").finish, trained_noise=True)).settings.trained_noise  # (left as it is)
     # nearer to the truth than with all the noise left in
     where = inside(outline, truth.shape[:2]) > 0.5

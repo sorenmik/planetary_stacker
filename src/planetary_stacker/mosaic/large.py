@@ -357,7 +357,8 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
     if s.terminator > 0 and stack.meta.get_value("object") == "moon":
         from .lunar_light import LunarLight, lunar_light
         lunar_light(out, LunarLight(lift=float(s.terminator)), out)
-    used = replace(used, black=float(s.black) if s.black is not None else float(black.mean()), white=white, gamma=gamma)
+    used = replace(used, black=float(s.black) if s.black is not None else float(black.mean()), white=white, gamma=gamma,
+                   trained_noise=False)  # (here the usual remover does it)
     info = {**info, "in_blocks": len(todo), "measured_on": [piece[1].start, piece[0].start, piece[1].stop, piece[0].stop],
             "black": [float(v) for v in black]}
     job.step(1.0)

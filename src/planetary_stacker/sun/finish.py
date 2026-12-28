@@ -315,7 +315,8 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
     scale = stack.scale or stack.meta.get_value("scale")
     job.step(1.0)
     used = replace(fs, even_limb=float(amount), white=white, gamma=float(fs.gamma) if fs.gamma else 2.2,
-                   black=float(fs.black) if fs.black is not None else st.black, psf_fwhm=st.blur_px * (scale or 1.0))
+                   black=float(fs.black) if fs.black is not None else st.black, psf_fwhm=st.blur_px * (scale or 1.0),
+                   trained_noise=False)
     return Picture(out, used, st.detail_px * scale if scale else st.detail_px, {}, None, info)
 
 

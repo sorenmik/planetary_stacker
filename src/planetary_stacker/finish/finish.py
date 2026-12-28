@@ -633,7 +633,9 @@ class Finisher:
         if p.get("moons"):
             x = moons_.put_in(x, p["moons"], balv, _clean_edge(d, fwhm_px), sharpened)
         used = replace(s, psf_fwhm=fwhm_px * (p["scale"] or 1.0), layers=[list(v) for v in layers],
-                       balance=bal if nc == 3 else None)
+                       balance=bal if nc == 3 else None,
+                       trained_noise=bool(s.trained_noise and s.denoise > 0 and s.method != "none" and sharpened > 0
+                                          and trained_noise.net() is not None))  # (the file says so, and only then)
         info = {
             "blur_px": fwhm_px, "blur_from": blur_mid.source, "blur_shape": blur_mid.shape,
             "detail_px": d.detail_px, "detail_arcsec": d.detail_arcsec, "scale": p["scale"],
