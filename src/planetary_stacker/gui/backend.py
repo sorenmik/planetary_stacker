@@ -1384,8 +1384,8 @@ def save_film(film: Film, kind: str, settings, folder: Path, job: Job) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     stem = winjupos_name(film.object, film.times[len(film.times) // 2], "animation") or "animation"
     s = replace(frames.settings, fps=settings.anim_fps, end=settings.anim_end, format=kind)
-    about = {**frames.to_json(), "settings": s.to_json()}
     order = part("animate.make", "Making animations").play_order(len(frames), s)
+    about = {**frames.to_json(), "settings": s.to_json(), "round_s": round(sum(t for _, t in order), 3)}
     return save.save_animation(folder / stem, frames, order, kind, s.quality, s.loops, job, about, frames.deep, workers())
 
 

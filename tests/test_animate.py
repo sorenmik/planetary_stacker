@@ -485,6 +485,18 @@ def test_settings_of_the_window():
     assert AnimationSettings.from_window(w).up == "north"
 
 
+def test_the_length_of_a_round_is_the_saved_one(night, tmp_path):
+    """The speed can be changed in the window after the pictures were made."""
+    from planetary_stacker.gui import backend
+    from planetary_stacker.gui.settings import Settings
+    from planetary_stacker.jobs import Job
+    with make_frames([plain(s) for s in night[:2]], AnimationSettings(between=1, fps=24, end="again")) as f:
+        film = backend.Film(f, f.times, "jupiter", of=f)
+        path = backend.save_film(film, "png", replace(Settings(), anim_fps=4, anim_end="back"), tmp_path, Job())
+    said = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert said["settings"]["fps"] == 4 and said["round_s"] == 1.0  # (three pictures, there and back: 4 x 0.25 s)
+
+
 def test_a_long_recording_is_cut_alike_everywhere():
     """On the command line, in the window and by the batch, when nothing else is asked for."""
     from planetary_stacker.gui.settings import Settings
