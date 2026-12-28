@@ -71,6 +71,12 @@ def around_planet(img: np.ndarray) -> np.ndarray:
     return cv2.warpAffine(img, move, (side, side))
 
 
+def for_a_tile(img: np.ndarray) -> np.ndarray:
+    """The whole picture; of a small planet in a large picture only the part around it, or it would be a dot in its tile."""
+    part = around_planet(img)
+    return part if part.shape[0] < 0.6 * min(img.shape[:2]) else img
+
+
 def draw_pile(p: QPainter, r: QRectF, some: list[Output], out: bool) -> None:
     """Three sheets on each other, seen from the side, with the first picture on top. out: they are laid out beside it."""
     n, a, b, step = 3, 52.0, 26.0, 14.0  # (a, b: half the width and half the height of a sheet)
@@ -558,13 +564,13 @@ class BatchView(QWidget):
         img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         if near:
             self.near[str(path)] = pixmap(around_planet(img), SMALL, self.devicePixelRatioF())
-        return pixmap(img, SMALL, self.devicePixelRatioF())
+        return pixmap(for_a_tile(img), SMALL, self.devicePixelRatioF())
 
     def _load_film(self, path: Path) -> QPixmap | None:
         from ..animate.save import first_picture
 
         img = first_picture(path)
-        return None if img is None else pixmap(img, SMALL, self.devicePixelRatioF())
+        return None if img is None else pixmap(for_a_tile(img), SMALL, self.devicePixelRatioF())
 
     # -- what the user does ----------------------------------------------------------------------
     def _switch(self, id_: str, on: bool) -> None:

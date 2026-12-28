@@ -12,7 +12,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | Part | Findings | Done |
 |---|---|---|
-| W: using the window | 26 | 7 |
+| W: using the window | 26 | 8 |
 | B: batch, command line, release | 17 | 4 |
 | C: measuring and stacking | 15 | 0 |
 | F: sharpening, colour, the Sun | 16 | 0 |
@@ -29,7 +29,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W3 | Medium | The Object view covers a part of the planet although there is room beside it | done |
 | W4 | Medium | In a window 1024 px wide, **Run batch**, **Undo** and **Help** are outside the window | done |
 | W5 | Medium | When the planet is not known, the folder's name is taken for it. Nothing says so, nor why there is no derotation and no Object view | done |
-| W6 | Medium | On the Batch tab a small planet on a large picture is a dot in its tile | open |
+| W6 | Medium | On the Batch tab a small planet on a large picture is a dot in its tile | done |
 | W7 | Medium | Opening the saved picture of the whole Sun (2100 × 2100 px) takes 14 seconds | open |
 | W8 | Low | The same moment is 18:09 in the title and 18:10 in the Object view | done |
 | W9 | Low | The Derotate tab draws N as if it were certain, while the Object view says that north is not known | done |

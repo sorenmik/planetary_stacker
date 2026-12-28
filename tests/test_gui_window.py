@@ -656,6 +656,16 @@ def test_the_pieces_can_be_chosen_on_every_tab_that_works_on_the_picture(app, wi
     assert backend.hms(s.pieces[s.order[0]].stack.time) in box.itemText(1)
 
 
+def test_a_small_planet_fills_its_tile():
+    from planetary_stacker.gui.batch_view import for_a_tile
+    y, x = np.mgrid[:600, :800]
+    small, large = (np.where((x - 600) ** 2 + (y - 200) ** 2 < r * r, 200, 5).astype(np.uint8) for r in (30, 190))
+    small[500, 100:103] = 90  # (a moon far away does not count)
+    tile = for_a_tile(np.dstack([small] * 3))
+    assert tile.shape[0] == tile.shape[1] < 130 and 0.25 < (tile > 100).mean() < 0.6
+    assert for_a_tile(large) is large
+
+
 def test_the_lines_over_the_planet_are_a_setting(app, window):
     w, tab = window, window.derotate
     info = stacked(app, w).stack.info
