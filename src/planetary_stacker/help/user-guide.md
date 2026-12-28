@@ -245,6 +245,8 @@ pale colours stays pale.
   numbers by hand, you get exactly the same picture.
 * The tab lists what was changed, from which number to which. You can change each of them afterwards, and **Undo** takes the
   whole answer back.
+* It can go sharper than the recipe, even so far that the tab says that part of what you see is noise. Then it expects that the
+  detail which becomes visible is worth more than the grain. If you see it differently, move **Sharpness** back.
 * The same stack with the same recipe gets the same answer every time. It works on this computer, and nothing is sent.
   [What it has learned, and how well it does](how-it-works.md#12-the-two-trained-networks).
 * It has not learned the Sun, and very large mosaics are too large for it.
