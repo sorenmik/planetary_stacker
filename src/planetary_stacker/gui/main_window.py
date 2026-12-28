@@ -225,10 +225,12 @@ class MainWindow(QMainWindow):
         gap, spread = QWidget(), QWidget()
         gap.setFixedWidth(10)
         spread.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        for w in (QLabel(" Object "), self.object_box, QLabel(" Night "), self.night_box, self.again_b, self.open_b,
-                  self.live_b, QLabel(" Recipe "), self.recipe_box, self.gear_b,
+        names = [QLabel(f" {t} ") for t in ("Object", "Night", "Recipe")]
+        for w in (names[0], self.object_box, names[1], self.night_box, self.again_b, self.open_b,
+                  self.live_b, names[2], self.recipe_box, self.gear_b,
                   gap, self.this_b, self.night_run_b):
             tb.addWidget(w)
+        self._names = [a for a in tb.actions() if tb.widgetForAction(a) in names]
         self._stop_action = tb.addWidget(self.stop_b)
         self._run_actions = [a for a in tb.actions() if tb.widgetForAction(a) in (self.this_b, self.night_run_b)]
         for w in (spread, self.undo_b, self.redo_b, self.help_b):
@@ -239,6 +241,27 @@ class MainWindow(QMainWindow):
             wide_list(c)
         self.object_box.activated.connect(self._object_picked)
         self.night_box.activated.connect(self._night_picked)
+
+    def _fit_toolbar(self) -> None:
+        """In a narrow window the lists get narrower, then their names go, so that no button falls out at the right."""
+        tb = self.night_box.parentWidget()
+        lists, names = (self.object_box, self.night_box, self.recipe_box), [tb.widgetForAction(a) for a in self._names]
+        every = [w for a in tb.actions() if (w := tb.widgetForAction(a)) not in (None, self.stop_b, *lists, *names)]
+        inside = tb.layout().contentsMargins()
+        fixed = (sum(max(w.minimumWidth(), w.minimumSizeHint().width()) for w in every) + inside.left() + inside.right()
+                 + (len(every) + 6) * tb.layout().spacing())
+        named = sum(w.sizeHint().width() for w in names)
+        for widths, with_names in (((92, 170, 130), True), ((84, 110, 115), True), ((84, 110, 115), False), ((70, 80, 80), False)):
+            if fixed + sum(widths) + named * with_names <= self.width():
+                break
+        for w, px in zip(lists, widths):
+            w.setMinimumWidth(px)
+        for a in self._names:
+            a.setVisible(with_names)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._fit_toolbar()
 
     def _build_tabs(self) -> None:
         self.quality, self.align, self.stacking = QualityTab(self), AlignTab(self), StackTab(self)
@@ -1424,6 +1447,7 @@ class MainWindow(QMainWindow):
         self.this_b.setEnabled(bool(s.chosen) or s.current is not None and s.current.path is not None)
         n = len(s.chosen)
         self.this_b.setText(f"▶ Stack {n} recordings" if n > 1 else "▶ Stack recording")
+        self._fit_toolbar()
         if self.tab is self.stacking:
             self.stacking.refresh()
         self._show_line()

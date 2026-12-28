@@ -91,6 +91,21 @@ def test_the_result_is_shown_when_a_recording_was_stacked(app, window):
     assert w.tab is w.quality
 
 
+def test_every_button_of_the_toolbar_stays_in_a_narrow_window(app, window):
+    w = window
+    # (the letters are wider on some computers: as narrow as the buttons themselves allow)
+    buttons = (w.again_b, w.open_b, w.live_b, w.gear_b, w.this_b, w.night_run_b, w.undo_b, w.redo_b, w.help_b)
+    least = max(900, sum(b.sizeHint().width() for b in buttons) + 70 + 80 + 80 + 10 + 18 * 8)
+    for wide in (least, least + 100, least + 600, least):
+        w.resize(wide, 720)
+        pump(app, 0.1)
+        assert w.width() == wide
+        for b in (w.object_box, w.night_box, w.recipe_box, w.gear_b, w.this_b, w.night_run_b, w.undo_b, w.help_b):
+            assert b.isVisible() and b.geometry().right() <= wide, (wide, b.accessibleName() or b.text())
+        assert any(a.isVisible() for a in w._names) == (wide == least + 600)
+        assert w.night_box.width() >= (170 if wide == least + 600 else 80)
+
+
 def test_a_save_that_fails_keeps_the_picture(app, window, tmp_path):
     w = window
     (tmp_path / "a file").write_text("x")
