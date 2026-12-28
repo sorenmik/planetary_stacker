@@ -78,6 +78,27 @@ def test_a_saved_one_can_be_played_here_again(tmp_path, kind, end):
         open_animation(tmp_path / "gone.webp")
 
 
+@pytest.mark.parametrize("kind", ["mp4", "webm"])
+def test_a_video_with_a_pause_is_opened_right(tmp_path, kind):
+    from planetary_stacker.animate.make import AnimationSettings, play_order
+    from planetary_stacker.animate.opened import open_animation
+    if not save.can_write_video():
+        pytest.skip("no video on this computer")
+    pics, s = [p[:, :120] for p in pictures()], AnimationSettings(fps=10, end="back", pause=0.5)
+    path = save.save_animation(tmp_path / "a", pics, play_order(5, s), kind, info={
+        "settings": s.to_json(), "pictures": [{"time": f"2026-12-26T22:0{k}:00+00:00"} for k in range(5)]})
+    film = open_animation(path)
+    assert len(film) == 5 and film.fps == 10 and all(cv2.PSNR(a, b) > 28 for a, b in zip(film, pics))
+    film.close()
+    # without the file beside it the video itself says how fast it is, and where it waits
+    path.with_name(path.name + ".json").unlink()
+    save.save_animation(tmp_path / "b", pics, play_order(5, AnimationSettings(fps=10, end="again")), kind)
+    for name, long in (("a", 8 + 2 * 5), ("b", 5)):
+        film = open_animation(tmp_path / f"{name}.{kind}")
+        assert film.fps == pytest.approx(10, rel=0.01) and len(film) == long, name
+        film.close()
+
+
 def test_every_picture_is_packed_once(tmp_path):
     asked = []
 

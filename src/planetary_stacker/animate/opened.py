@@ -65,17 +65,20 @@ def open_animation(path: str | Path, job: Job | None = None) -> Opened:
         raise CannotOpenError(f"{path.name} is not there any more. Was it moved or deleted?")
     out = Opened(path, _about(path))
     try:
-        s, once = out.settings, None
+        s, once, again = out.settings, None, 0
         if s is not None and len(out.times):
-            order = [i for i, _ in play_order(len(out.times), s)]
+            play = play_order(len(out.times), s)
+            order = [i for i, _ in play]
+            if path.suffix.lower() == ".mp4":  # (a pause at the start: there the first picture comes several times)
+                again = round(play[0][1] / min(t for _, t in play)) - 1
             once = max(order) - min(order) + 1  # ("there and back" has nearly every picture twice)
             out.times = out.times[min(order):max(order) + 1]
             out.fps, out.end = float(s.fps), s.end
         held: list[float] = []  # how long each is shown, s
-        for img, seconds in _pictures(path, once):
+        for k, (img, seconds) in enumerate(_pictures(path, once)):
+            if 1 <= k <= again:
+                continue
             job.step(min(1.0, out.n / once) if once else 0.5, "Opening the animation")
-            if out.n == 0 and s is None and seconds:
-                out.fps = min(60.0, max(1.0, 1.0 / seconds))
             out._shelf.put(out.n, img)
             out.n += 1
             held.append(seconds)
@@ -83,7 +86,9 @@ def open_animation(path: str | Path, job: Job | None = None) -> Opened:
                 break
         if not out.n:
             raise CannotOpenError(f"{path.name} cannot be read. Is it damaged?")
-        if s is None and held[0] > 0:  # (a slower part, a pause: the window plays all at one speed)
+        if s is None and min(held) > 0:  # (a slower part, a pause: the window plays all at one speed, that of the shortest)
+            usual = float(np.median([t for t in held if t < 1.5 * min(held)]))
+            out.fps = min(60.0, max(1.0, 1.0 / usual))
             often = [min(HELD, max(1, round(t * out.fps))) for t in held]
             if max(often) > 1:
                 out._order = [k for k, m in enumerate(often) for _ in range(m)]
@@ -121,8 +126,15 @@ def _pictures(path: Path, most: int | None) -> Iterator[tuple[np.ndarray, float]
         film = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
         try:
             fps = film.get(cv2.CAP_PROP_FPS)
-            while (got := film.read())[0]:
-                yield _rgb(got[1]), 1.0 / fps if fps and fps > 0 else 0.0
+            shown, last, began = 1.0 / fps if fps and fps > 0 else 0.0, None, 0.0
+            while (got := film.read())[0]:  # (in a WebM each picture has a time of its own, and "fps" is only how finely it counts)
+                now = film.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+                if last is not None:
+                    shown = now - began if now > began else shown
+                    yield last, shown
+                last, began = _rgb(got[1]), now
+            if last is not None:
+                yield last, shown
         finally:
             film.release()
     else:
