@@ -117,6 +117,14 @@ def test_north_that_nobody_told(tmp_path):
     assert m.get_value("north_deg") == 40.0
 
 
+def test_a_meridian_flip_is_not_a_field_that_turns(tmp_path):
+    text = IMAGER.replace("NorthAtStart_deg=12.5", "NorthAtStart_deg=10").replace("NorthAtEnd_deg=13.25", "NorthAtEnd_deg=190.5")
+    r = open_recording(recording(tmp_path, txt=text.replace("MountType=altaz", "MountType=eq")))
+    assert r.meta.get_value("north_end_deg") == 10.5 and any("meridian flip" in x for x in r.notes)
+    r = open_recording(recording(tmp_path, txt=text))  # (near the zenith an alt-az mount can turn the field so far)
+    assert r.meta.get_value("north_end_deg") == 190.5 and not any("meridian flip" in x for x in r.notes)
+
+
 def test_older_files_of_the_imager(tmp_path):
     text = ("Camera=ZWO ASI178MC\nTarget=Måne\nFrames=6\nStart_UTC=2024-10-29T06:21:08.500+00:00\n"
             "Mid_UTC=2024-10-29T06:21:08.550+00:00\nEnd_UTC=2024-10-29T06:21:08.600+00:00\nExposure_ms=10.0\nGain=111\n"
