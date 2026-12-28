@@ -1007,6 +1007,25 @@ def test_an_over_exposed_recording_is_told_when_it_is_stacked_alone(app, window,
     assert pump(app, 1, lambda: "30 % of the disk is over-exposed" in w.log.toPlainText())
 
 
+def test_the_details_show_what_is_known(app, window):
+    w, q, p = window, window.quality, window.session.current
+    w.show_tab(q)
+
+    def shown() -> list[str]:
+        at = {k: q.grid.getItemPosition(q.grid.indexOf(v))[:2] for k, v in q.facts.items() if v.isVisibleTo(q)}
+        assert sorted(at.values()) == [(k // 2, 2 * (k % 2) + 1) for k in range(len(at))], "no holes"
+        return list(at)
+
+    p.meta.put("camera", "ASI290MM", "file")
+    p.meta.put("seeing", 1.4, "file")
+    q.refresh()
+    before = shown()
+    assert {"camera", "seeing"} <= set(before) and "seeing" not in q.unknown.text()
+    p.meta.pop("seeing")
+    q.refresh()
+    assert "seeing" not in shown() and "seeing" in q.unknown.text() and q.unknown.text().startswith("Not known: ")
+
+
 def test_the_quality_tab_tells_how_auto_chooses(app, window, monkeypatch):
     from types import SimpleNamespace
 

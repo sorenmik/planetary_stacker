@@ -88,12 +88,13 @@ class QualityTab(Tab):
         grid.setVerticalSpacing(5)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
+        self.grid, self.names = grid, {}  # (only what is known has a place in it)
         self.facts: dict[str, QLabel] = {}
         for k, (key, name) in enumerate((("seeing", "Seeing"), ("exposure", "Exposure"), ("rotation", "Rotation"),
                                          ("lost", "Lost"),
                                          ("scale", "Scale"), ("camera", "Camera"), ("north", "North"),
                                          ("telescope", "Telescope"))):
-            head = note(name)
+            head = self.names[key] = note(name)
             head.setWordWrap(False)
             grid.addWidget(head, k // 2, 2 * (k % 2))
             v = self.facts[key] = small()
@@ -101,6 +102,8 @@ class QualityTab(Tab):
             v.setAccessibleName(name)
             grid.addWidget(v, k // 2, 2 * (k % 2) + 1)
         self.known.add(grid)
+        self.unknown = tip(note(), "The recording's files do not say it. Planetary Imager writes all of it beside its recordings.")
+        self.known.add(self.unknown)
         self.crossed = tip(note(), "A place that is suddenly brighter or darker than in the frames before and after. Whatever flew "
                                    "through a frame shows like this, but a jump of the air at the planet's edge can do it too.\n"
                                    "The frames are shown with a mark around the place. ▦ on the picture (key O) hides it.")
@@ -253,15 +256,25 @@ class QualityTab(Tab):
             "camera": (g("camera"), "camera"), "telescope": (g("telescope"), "telescope"),
             "north": (f"{north:.1f}°" + (", mirrored" if g("mirrored") else "") if north is not None else None, "north_deg"),
         }
+        known = [k for k, (text, _name) in values.items() if text]
+        for k in values:
+            for w in (self.names[k], self.facts[k]):
+                self.grid.removeWidget(w)
+                w.setVisible(k in known)
+        for at, k in enumerate(known):
+            self.grid.addWidget(self.names[k], at // 2, 2 * (at % 2))
+            self.grid.addWidget(self.facts[k], at // 2, 2 * (at % 2) + 1)
+        missing = ["lost frames" if k == "lost" else self.names[k].text().lower() for k in values if k not in known]
+        self.unknown.setText(f"Not known: {', '.join(missing)}." if missing and p is not None else "")
+        self.unknown.setVisible(bool(self.unknown.text()))
         for k, (text, name) in values.items():
             lab = self.facts[k]
-            lab.setText(text or "not known")
+            lab.setText(text or "")
             source = meta.source(name) if meta is not None and name else None
             t = {"rotation": "How long one recording may last before the planet's rotation smears its finest "
                              "detail."}.get(k, "")
-            t = t or (SOURCES.get(source, "") if text else "The recording's files do not say it.")
-            lab.setToolTip(f"{html.escape(text or '')}<br>{t}" if text else t)
-            lab.setStyleSheet("" if text else "color: #5c5650;")
+            t = t or SOURCES.get(source, "")
+            lab.setToolTip(f"{html.escape(text)}<br>{t}" if text else "")
         n = len(p.measured.crossed) if p is not None and p.measured is not None else 0
         self.crossed.setText(f"In {n:,} frame{'s' if n != 1 else ''} the light jumped in one place: a satellite, a plane or a "
                              "bird, or only the air. These places are left out of the stack. "
