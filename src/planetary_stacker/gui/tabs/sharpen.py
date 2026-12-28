@@ -342,7 +342,8 @@ class SharpenTab(Tab):
             self.win.work.drop("finish")
             self.win.choose_view.set_versions([])
             self._set_page()
-            self.session.refinish()  # (it may have been put aside for the six)
+            if self.piece is not None and self.piece.behind:  # (put aside for the six)
+                self.session.refinish()
 
     def _set_page(self) -> None:
         self.stage = "choose" if self.choosing else "picture"

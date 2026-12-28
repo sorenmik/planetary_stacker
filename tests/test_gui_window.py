@@ -334,6 +334,15 @@ def test_choose_by_eye_with_the_keys(app, window):
     w.undo()
     assert p.finish_settings.strength == 0 and others[0].finish_settings.strength == 0
     assert ready(app, w)
+    w.session.stack_these(others[:1])
+    assert ready(app, w)
+    for patience in (30, 0):  # another recording is clicked: when the six are there, and while they are being made
+        w.sharpen.start_choosing()
+        pump(app, 0.05 if patience else 0, (lambda: len(w.choose_view.versions) == 6) if patience else None)
+        w.session.show(others[0].key)
+        assert not w.sharpen.choosing and w.stage.currentWidget() is w.view and not w.choose_view.versions
+        assert ready(app, w)
+        w.session.show(p.key)
 
 
 def test_date_and_time_in_the_animation_is_one_choice_on_two_tabs(app, window):

@@ -1026,6 +1026,7 @@ class MainWindow(QMainWindow):
     def _current_changed(self) -> None:
         if not self._keep_live:
             self.live.stop()
+        self.sharpen.stop_choosing()  # (the six are of the recording before)
         self.leave_frames(redraw=False)
         self.singles.forget()
         p = self.session.current
