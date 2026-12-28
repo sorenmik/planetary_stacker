@@ -106,7 +106,8 @@ class Series(list):
 
 def register_series(stacks: Sequence[Stack], job: Job | None = None, ref: int | None = None, bend: bool = True,
                     workers: int = 4) -> Series:
-    """stacks: any order. ref: the one the others are laid on; None: the one in the middle of the time."""
+    """stacks: any order. ref: the one the others are laid on; None: the one in the middle of the time. Where the Sun's edge is
+    measured wrong on it, the nearest one takes its place."""
     job, n = job or Job(), len(stacks)
     if n == 0:
         return Series()
@@ -121,7 +122,6 @@ def register_series(stacks: Sequence[Stack], job: Job | None = None, ref: int | 
         ref = int(order[n // 2])
     job.step(0.0, "Looking at the pictures")
     looks = [look_at(s) for s in stacks]
-    size = looks[ref].size
     sun = stacks[ref].meta.get_value("object") == "sun"
     circles: list[Circle | None] = [None] * n
     if sun:
@@ -131,16 +131,28 @@ def register_series(stacks: Sequence[Stack], job: Job | None = None, ref: int | 
                 job.step(0.2 * (k + 1) / n)
     out = Series()
     disks = sum(c is not None for c in circles)
-    if sun and circles[ref] is not None and disks >= max(2, 0.7 * n):
+    by_disk = sun and circles[ref] is not None and disks >= max(2, 0.7 * n)
+    if by_disk:  # (one telescope: a radius far from the others is a wrong fit)
+        radius = float(np.median([c.radius for c in circles if c is not None]))
+        circles = [c if c is not None and abs(c.radius / radius - 1) <= 0.02 else None for c in circles]
+        right = [int(k) for k in order if circles[k] is not None]
+        if circles[ref] is None and right:
+            ref = min(right, key=lambda k: abs(time[k] - time[ref]))
+        by_disk = bool(right)
+    size = looks[ref].size
+    if by_disk:
         warps = _by_the_disk(stacks, looks, circles, time, timed, order, ref, out, job.part(0.2, 0.55), workers)
     else:
         circles = [None] * n
         warps = _by_neighbours(looks, order, ref, out, job.part(0.2, 0.55), workers)
     if n > 1:
         _exact(warps, looks, circles, order, ref, size, bend, out, job.part(0.55, 1.0), workers)
-    lost = [k for k, w in enumerate(warps) if not w.how]
-    if lost:
-        out.notes.append(f"{len(lost)} of {n} pictures could not be laid on the others: they show nothing that is in both.")
+    lost = [w for w in warps if not w.how]
+    if no_edge := sum(bool(w.note) for w in lost):
+        out.notes.append(f"{no_edge} of {n} pictures are left out: the Sun's edge was not found on them, or measured wrong.")
+    if len(lost) > no_edge:
+        out.notes.append(f"{len(lost) - no_edge} of {n} pictures could not be laid on the others: they show nothing that is in "
+                         "both.")
     out.ref = ref
     out.extend(warps)
     job.step(1.0)
@@ -153,10 +165,6 @@ def register_series(stacks: Sequence[Stack], job: Job | None = None, ref: int | 
 def _by_the_disk(stacks, looks, circles, time, timed, order, ref, out: Series, job: Job, workers: int) -> list[Warp]:
     n = len(stacks)
     c0 = circles[ref]
-    radius = float(np.median([c.radius for c in circles if c is not None]))
-    for k, c in enumerate(circles):  # (one telescope: a radius far from the others is a wrong fit)
-        if c is not None and abs(c.radius / radius - 1) > 0.02:
-            circles[k] = None
     days = (time - time[ref]) / 86400 if timed else np.zeros(n)
     mirrored = bool(stacks[ref].meta.get_value("mirrored"))
     north = [s.meta.get_value("north_deg") if s.meta.source("north_deg") not in (None, "assumed") else None for s in stacks]

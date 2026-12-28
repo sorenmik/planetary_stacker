@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from planetary_stacker.model import Meta, Stack
+from planetary_stacker.sun.limb import Circle
 from planetary_stacker.sun.rotation import Axis, axis_at, degrees_a_day, turned
 from planetary_stacker.sun.series import register_series
 from planetary_stacker.sun.trial import SunView, make_series
@@ -92,6 +93,25 @@ def test_one_picture_and_one_that_does_not_belong():
                   np.ones((640, 640), np.float32), trial.stacks[1].time + 60, surface=True, meta=trial.stacks[0].meta)
     s = register_series([*trial.stacks, empty], ref=1)
     assert [bool(w.how) for w in s] == [True, True, True, False] and s.notes
+
+
+@pytest.mark.parametrize("bad, steady", [(1, 2), (2, 1)])
+def test_a_wrong_edge_leaves_one_picture_out(bad, steady, monkeypatch):
+    """Also when it is the one in the middle, on which the others are laid."""
+    from planetary_stacker.sun import series
+    trial, real, calls = make_series(count=5, hours=2, size=420, radius=150.0), series.find_circle, []
+
+    def wrong(lum):
+        k = next(i for i, s in enumerate(trial.stacks) if np.allclose(lum, series.look_at(s).lum))
+        calls.append(k)
+        c = real(lum)
+        return Circle(c.cx, c.cy, c.radius * 1.03, c.arc_deg) if k == bad else c
+
+    monkeypatch.setattr(series, "find_circle", wrong)
+    s = register_series(trial.stacks)
+    assert sorted(calls) == [0, 1, 2, 3, 4] and s.ref == steady
+    assert [bool(w.how) for w in s] == [k != bad for k in range(5)]
+    assert s.notes == ["1 of 5 pictures are left out: the Sun's edge was not found on them, or measured wrong."]
 
 
 def test_maps_in_pieces():
