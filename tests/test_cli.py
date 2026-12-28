@@ -67,6 +67,7 @@ def test_progress_in_a_log_is_ten_lines(capsys):
 def _small_recording(path):
     import numpy as np
     from planetary_imager.imaging.ser import SerWriter
+    path.parent.mkdir(exist_ok=True)
     with SerWriter(path, 32, 24, "MONO", 8) as ser:
         for k in range(3):
             ser.write(np.full((24, 32), 10 * k, np.uint8), 1_700_000_000.0 + k)
@@ -251,6 +252,17 @@ def test_a_nights_choices_on_the_command_line(monkeypatch, capsys, tmp_path):
     for wrong in ("anim_text=clock", "anim_format=mov", "same_look=both", "results=x", "make_mosaic=2"):
         assert night(wrong) == 1 and len(seen) == count  # (said now, not at the end of the night)
         assert wrong.split("=")[0].replace("anim_", "") in capsys.readouterr().err
+
+
+def test_a_night_looks_at_what_is_in_its_results_folder(monkeypatch, tmp_path):
+    """So that a picture that was derotated in the window is not made a second time."""
+    from planetary_stacker.night import plan
+    video, seen, real = _small_recording(tmp_path / "night" / "a.ser"), [], plan.make_plan
+    monkeypatch.setattr(plan, "make_plan", lambda night, *more: seen.append(night) or real(night, *more))
+    (tmp_path / "out").mkdir()
+    made = _project(tmp_path / "out" / "a-derotated.stacker", "a.ser", "b.ser")
+    assert main.main(["night", str(video.parent), "--dry-run", "-o", str(made.parent)]) == 0
+    assert [r.path for r in seen[0].results] == [made]
 
 
 def test_every_command_uses_the_recipe_that_the_user_saved(monkeypatch, tmp_path):
