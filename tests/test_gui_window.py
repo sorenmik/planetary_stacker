@@ -1195,6 +1195,7 @@ def test_the_mosaic_tab_is_grey_for_a_planet(app, window):
             p.object = body
         tab.refresh()
         assert not off() and all(b.isEnabled() for b in boxes), body
+        assert tab.top.sizeHint().height() == 0, "no room is left for a line that is not there"
     # a mosaic that is there can be shown again, whatever is in the picture
     for p in s.pieces.values():
         p.object = "jupiter"

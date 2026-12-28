@@ -22,9 +22,8 @@ class MosaicTab(Tab):
 
     def build(self) -> None:
         self.no_need = note("", muted=False)
-        top = row(self.no_need, stretch=(1,))
-        top.setContentsMargins(4, 16, 4, 0)
-        self.lay.addLayout(top)
+        self.top = row(self.no_need, stretch=(1,))
+        self.lay.addLayout(self.top)
         c = self.card("Tiles")
         self.which = combo((), "Which mosaic of this night.", lambda _: self.refresh())
         self.which_label = c.field("Mosaic", self.which)
@@ -114,6 +113,7 @@ class MosaicTab(Tab):
         self.no_need.setText(f"<b>{html.escape(planet)}</b> needs no mosaic: a planet fits into one picture. Mosaics are for the "
                              "Moon and the Sun." if planet else "")
         self.no_need.setVisible(bool(planet))
+        self.top.setContentsMargins(4, 16 if planet else 0, 4, 0)
         self.tiles.setVisible(not planet)
         for c in self.findChildren(Card):  # (first of all: a button in a card that is off counts as off)
             c.setEnabled(not planet)
