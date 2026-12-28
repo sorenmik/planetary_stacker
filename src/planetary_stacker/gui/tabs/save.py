@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import re
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLineEdit
@@ -14,6 +15,7 @@ FORMATS = (("png16", "PNG, 16 bit", "Nothing lost; most programs open it."),
            ("tif16", "TIFF, 16 bit", "Nothing lost; for Photoshop, WinJUPOS and others."),
            ("jpg", "JPEG", "Small, for forums and mail. Loses a little."),
            ("fits32", "FITS, 32 bit", "For astronomy programs."))
+NOT_IN_NAMES = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # (Windows; a file goes from one computer to another)
 
 
 class SaveTab(Tab):
@@ -43,7 +45,7 @@ class SaveTab(Tab):
 
         c = self.card("Name and folder")
         self.name = tip(QLineEdit(), "The name of the files. A file that is there already is never replaced: the new one gets "
-                                     "a number.")
+                                     "a number. A character that no file's name can have becomes a “-”.")
         c.field("Name", self.name)
         self.winjupos_b = button("Use WinJUPOS name", "Date and time in the way WinJUPOS reads them from the name.",
                                  self._winjupos)
@@ -117,7 +119,8 @@ class SaveTab(Tab):
         if not keep:
             self.win.say("Choose what to save first")
             return
-        self.session.save(p, None, self.name.text().strip(), keep, lambda _files: self.refresh())
+        self.name.setText(NOT_IN_NAMES.sub("-", self.name.text()).strip(" ."))
+        self.session.save(p, None, self.name.text(), keep, lambda _files: self.refresh())
 
     def refresh(self) -> None:
         p, s = self.piece, self.settings

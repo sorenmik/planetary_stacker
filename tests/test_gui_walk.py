@@ -167,6 +167,9 @@ def test_save_pressed_twice_writes_once(app, window, night):
     w.save_tab.save()
     assert pump(app, 1, lambda: not p.unsaved) and ready(app, w)
     assert len(list((night / "stacked").glob("*.png"))) == 2
+    w.save_tab.name.setText("Jupiter 22:15, a/b?")
+    w.save_tab.save()
+    assert ready(app, w) and (night / "stacked" / "Jupiter 22-15, a-b-.png").is_file()
 
 
 def test_what_this_one_made_is_not_made_again_by_the_whole_night(app, window):
