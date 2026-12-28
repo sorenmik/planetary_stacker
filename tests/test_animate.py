@@ -173,6 +173,16 @@ def test_same_look_from_plain_stacks(night):
         assert f.info["gamma"] > 1
 
 
+@pytest.mark.parametrize("leave_out", [True, False])
+def test_a_recording_that_shows_nothing_does_not_stop_the_others(night, leave_out):
+    dark = np.full_like(night[1].image, BLACK)
+    empty = replace(night[1], image=dark, half_a=dark, half_b=dark, outline=None)
+    given = [plain(night[0]), empty, plain(night[2]), plain(night[3])]
+    with make_frames(given, AnimationSettings(between=1, leave_out=leave_out)) as f:
+        assert f.info["in_between"] == "turned" and len(f._painter.shots) == 3
+        assert any("1 recording without a planet to be found" in n for n in f.notes)
+
+
 def test_gap_too_wide_or_not_wanted(night):
     three = [night[0], night[1], night[6], night[7]]
     with make_frames([plain(s) for s in three], AnimationSettings(between=3, fill_gaps=False)) as f:

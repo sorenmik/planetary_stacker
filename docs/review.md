@@ -16,7 +16,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 13 |
 | F: sharpening, colour, the Sun | 16 | 16 |
-| A: animations and mosaics | 17 | 14 |
+| A: animations and mosaics | 17 | 15 |
 | G: geometry, recordings and files | 12 | 8 |
 | V: the window's code | 19 | 17 |
 
@@ -133,7 +133,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | A9 | Medium | A large mosaic does not look at how much memory is free | done |
 | A10 | Low | With as many red as green and blue recordings, chance decides which filter is animated | done |
 | A11 | Low | The steadying of an animation is wrong when its first recording has another image scale | done |
-| A12 | Low | One empty stack ends the whole animation with an error message of a library | open |
+| A12 | Low | One empty stack ends the whole animation with an error message of a library | done |
 | A13 | Low | Notes about tiles that are wrong: "missing" for tiles that were not chosen, and an exposure that no tile had | done |
 | A14 | Low | Some saved videos play at a wrong speed when they are opened again | done |
 | A15 | Low | On the command line a long recording is cut into four times as many pieces as the design says | open |

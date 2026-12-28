@@ -501,11 +501,18 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
             job.part(0.0, 0.25).step(k / len(items), "Looking at the pictures")
             firsts.append(f)
     firsts, body, timed = _of_one_kind(firsts, notes)
-    turns = body in TURNS and timed and all(f.outline is not None for f in firsts)
-    placed = turns or (body not in (None, *SURFACES) and timed and all(f.outline is not None for f in firsts))
+    planet, seen = body not in (None, *SURFACES) and timed, [f.outline is not None for f in firsts]
+    why = [""] * len(firsts)
+    if planet and sum(seen) >= max(2, len(firsts) / 2):  # (one without the planet's outline would keep all from being turned)
+        why = ["" if there else "no planet" for there in seen]
+    good = [i for i, w in enumerate(why) if not w]
+    placed = planet and all(seen[i] for i in good)
+    turns = placed and body in TURNS
     if not turns:
         notes.append(_why_not_turned(body, timed, s))
-    why = choose.leave_out([f.measured for f in firsts]) if s.leave_out else [""] * len(firsts)
+    if s.leave_out:
+        for i, w in zip(good, choose.leave_out([firsts[i].measured for i in good])):
+            why[i] = w
     used, left = [f for f, w in zip(firsts, why) if not w], [(f, w) for f, w in zip(firsts, why) if w]
     if left:
         notes.append(_about_left(left, s))
@@ -609,7 +616,7 @@ def _why_not_turned(body: str | None, timed: bool, s: AnimationSettings) -> str:
 
 
 def _about_left(left: list[tuple[_First, str]], s: AnimationSettings) -> str:
-    words = {"clouds": "in clouds", "bad seeing": "in very bad seeing"}
+    words = {"clouds": "in clouds", "bad seeing": "in very bad seeing", "no planet": "without a planet to be found"}
     parts = []
     for w in dict.fromkeys(w for _, w in left):
         at = [_clock(f.time) for f, x in left if x == w]

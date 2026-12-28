@@ -54,7 +54,7 @@ def object_mask(stack: Stack, view: PlanetView | None) -> np.ndarray:
 def measure(stack: Stack, view: PlanetView | None) -> Measured:
     img = np.asarray(stack.image, np.float32) - np.asarray(stack.black, np.float32)
     mask = object_mask(stack, view)
-    part = img[mask].reshape(int(mask.sum()), -1)
+    part = img[mask].reshape(int(mask.sum()), 1 if img.ndim == 2 else img.shape[2])
     if part.shape[0] < 50:
         return Measured(0.0, np.ones(part.shape[1]), 0.0, 1.0, (None, None))
     lo, hi = np.percentile(part, [20, 80], axis=0)  # the middle of what is there: no moon, no shadow, no bright spot
