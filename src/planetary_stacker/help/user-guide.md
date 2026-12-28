@@ -509,6 +509,28 @@ then:
 * The time. Most SER files hold a time for each frame, most AVI files do not. The program then uses the time in the file's name.
 * **North** and **Mirrored** on the **Derotate** tab.
 
+### Finished stacks of other programs
+
+A stack that AutoStakkert, Siril or another program has made can be sharpened, coloured and saved here. It is one picture in one
+file: `.tif`, `.png` or `.fits`. Press **Open…** and choose the file, or drop it on the window. (A *folder* of pictures is taken
+for the frames of one recording.) Several stacks of one planet can be turned to one moment and added up, tiles of the Moon
+joined, and pictures animated: for now with the [commands](#10-the-command-line) `derotate`, `mosaic` and `animate`.
+
+Give it the plain stack:
+
+* *Not sharpened yet*: no wavelets, no "sharpened" copy (AutoStakkert's file with `conv` in its name is one).
+* *Linear*: not stretched, no gamma, no curves.
+* *16 bit* or more. A picture of 8 bit shows steps soon.
+
+The program cannot see for certain whether a file is like that. A picture that was sharpened before gets rings and hard grains.
+
+Of its own stacks the program keeps two halves, and only what both show is sharpened. Such a file has none: nobody can test
+what in it is real. The program guesses the noise from the finest grain and says so. Look closely, and turn the strength down
+when in doubt. When you still have the recording, open that instead.
+
+The object, the time and the filter come from the file's name or the FITS header: `2026-12-26-2134_5-R-Jupiter.tif` (UTC, the
+middle of the recording, in tenths of a minute) tells all three. Without the time a planet can be sharpened, but not turned.
+
 ## 9. Recipes and settings
 
 A recipe is a set of settings for one object with one telescope and camera. **Auto** in the **Recipe** list uses the one that
@@ -545,6 +567,7 @@ Everything important works without the window too, for scripts and for computers
 | `planetary-stacker info video.ser` | What is known about a recording, and where each value came from |
 | `planetary-stacker stack video.ser` | One recording to a finished picture |
 | `planetary-stacker finish picture.stacker` | Sharpen a stack again, with other settings |
+| `planetary-stacker finish stack.tif` | Sharpen a [stack of another program](#finished-stacks-of-other-programs) |
 | `planetary-stacker derotate a.stacker b.stacker c.stacker` | Turn several to one moment and add them up |
 | `planetary-stacker night FOLDER` | Everything in the folder |
 | `planetary-stacker animate a.stacker b.stacker c.stacker` | An animation |

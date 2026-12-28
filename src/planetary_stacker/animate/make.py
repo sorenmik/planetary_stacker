@@ -425,8 +425,8 @@ def _items(given: Iterable) -> list[Item]:
 
 
 def _open(path: Path) -> tuple[Stack, Picture | None, FinishSettings]:
-    from ..pipeline import open_project
-    st, recipe, _ = open_project(path)
+    from ..pipeline import open_stack
+    st, recipe, _ = open_stack(path)
     return st, None, recipe.finish
 
 
@@ -831,6 +831,7 @@ def animate_projects(files: Sequence[str | Path], settings: AnimationSettings | 
                      job: Job | None = None) -> Path:
     """The animation of these .stacker files (pictures made earlier). Recordings may be among them: a long one is cut into
     overlapping pieces, which are stacked first. Returns the file; what each picture was made of is in the .json beside it."""
+    from ..io.ready import UNTESTED, is_ready
     from ..pipeline import PROJECT
     from .pieces import VIDEOS, stack_pieces
     s, job = settings or AnimationSettings(), job or Job()
@@ -838,8 +839,9 @@ def animate_projects(files: Sequence[str | Path], settings: AnimationSettings | 
     files = [Path(f) for f in files]
     videos = [f for f in files if f.suffix.lower() in VIDEOS]
     for f in files:
-        if f.suffix.lower() not in (*VIDEOS, PROJECT):
-            raise ValueError(f"{f.name}: an animation is made from {PROJECT} files or recordings")
+        if f.suffix.lower() not in (*VIDEOS, PROJECT) and not is_ready(f):
+            raise ValueError(f"{f.name}: an animation is made from {PROJECT} files, recordings, or finished stacks of other "
+                             f"programs (.tif, .png, .fits)")
     given: list = [f for f in files if f not in videos]
     share = 0.75 if videos else 0.0
     look = None
@@ -848,6 +850,8 @@ def animate_projects(files: Sequence[str | Path], settings: AnimationSettings | 
             stacks, look = stack_pieces(videos, s, Path(pieces), job.part(0.0, share))
             given += stacks
         with make_frames(given, s, job.part(share, share + 0.4 * (1 - share)), look) as frames:
+            if any(is_ready(f) for f in files):
+                frames.notes.append(UNTESTED)
             folder = Path(out_dir) if out_dir else _beside(files[0])
             path = frames.save(folder / _name(frames, files), job.part(share + 0.4 * (1 - share), 1.0))
     job.step(1.0, "Done")

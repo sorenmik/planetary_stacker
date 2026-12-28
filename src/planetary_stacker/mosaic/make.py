@@ -162,7 +162,8 @@ def join(tiles: Sequence[Stack], hints: dict | None = None, options: MosaicOptio
                      [tiles[k].weight for k in chosen],
                      job.part(0.5, 0.56), opt.even_light)
     colour = tiles[0].image.ndim == 3
-    sources = [Source(tiles[chosen[k]].image, (tiles[chosen[k]].half_a, tiles[chosen[k]].half_b), tiles[chosen[k]].weight,
+    halves = ("half_a", "half_b") if all(s.info.get("halves", True) for s in tiles) else ("image", "image")
+    sources = [Source(tiles[chosen[k]].image, tuple(getattr(tiles[chosen[k]], n) for n in halves), tiles[chosen[k]].weight,
                       placing.places[k],
                       light.lights[k], _liking(light.clear[k], placing.how[k]), looks[chosen[k]].noise) for k in on]
     looks = []
@@ -478,7 +479,7 @@ class _Found:
     hints: dict | None = None
     name: str = ""
     recordings: list[tuple[int | None, Path]] = field(default_factory=list)  # (tile number, file)
-    projects: list[tuple[int | None, Path]] = field(default_factory=list)
+    projects: list[tuple[int | None, Path]] = field(default_factory=list)  # (finished stacks: ours, or pictures)
     notes: list[str] = field(default_factory=list)
 
 
@@ -488,6 +489,8 @@ def make_mosaic(files: Sequence[str | Path], out_dir: str | Path | None = None, 
     earlier (.stacker), or the list together with stacks of its tiles. Returns a pipeline.Made: the joined stack, the finished
     picture, the files written into out_dir (else a folder "stacked" beside the first file), and notes."""
     from .. import pipeline
+    from ..finish import ai
+    from ..io.ready import UNTESTED
     from .large import finish_mosaic
     t0 = time.perf_counter()
     opt, job = options or MosaicOptions(), job or Job()
@@ -509,8 +512,11 @@ def make_mosaic(files: Sequence[str | Path], out_dir: str | Path | None = None, 
     for k, (number, f) in enumerate(found.projects + found.recordings):
         part = _named(job.part(0.8 * k / count, 0.8 * (k + 1) / count), f"Tile {k + 1} of {count}")
         try:
-            if f.suffix.lower() == pipeline.PROJECT:
-                s, r, _ = pipeline.open_project(f)
+            if k < len(found.projects):
+                s, r, _ = pipeline.open_stack(f)
+                if not s.info.get("halves", True):  # (a tile of the Moon or the Sun, whatever its brightness looked like)
+                    s.surface, s.outline = True, None
+                    notes += [n for n in (UNTESTED,) if n not in notes]
             else:
                 s, r, more = _stack_tile(f, folder / f"{found.name}-tiles" if opt.keep_tiles else None, opt, part)
                 notes += [n for n in more if n not in notes]
@@ -553,6 +559,7 @@ def _named(job: Job, name: str) -> Job:
 
 def _find(files: Sequence[str | Path], job: Job) -> _Found:
     from .. import pipeline
+    from ..io.ready import is_ready
     paths = [Path(f) for f in files]
     lists = [p for p in paths if p.suffix.lower() == ".json"]
     others = [p for p in paths if p.suffix.lower() != ".json"]
@@ -574,7 +581,7 @@ def _find(files: Sequence[str | Path], job: Job) -> _Found:
     if not out.name:
         out.name = f"{others[0].stem}-mosaic" if others else "mosaic"
     for p in others:
-        is_project = p.suffix.lower() == pipeline.PROJECT
+        is_project = p.suffix.lower() == pipeline.PROJECT or is_ready(p)
         (out.projects if is_project else out.recordings).append((_number_of(p, out.hints), p))
     return out
 

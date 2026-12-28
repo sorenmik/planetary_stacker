@@ -218,7 +218,11 @@ def luminance(a: np.ndarray, black=0.0) -> np.ndarray:
 
 def look_at(stack) -> Look:
     """From a Stack."""
-    diff = luminance(stack.half_a) - luminance(stack.half_b)
+    a, b = luminance(stack.half_a), luminance(stack.half_b)
+    if not stack.has_halves:
+        from ..finish.detail import made_up_halves
+        a, b = made_up_halves(a, np.asarray(stack.weight) > 0)
+    diff = a - b
     noise = 0.5 * float(np.median(np.abs(bandpass(diff)))) * 1.4826
     return Look(luminance(stack.image, stack.black), (np.asarray(stack.weight) > 0).astype(np.uint8), noise)
 

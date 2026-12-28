@@ -13,6 +13,7 @@ The first version. In development; not yet compared with other programs on the s
 
 * Reads SER, AVI and folders of FITS, TIFF or PNG, with the `.txt`, `.csv` and `tiles.json` of Planetary Imager and the text files of
   FireCapture and SharpCap.
+* Goes on with finished stacks of other programs (one TIFF, PNG or FITS picture).
 * Aligns and stacks in patches, for planets and for surfaces; colour and mono; flats and darks.
 * Sharpens by itself as far as two halves of the frames agree; also by eye, or by hand with deconvolution and layers.
 * *Ask the AI* sets the controls of the Sharpen and Colour tabs for the stack at hand. It never touches the picture: the same numbers

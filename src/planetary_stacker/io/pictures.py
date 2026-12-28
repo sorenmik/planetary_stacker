@@ -79,10 +79,13 @@ def read_stored(path: str | Path) -> tuple[np.ndarray, Fits | None]:
             return read_fits(path)
         except (FitsError, OSError) as e:
             raise RecordingError(str(e)) from e
+    level = cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)  # (no lines about tags it does not know)
     try:
         a = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_UNCHANGED)
     except (cv2.error, OSError) as e:
         raise RecordingError(f"{path.name} could not be read: it is damaged") from e
+    finally:
+        cv2.utils.logging.setLogLevel(level)
     if a is None:
         raise RecordingError(f"{path.name} could not be read: it is damaged, or of a kind this program does not know")
     if a.ndim == 3:

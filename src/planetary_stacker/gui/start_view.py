@@ -47,7 +47,8 @@ class StartView(QWidget):
         lay.addSpacing(6)
         lay.addWidget(self.folder_b)
         self.files_b = button("Single recordings, or a picture made earlier…",
-                              "SER and AVI files, or a .stacker file to go on with.", files)
+                              "SER and AVI files, a .stacker file to go on with, or a finished stack of another program: "
+                              "linear, not sharpened yet, as .tif, .png or .fits.", files)
         lay.addWidget(self.files_b)
         lay.addSpacing(8)
         self.recent_head = self._line("The last ones")

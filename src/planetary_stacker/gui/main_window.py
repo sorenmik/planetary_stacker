@@ -164,11 +164,12 @@ class MainWindow(QMainWindow):
         self.open_b.setText("Open…")
         self.open_b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.open_b.setStyleSheet("QToolButton::menu-indicator { image: none; }")
-        tip(self.open_b, "Open a night (a folder), single recordings, or a picture made earlier. You can also drop them on the "
+        tip(self.open_b, "Open a night (a folder), single recordings, a picture made earlier, or a finished stack of another "
+                         "program (.tif, .png, .fits). You can also drop them on the "
                          "window.\nKey: Ctrl + O")
         m = QMenu(self.open_b)
         m.addAction("A folder with recordings…", self.open_folder_dialog)
-        m.addAction("Recordings, or pictures made earlier…", self.open_files_dialog)
+        m.addAction("Recordings, or finished stacks…", self.open_files_dialog)
         self.open_b.setMenu(m)
         self.live_b = button("Live", "Watch the recording that is being made right now: its best frames so far, stacked and "
                                      "sharpened anew every ten seconds, and whether the air gets better.\nOnly while Planetary "
@@ -342,16 +343,17 @@ class MainWindow(QMainWindow):
 
     def open_files_dialog(self) -> None:
         at = str(Path(self.settings.recent[0])) if self.settings.recent else ""
-        files, _ = QFileDialog.getOpenFileNames(self, "Open recordings, or pictures made earlier", at,
-                                                "Recordings and pictures of this program (*.ser *.avi *.fit *.fits *.fts "
-                                                "*.stacker *.npz);;All files (*)")
+        files, _ = QFileDialog.getOpenFileNames(self, "Open recordings, or finished stacks", at,
+                                                "Recordings and stacks (*.ser *.avi *.fit *.fits *.fts *.stacker *.npz *.tif "
+                                                "*.tiff *.png);;All files (*)")
         if files:
             self.open_paths(files)
 
     def open_paths(self, paths: list[str]) -> None:
-        """A folder (a night, or the single pictures of one recording), recordings, or pictures made earlier (.stacker)."""
+        """A folder (a night, or the single pictures of one recording), recordings, or finished stacks: pictures made earlier
+        (.stacker), and those of other programs (.tif, .png, .fits)."""
         paths = [str(Path(p)) for p in paths]
-        made = [p for p in paths if Path(p).suffix.lower() in backend.STACKS]
+        made = backend.finished_stacks(paths)
         rest = [p for p in paths if p not in made]
         folders = [p for p in rest if Path(p).is_dir()]
         if folders:
@@ -363,6 +365,9 @@ class MainWindow(QMainWindow):
             self._read_night(rest)
         for p in made:
             self._open_stack(Path(p))
+        if sum(Path(p).suffix.lower() not in backend.STACKS for p in made) > 1:
+            self.log_line("Each of these pictures is opened as a finished stack. If they are the frames of one recording, open "
+                          "the folder with the single pictures instead")
 
     def _read_night(self, paths: list[str], again: bool = False, finished: Path | None = None) -> None:
         """again: the same as before, for what is new in it. finished: a recording that has just been made, to turn to."""
@@ -483,8 +488,13 @@ class MainWindow(QMainWindow):
                 self._tab_changed()
             self.session.show(p.key)
             self.log_line(f"{path.name} opened: it can be changed and saved under a new name")
+            if path.suffix.lower() != backend.PROJECT:
+                p.notes = list(head.get("notes", []))
+                for n in p.notes:
+                    self.log_line(n)
 
-        self.work.preview("open stack", run, done, lambda text: self.log_line("⚠ " + text), title=f"Opening {path.name}")
+        self.work.preview(f"open stack {path}", run, done, lambda text: self.log_line("⚠ " + text),
+                          title=f"Opening {path.name}")
 
     def dragEnterEvent(self, e) -> None:  # noqa: N802
         if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):

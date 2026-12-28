@@ -164,6 +164,9 @@ def prepare(stack: Stack, settings: SunSettings | None = None, finish: FinishSet
             far = (d > min(1.12, float(np.percentile(d, 99.5)))) & (np.asarray(stack.weight) > 0)
         if far.sum() > 500:
             black = float(np.median(img[far]))
+    if not stack.has_halves:
+        from ..finish.detail import made_up_halves
+        a, b = made_up_halves(img, np.asarray(stack.weight) > 0)
     img, a, b = img - black, a - black, b - black
     job.step(0.2, "Evening out the light")
     p, d = None, None

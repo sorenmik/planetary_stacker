@@ -498,6 +498,8 @@ def test_the_test_recordings():
     of = {i.name: i for i in n.recordings}
     borodog = [i for k, i in of.items() if "borodog" in k and i.path.suffix == ".ser"]
     assert len(borodog) == 2 and all(kinds(i) == {TIMES} for i in borodog)
-    assert {i.object for i in n.recordings} == {"jupiter", "saturn", "mars", "moon", "sun"}
+    unnamed = {i.path.name for i in n.recordings if i.object is None}  # nothing in these says what they show (it is the Moon)
+    assert unnamed <= {"8bit_mono.ser", "16bit_mono.ser"}
+    assert {i.object for i in n.recordings} - {None} == {"jupiter", "saturn", "mars", "moon", "sun"}
     assert all(i.usable for i in n.recordings)
     assert {i.filter for i in n.recordings if "halpha" in i.name} == {"Ha"}

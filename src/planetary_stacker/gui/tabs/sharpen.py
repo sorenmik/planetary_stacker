@@ -376,6 +376,9 @@ class SharpenTab(Tab):
         if pic is None:
             self.about.setText("Stack the recording first; then every change here is shown at once." if p is not None
                                and p.stack is None else "")
+        elif not pic.info.get("halves", True):
+            self.about.setText("A finished stack from another program: which of its detail is real cannot be tested. How far it "
+                               "is sharpened is guessed from its finest grain, so look closely.")
         elif detail:
             self.about.setText(self._how_sharp(f"<b>{fmt_detail(detail, unit)}</b>", s.auto and s.strength <= 0.3,
                                                pic.info.get("detail_limit_from") == "blur"))

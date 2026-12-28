@@ -83,10 +83,14 @@ def finish(a: argparse.Namespace) -> int:
     from . import pipeline
     from .io import save
     for path in _files(a.files, made=True):
-        st, recipe, _ = pipeline.open_project(path)
+        st, recipe, head = pipeline.open_stack(path)
         pic, _, notes = pipeline.finished(st, replace(recipe, finish=_changed(recipe.finish, a.finish)), a.ai)
-        out = save.save_picture(Path(a.out or path.parent) / f"{pipeline.name_of(path)}.png", pic.image, bits=16, meta=st.meta,
-                                made=pic.settings)
+        folder = path.parent
+        if path.suffix.lower() != pipeline.PROJECT:  # (a picture of another program: not beside it)
+            folder, notes = pipeline.results_folder(path), head.get("notes", []) + notes
+        folder = Path(a.out or folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        out = save.save_picture(folder / f"{pipeline.name_of(path)}.png", pic.image, bits=16, meta=st.meta, made=pic.settings)
         print(out)
         for n in notes:
             print(f"  ! {n}")
@@ -97,7 +101,10 @@ def derotate(a: argparse.Namespace) -> int:
     """Several recordings (or finished stacks) of one planet, turned to one moment and added up."""
     from . import pipeline
     from .geometry.derotate import derotate as turn_together
+    from .io.ready import is_ready
     paths = _files(a.files, lights=True)
+    if len(paths) == 1 and paths[0].is_dir():  # (one folder of single pictures: finished stacks, then)
+        paths = _pictures(paths[0])
     if len(paths) < 2:
         raise Problem("Derotation needs at least two recordings or stacks")
     progress = Progress("derotate", quiet=a.quiet)
@@ -105,17 +112,24 @@ def derotate(a: argparse.Namespace) -> int:
     stacks, recipe = [], None
     for i, p in enumerate(paths):
         part = job.part(0.9 * i / len(paths), 0.9 * (i + 1) / len(paths))
-        if p.suffix == pipeline.PROJECT:
-            s, r, _ = pipeline.open_project(p)
+        if p.suffix.lower() == pipeline.PROJECT or is_ready(p):
+            s, r, head = pipeline.open_stack(p)
+            why = head.get("notes", [])
         else:
             r = _recipe(a, p)
-            s, _ = pipeline.stack_file(p, r.stack, part)
+            s, why = pipeline.stack_file(p, r.stack, part)
+        if s.outline is None or s.time is None:
+            raise Problem(" ".join([f"{p.name} cannot be turned: its time and the planet's outline are needed.", *why]))
         recipe = recipe or r
         stacks.append(s)
+    way = []
+    if not all((s.info.get("outline") or {}).get("turn_known", True) for s in stacks):  # (one stack alone did not tell it)
+        from .geometry.fit import find_orientation
+        way = [find_orientation(stacks).sentence]
     joined = turn_together(stacks, job=job.part(0.9, 0.97))
     recipe = replace(recipe, finish=_changed(recipe.finish, a.finish))
     picture, recipe, notes = pipeline.finished(joined, recipe, a.ai)
-    made = pipeline.Made(paths, joined, picture, notes=list(joined.info.get("notes", [])) + notes)
+    made = pipeline.Made(paths, joined, picture, notes=way + list(joined.info.get("notes", [])) + notes)
     from .io.save import winjupos_name
     stem = winjupos_name(joined.time, joined.meta.get_value("object") or "planet", "derotated")
     pipeline.write_results(made, recipe, Path(a.out) if a.out else pipeline.results_folder(paths[0]), stem, _keep(a))
@@ -178,10 +192,12 @@ def animate(a: argparse.Namespace) -> int:
 
 def mosaic(a: argparse.Namespace) -> int:
     """Tiles of the Moon or the Sun to one picture: recordings, stacks, or the imager's tiles.json."""
-    from .mosaic.make import make_mosaic
+    from .mosaic.make import MosaicOptions, make_mosaic
     progress = Progress("mosaic", quiet=a.quiet)
     made = make_mosaic(_files(a.files, also=(".json",)), a.out, Job(progress), MosaicOptions(ai=a.ai))
     progress.end("done")
+    for n in made.notes:
+        print(f"  ! {n}")
     for f in made.files.values():
         print(f"  {f}")
     return 0
@@ -246,9 +262,10 @@ def add_commands(sub) -> None:
     results(p), settings(p)
     p.add_argument("--recipe", metavar="FILE", help="a saved recipe (else: the one for the object)")
     p.add_argument("--json", action="store_true", help="for other programs")
-    p = command("finish", "pictures made earlier (.stacker)")
+    p = command("finish", "pictures made earlier (.stacker), or finished stacks of other programs (.tif, .png, .fits)")
     results(p, more=False), settings(p, stacking=False)
-    p = command("derotate", "recordings, or pictures made earlier (.stacker), of one planet")
+    p = command("derotate", "recordings, pictures made earlier (.stacker), or stacks of other programs (.tif, .png, .fits), of "
+                            "one planet")
     results(p), settings(p)
     p.add_argument("--recipe", metavar="FILE", help="a saved recipe (else: the one for the object)")
     p = command("night", None)
@@ -260,7 +277,7 @@ def add_commands(sub) -> None:
     p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                    help="what to make and how, for example anim_text=none (no date and time in the animations). One setting: "
                         + ", ".join(NIGHT_SETTINGS))
-    p = command("animate", "pictures made earlier (.stacker), of one object")
+    p = command("animate", "pictures made earlier (.stacker), or stacks of other programs (.tif, .png, .fits), of one object")
     results(p, more=False)
     p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                    help="settings of the animation, for example seconds=5")
@@ -382,7 +399,7 @@ VIDEOS = (".ser", ".avi")
 def _files(names: list[str], also: tuple[str, ...] = (), lights: bool = False, made: bool = False) -> list[Path]:
     """Files as given; a folder stands for the recordings in it, and one of single pictures (FITS, TIFF, PNG) is a recording
     itself. lights: without the folder's flats and darks, which are no pictures to make (they are used for the others by
-    themselves). made: a folder stands for the pictures made earlier (.stacker) in it."""
+    themselves). made: a folder stands for the pictures made earlier (.stacker) in it, else for the stacks of other programs."""
     from .io.recording import PICTURES
     from .pipeline import PROJECT
     out: list[Path] = []
@@ -390,10 +407,10 @@ def _files(names: list[str], also: tuple[str, ...] = (), lights: bool = False, m
         p = Path(name)
         if p.is_dir():
             inside = sorted(q for q in p.iterdir() if q.suffix.lower() in VIDEOS + also)
-            if made:
-                inside = sorted(q for q in p.iterdir() if q.suffix.lower() == PROJECT)
-                if not inside:
-                    raise Problem(f"No pictures made earlier ({PROJECT}) in {p}")
+            if made or also and not inside:
+                inside = sorted(q for q in p.iterdir() if q.suffix.lower() == PROJECT) or _pictures(p)
+                if made and not inside:
+                    raise Problem(f"No pictures made earlier ({PROJECT}), and no stacks of other programs, in {p}")
             elif not inside and not also and any(q.suffix.lower() in PICTURES and not q.name.startswith(".")
                                                  for q in p.iterdir()):
                 out.append(p)
@@ -409,6 +426,12 @@ def _files(names: list[str], also: tuple[str, ...] = (), lights: bool = False, m
         else:
             raise Problem(f"There is no file {p}")
     return out
+
+
+def _pictures(folder: Path) -> list[Path]:
+    """The finished stacks of other programs in a folder (.tif, .png, .fits)."""
+    from .io.ready import is_ready
+    return sorted(q for q in folder.iterdir() if is_ready(q))
 
 
 def _plain(name: str, v) -> str:

@@ -177,12 +177,39 @@ def test_a_folder_of_pictures_is_a_recording(app, tmp_path, inside):  # noqa: F8
         gone(app, w)
 
 
-def test_single_picture_files_say_what_to_do(app, tmp_path):  # noqa: F811
+def test_single_pictures_are_finished_stacks_of_other_programs(app, tmp_path):  # noqa: F811
+    from test_animate import T0, stack_at
+
+    from planetary_stacker.gui import backend
+    files = []
     for k in range(2):
+        s = stack_at(T0 + 300 * k, np.random.default_rng(k))
+        files.append(str(tmp_path / f"2026-12-26-023{5 * k}_0-Jup-{k}.tif"))
+        cv2.imwrite(files[-1], np.round(np.clip(s.image, 0, 1) * 65535).astype(np.uint16)[..., ::-1])
+    w = make(app, measure_at_once=False)
+    try:
+        w.open_paths(files)
+        assert pump(app, 1, lambda: len(w.session.extras) == 2 and w.session.current is not None
+                    and w.session.current.after is not None), w.log.toPlainText()
+        assert ready(app, w)
+        said, p = w.log.toPlainText(), w.session.current
+        assert "could not be tested" in said and "open the folder with the single pictures" in said
+        assert p.kind == "stack" and p.object == "jupiter" and p.stack.outline is not None and p.picture.info["halves"] is False
+        assert any("could not be tested" in n for n in p.notes)
+        w.sharpen.refresh()
+        assert "cannot be tested" in w.sharpen.about.text()
+        assert backend.frames_text(p.stack) == "a finished stack"
+    finally:
+        gone(app, w)
+
+
+def test_very_many_single_pictures_say_what_to_do(app, tmp_path):  # noqa: F811
+    from planetary_stacker.gui import backend
+    for k in range(backend.MOST_STACKS + 1):
         cv2.imwrite(str(tmp_path / f"{k}.png"), np.zeros((40, 40), np.uint8))
     w = make(app, measure_at_once=False)
     try:
-        w.open_paths([str(tmp_path / f"{k}.png") for k in range(2)])
+        w.open_paths([str(p) for p in sorted(tmp_path.glob("*.png"))])
         assert ready(app, w) and "Open the folder with the single pictures" in w.log.toPlainText()
     finally:
         gone(app, w)

@@ -32,6 +32,7 @@ LOOK_FIRST_FRAMES, LOOK_FIRST_PIXELS = 1000, 4e8  # smaller recordings are stack
 FEWEST_PICTURES = 3  # so many single pictures of one kind in a folder are a recording
 PROJECT = ".stacker"
 STACKS = (PROJECT, ".npz")
+MOST_STACKS = 40  # more single pictures than this at once are the frames of a recording, not finished stacks
 SCREEN_GAMMA = 1.8  # for frames and stacks that nobody has given a look yet
 
 
@@ -655,9 +656,11 @@ def frames_text(st: Stack, made_with=None, measured=None, bold: bool = False) ->
     used = f"<b>{st.frames_used:,}</b>" if bold else f"{st.frames_used:,}"
     percent = (getattr(made_with, "percent", None) or getattr(measured, "percent", None)
                or getattr(getattr(st, "settings", None), "percent", None))  # (the stack itself knows it, also reopened)
-    if st.frames_total and st.frames_used == st.frames_total:
+    if not st.frames_total:
+        return "a finished stack"
+    if st.frames_used == st.frames_total:
         return f"all {used} frames"
-    if not percent or not st.frames_total or st.frames_used <= round(percent / 100 * st.frames_total) + 1:
+    if not percent or st.frames_used <= round(percent / 100 * st.frames_total) + 1:
         return f"{used} of {st.frames_total:,} frames"
     return f"the best {percent:.0f} % of each part of the picture: {used} of {st.frames_total:,} frames in all"
 
@@ -712,15 +715,27 @@ def results_folder(recording: Path, settings, night=None) -> Path:
     return Path(results) if results else part("pipeline", "Saving").results_folder(recording)
 
 
+def finished_stacks(paths: Sequence[str]) -> list[str]:
+    """Those of the files that are a finished stack each: made here, or one picture of another program (.tif, .png, .fits)."""
+    is_ready = part("io.ready", "Opening a stack of another program").is_ready
+    pictures = [p for p in paths if is_ready(p)]
+    if len(pictures) > MOST_STACKS:
+        pictures = []
+    return [p for p in paths if Path(p).suffix.lower() in STACKS or p in pictures]
+
+
 def open_stack(path: Path) -> tuple[Stack, Any, dict]:
-    """(stack, recipe or None, what the project file says) of a picture made earlier."""
-    if path.suffix == PROJECT:
+    """(stack, recipe or None, what the project file says) of a picture made earlier, or of a finished stack from another
+    program: then head["notes"] has what the user should know."""
+    if path.suffix.lower() != ".npz":
         pipe = part("pipeline", "Opening a picture again")
         try:
-            stack, recipe, head = pipe.open_project(path)
+            stack, recipe, head = pipe.open_stack(path)
         except (KeyError, ValueError, OSError, zipfile.BadZipFile) as e:
             if not path.is_file():
                 raise
+            if path.suffix.lower() != PROJECT and isinstance(e, ValueError):  # (it says why)
+                raise PlainError(str(e)) from e
             raise PlainError(f"{path.name} is damaged, or not a file of this program") from e
         if recipe is not None and recipe.object:
             recipe.object = recipe.object.split("-")[0]  # ("sun-halpha" is a recipe's word)

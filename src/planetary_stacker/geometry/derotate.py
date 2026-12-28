@@ -268,6 +268,9 @@ def measure_detail(half_a: np.ndarray, half_b: np.ndarray, view: PlanetView | No
     a, b = luminance(half_a).astype(np.float32) - blk, luminance(half_b).astype(np.float32) - blk
     mask = _disk_mask(a.shape, view)
     level = float(np.median(((a + b) / 2)[mask]))
+    if np.array_equal(a, b):  # a stack from another program: how much noise it has can only be guessed
+        from ..finish.detail import made_up_halves
+        a, b = made_up_halves(a, mask)
     ha, hb = (_along(_band_pass(x), view)[mask].astype(np.float64) for x in (a, b))
     shared = float((ha * hb).mean())
     noise = float(((ha - hb) ** 2).mean()) / 4.0  # of the mean of the two halves
@@ -566,6 +569,9 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
     if time is None:
         time = 0.5 * (min(times) + max(times))
     belong_together(stacks, key, time)
+    known = all(s.has_halves for s in stacks)
+    if not known:  # (halves of some of them only would show too little noise in the sum)
+        stacks = [replace(s, half_a=s.image, half_b=s.image) for s in stacks]
     ref = min(range(len(stacks)), key=lambda i: abs(times[i] - time))
     views = [view_of(s, key) for s in stacks]
     to = views[ref].at(time) if onto is None else view_of(onto, key).at(time)
@@ -674,6 +680,10 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
             best_a, best_b = (_flat_turned(stacks[sharpest], n, views[sharpest], limbs[sharpest], m,
                                            interpolation) * np.float32(gains[sharpest])
                               for n in ("half_a", "half_b"))
+            if not known:  # (without halves every grain would look real, and the finest be lifted without end)
+                from ..finish.detail import made_up_halves
+                inside = _disk_mask(shape, to)
+                (sum_a, sum_b), (best_a, best_b) = made_up_halves(sum_a, inside), made_up_halves(best_a, inside)
             cover = _moons_on(stacks[sharpest], views[sharpest], limbs[sharpest].blur, m) if moons else None
             if cover is not None:  # (a moon or a shadow is not detail of the clouds)
                 best_a, best_b = np.where(cover, sum_a, best_a), np.where(cover, sum_b, best_b)
@@ -766,7 +776,7 @@ def helped(result: Stack, stacks: list[Stack], body=None, fit_needed: float = 0.
         fit = math.sqrt(max(before["shared"], 0.0)) / max(before["level"], 1e-12) / max(own * possible, 1e-30)
     gain = kept / max(noise_ratio, 1e-9)
     ok = bool(gain > 1.05 and fit >= fit_needed)
-    if ok:
+    if ok and result.has_halves:
         text = (f"Turning helped: {1 / max(noise_ratio, 1e-9):.1f} times less noise than the best single stack, and its detail "
                 f"stands {gain:.1f} times further out of the noise.")
         if kept < 0.9:
@@ -774,6 +784,9 @@ def helped(result: Stack, stacks: list[Stack], body=None, fit_needed: float = 0.
     elif fit < fit_needed:
         text = (f"Turning did not help: the stacks do not lie on each other ({fit * 100:.0f} % of the fine detail they should "
                 f"give together is left). Check the times, the outline and where north is.")
+    elif not result.has_halves:
+        text = ("The stacks were turned onto each other, and they fit. How much it helped could not be measured: stacks from "
+                "other programs do not tell their noise.")
     else:
         text = f"Turning did not help: the detail stands no further out of the noise than in the best single stack ({gain:.2f} times)."
     return Helped(ok, noise_ratio, kept, fit, gain, res.period_px, one.period_px, best, text)

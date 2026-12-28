@@ -92,6 +92,9 @@ The picture you get is made from both halves together. Nothing is thrown away fo
 for this and corrects for it. On a real Jupiter the halves claimed detail of 0.5″. Corrected it was 1.1″. A flat, and a planet
 that wanders over the sensor a little, are the better cure.
 
+Stacks of other programs come without halves. The program then takes the finest grain of the picture for its noise. That is a
+guess, and it says so. On the simulated recordings the pictures came out as good as with halves.
+
 ## 5. Sharpening by itself
 
 ![Too soft, right, and too sharp](media/sharpness.webp)
@@ -113,7 +116,7 @@ or the one next to it.
 
 The slider on the **Sharpen** tab goes to both sides of this point. To the right of it you see more, but not more that is true.
 The noise that is left is then taken out layer by layer, stronger where there is more of it, and colour noise more than
-brightness noise.
+brightness noise. Where the blur is many pixels wide, colour noise is taken out of coarser layers too: it would show as blotches.
 
 The six layers are the ones that RegiStax made popular (wavelets). They are there for your taste. **By hand** begins with the
 picture that **Auto** made. From there only the layers change it.

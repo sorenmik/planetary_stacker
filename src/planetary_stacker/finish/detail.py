@@ -214,6 +214,15 @@ def single(img: np.ndarray, window: np.ndarray, scale: float | None = None) -> D
     return d
 
 
+def made_up_halves(img: np.ndarray, where: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Two halves for a (grey) picture that came without: made-up noise added for the one, taken away for the other, as strong
+    as the picture's finest grain. For what compares halves only to know how much noise there is. where: the px to look at."""
+    grain = cv2.filter2D(np.asarray(img, np.float32), -1, np.array([[1, -2, 1], [-2, 4, -2], [1, -2, 1]], np.float32) / 6)
+    noise = 1.4826 * float(np.median(np.abs(grain if where is None or not where.any() else grain[where])))
+    made = noise * np.random.default_rng(1).standard_normal(img.shape, np.float32)
+    return img + made, img - made
+
+
 def sureness(signal: np.ndarray, noise: np.ndarray, sure: float) -> np.ndarray:
     """0..1 for each ring: 0 where the signal is less than half of `sure` times the noise, 1 from twice that on."""
     snr = np.maximum(np.asarray(signal, np.float64), 0) / np.maximum(np.asarray(noise, np.float64), 1e-30)

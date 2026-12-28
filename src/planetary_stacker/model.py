@@ -152,6 +152,11 @@ class Stack:
     def colour(self) -> bool:
         return self.image.ndim == 3
 
+    @property
+    def has_halves(self) -> bool:
+        """Not a stack from another program: both halves are the picture itself then, and nothing says what in it is real."""
+        return not (self.half_a is self.half_b or np.array_equal(self.half_a, self.half_b))
+
     def save(self, path: str | Path) -> Path:
         path = Path(path)
         names = ("time", "first", "last", "frames_used", "frames_total", "black", "scale", "surface", "info")

@@ -71,10 +71,14 @@ def stack_file(path: str | Path, settings: StackSettings, job: Job | None = None
     """Read, clean, judge, align and add up one recording, and find the planet's outline on the result. known: what the files do
     not say, or say wrongly, name -> (value, source): for example {"object": ("jupiter", "file"), "mid": (UTC seconds,
     "typed in"), "north_deg": (12.0, "typed in")}."""
+    from .io.ready import is_ready
     from .io.recording import open_recording
 
     job = job or Job()
     job.step(0.0, "Reading")
+    if is_ready(path):
+        raise ValueError(f"{Path(path).name} is one picture, not a recording. If it is a finished stack, it can be sharpened "
+                         f"as it is: open it in the window, or use the command 'finish'")
     with open_recording(path) as rec:
         tell(rec, known or {})
         return _stack(Path(path), rec, settings, job, analysis)
@@ -217,6 +221,32 @@ def open_project(path: Path):
     from .finish.recipe import Recipe
     head = read_project_head(path)
     return Stack.load(path), Recipe.from_json(head["recipe"]), head
+
+
+def open_stack(path: str | Path, store=None):
+    """(stack, recipe, head) of any finished stack: a picture made earlier (.stacker), or one picture of another program (.tif,
+    .png, .fits; see io/ready.py), whose planet is looked for as on a new stack. head["notes"]: what the user should know."""
+    from .finish.recipe import built_in
+    from .io.ready import is_ready, read_ready
+    path = Path(path)
+    if path.suffix.lower() == PROJECT:
+        return open_project(path)
+    if not is_ready(path):
+        raise ValueError(f"{path.name} is no finished stack: that is a {PROJECT} file, or one picture in a .tif, .png or .fits "
+                         f"file. (A recording is stacked first)")
+    ours = path.with_name(name_of(path).removesuffix("-stack") + PROJECT)
+    if ours.is_file():
+        stack, recipe, head = open_project(ours)
+        return stack, recipe, head | {"notes": [f"{path.name} was made by this program: {ours.name} beside it, which has "
+                                                f"everything, was opened instead", *head.get("notes", [])]}
+    stack, notes = read_ready(path)
+    notes = notes + place(stack)
+    key = object_key(stack.meta, name_of(path))
+    if key is None:
+        notes.append(f"What it shows is not known: put it into the file's name, for example Jupiter-{path.name}")
+    tel, cam = stack.meta.get_value("telescope"), stack.meta.get_value("camera")
+    recipe = store.best(key, tel, cam) if store is not None else built_in(key)
+    return stack, recipe, {"sources": [path.name], "notes": notes}
 
 
 # --- one recording, all the way -----------------------------------------------------------------------------------------------
