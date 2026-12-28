@@ -17,7 +17,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C: measuring and stacking | 15 | 2 |
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 0 |
-| G: geometry, recordings and files | 12 | 0 |
+| G: geometry, recordings and files | 12 | 1 |
 | V: the window's code | 19 | 0 |
 
 ## W: using the window
@@ -164,7 +164,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | | | What is wrong | State |
 |---|---|---|---|
-| G1 | High | When the picture does not show which end is north, the stacks of one night can get opposite ends, and then they are said to disagree: no derotation although it would help | open |
+| G1 | High | When the picture does not show which end is north, the stacks of one night can get opposite ends, and then they are said to disagree: no derotation although it would help | done |
 | G2 | High | Saturn's place and size are up to 1 px wrong when the picture's size does not divide evenly, and derotating pictures of different sizes blurs the rings | open |
 | G3 | Medium | Derotating Saturn leaves rows of light and dark dots along the edges of the rings and of the shadow on the globe, up to 9 % of the brightness | open |
 | G4 | Medium | "Mirrored" and north that the user typed can be overruled when several stacks are derotated | open |

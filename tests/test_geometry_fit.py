@@ -146,6 +146,31 @@ def test_orientation_from_motion():
     assert not find_orientation([a, c]).sure
 
 
+def test_stacks_that_lie_the_other_way_round_are_put_right():
+    """Each search ends at one end of the axis or the other when the picture does not tell, above all with level belts."""
+    shape = (150, 150)
+    o = outline_for("jupiter", T0, ARCSEC["jupiter"] / 55.0, 24.0, False, (75.0, 74.0))
+    turned = replace(o, pole_deg=(o.pole_deg + 180.0) % 360.0)
+    stacks = [sim.stack("jupiter", T0 + 300 * k, o, shape, noise=0.003, seed=k) for k in range(3)]
+
+    def lay(*outlines):
+        for s, one in zip(stacks, outlines):
+            s.outline = one
+
+    lay(o, turned, turned)
+    assert find_orientation(stacks, mirrored=False).sure
+    assert [s.outline.pole_deg for s in stacks] == pytest.approx([o.pole_deg] * 3)
+    lay(turned, o, turned)  # (only one in the middle)
+    assert find_orientation(stacks, mirrored=False).sure
+    assert [s.outline.pole_deg for s in stacks] == pytest.approx([o.pole_deg] * 3)
+    # too close in time to tell: still all the same way round, and as the one that did tell
+    stacks[1].time, stacks[2].time = T0 + 5, T0 + 10
+    lay(turned, o, turned)
+    stacks[1].info["outline"] = {"turn_known": True}
+    assert not find_orientation(stacks, mirrored=False).sure
+    assert [s.outline.pole_deg for s in stacks] == pytest.approx([o.pole_deg] * 3)
+
+
 REAL = Path(__file__).parents[1] / "out" / "crude"
 
 

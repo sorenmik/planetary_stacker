@@ -722,6 +722,22 @@ def _flat_detail(stack: Stack, view: PlanetView, to: PlanetView, shape, rotation
     return cv2.GaussianBlur(img, (0, 0), 1.2) - cv2.GaussianBlur(img, (0, 0), 6.0), w
 
 
+def _same_end(stacks: list[Stack]) -> dict[int, float]:
+    """The pole direction of every stack, by id: at the end of the axis where the stack before it in time has its own (over a
+    night the field may turn far, between two stacks it does not). One picture alone often does not tell the two ends apart,
+    so each search may have ended at another one. A stack that did tell keeps its end, and the others follow it."""
+    poles: dict[int, float] = {}
+    last = turn = None
+    for s in sorted((s for s in stacks if s.outline is not None and s.time is not None), key=lambda s: s.time):
+        pole = s.outline.pole_deg
+        if last is not None and abs(_angle_diff(pole, last)) > 90:
+            pole = (pole + 180.0) % 360.0
+        poles[id(s)] = last = pole
+        if turn is None and (s.info.get("outline") or {}).get("turn_known"):
+            turn = s.outline.pole_deg - pole
+    return {k: (pole + (turn or 0.0)) % 360.0 for k, pole in poles.items()}
+
+
 def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool = True,
                      mirrored: bool | None = None) -> FoundOrientation:
     """Which way the planet turns on the pictures, from how the detail moves between two stacks of one night (the first and
@@ -732,20 +748,21 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
     compared with it. Two of the four turn the detail the right way. They differ only in north and south being swapped,
     which changes very little on a planet that is hardly tilted: both are good for derotation, but which end is north
     is only sure when `mirrored` is given (the imager writes it) or the tilt makes one fit clearly better.
-    apply: the outlines of all the stacks given are set to the best."""
+    apply: the outlines of all the stacks given are set to the best, and to the same end of the axis even when none is."""
     from .derotate import _along, _body_of, belong_together, source_positions
     if len(stacks) < 2:
         raise ValueError("Two stacks taken at different times are needed.")
     key = _body_of(stacks, body)
     belong_together(stacks, key)
     a, b = min(stacks, key=lambda s: s.time), max(stacks, key=lambda s: s.time)
+    poles = _same_end(stacks)
     scores: dict[str, float] = {}
     shape = b.image.shape[:2]
     tried = []
     for turn_deg in (0.0, 180.0):
         for mir in (False, True) if mirrored is None else (bool(mirrored),):
-            oa = replace(a.outline, pole_deg=(a.outline.pole_deg + turn_deg) % 360.0, mirrored=mir)
-            ob = replace(b.outline, pole_deg=(b.outline.pole_deg + turn_deg) % 360.0, mirrored=mir)
+            oa = replace(a.outline, pole_deg=(poles[id(a)] + turn_deg) % 360.0, mirrored=mir)
+            ob = replace(b.outline, pole_deg=(poles[id(b)] + turn_deg) % 360.0, mirrored=mir)
             va, vb = PlanetView.for_time(key, a.time, oa), PlanetView.for_time(key, b.time, ob)
             da, wa = _flat_detail(a, va, vb, shape, rotation)
             db, _ = _flat_detail(b, vb, vb, shape, rotation)
@@ -780,11 +797,12 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
             taken = "mirrored" if mir else "not mirrored"
             text += (f" Whether the picture is mirrored is not: it was taken as {taken}. If it is the "
                      f"other, north and south are swapped; the turning is right either way.")
-        if apply:
-            for s in stacks:
-                if s.outline is not None:
-                    s.outline = replace(s.outline, pole_deg=(s.outline.pole_deg + turn_deg) % 360.0, mirrored=mir)
     else:
         text = ("Which way the planet turns on the picture could not be told from how the detail moved: the stacks are too close in "
                 "time, or show too little detail.")
+    if apply:
+        for s in stacks:
+            if id(s) in poles:
+                s.outline = (replace(s.outline, pole_deg=(poles[id(s)] + turn_deg) % 360.0, mirrored=mir) if sure else
+                             replace(s.outline, pole_deg=poles[id(s)]))
     return FoundOrientation(turn_deg, mir, sure, north_sure, scores, left, text)
