@@ -21,6 +21,7 @@ EARLIEST = datetime(1990, 1, 1, tzinfo=timezone.utc).timestamp()
 LATEST = datetime(2100, 1, 1, tzinfo=timezone.utc).timestamp()
 GAP_S = 1.0  # a pause this long is told
 LOST = 0.05  # ... or shorter ones that take this share of the recording together
+ALONE_S = 60.0  # one frame at the very beginning or end, this far from the others and further than they reach, has a wrong time
 NAME_OFF_S = 60.0  # a name may differ this much from the frames' middle (a piece cut out of a longer recording)
 
 
@@ -159,6 +160,17 @@ def check(times: np.ndarray, said: Said) -> tuple[np.ndarray | None, list[str]]:
         notes.append(f"{n - int(good.sum())} of {n} frames have no time of their own: worked out from their neighbours")
     if n > 1 and np.ptp(t) == 0:
         return None, ["All frames have the same time in the file"]
+
+    # the first or the last frame far away from all the others: nothing lies beyond it that would show it is out of line, and it
+    # would move the middle of the whole recording
+    if n > 9:
+        step = max(0.0, float(np.median(np.diff(t))))
+        for k, beside, to in ((0, 1, -step), (n - 1, n - 2, step)):
+            off = float(t[k] - t[beside])
+            if abs(off) > max(ALONE_S, step * n):
+                t[k] = t[beside] + to
+                notes.append(f"The {'first' if k == 0 else 'last'} frame's time is {_long(off)} {'before' if off < 0 else 'after'} "
+                             f"the others: worked out from its neighbours")
 
     # single frames out of line, then the clock set back while it recorded, then what is left of a wrong order
     i, wrong = np.arange(n), np.zeros(n, bool)

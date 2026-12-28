@@ -17,7 +17,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C: measuring and stacking | 15 | 13 |
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 14 |
-| G: geometry, recordings and files | 12 | 4 |
+| G: geometry, recordings and files | 12 | 5 |
 | V: the window's code | 19 | 17 |
 
 ## W: using the window
@@ -168,7 +168,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | G2 | High | Saturn's place and size are up to 1 px wrong when the picture's size does not divide evenly, and derotating pictures of different sizes blurs the rings | done |
 | G3 | Medium | Derotating Saturn leaves rows of light and dark dots along the edges of the rings and of the shadow on the globe, up to 9 % of the brightness | done |
 | G4 | Medium | "Mirrored" and north that the user typed can be overruled when several stacks are derotated | done |
-| G5 | Medium | A wrong time on the first or the last frame is not noticed. The planet is then derotated for the wrong moment | open |
+| G5 | Medium | A wrong time on the first or the last frame is not noticed. The planet is then derotated for the wrong moment | done |
 | G6 | Medium | A recording with "dark" anywhere in its name is used as a dark frame: "Moon-dark-side.ser" spoils "Moon-limb.ser" | open |
 | G7 | Low | When an equatorial mount flips during a recording, the jump of north by 180° is read as an even turn | open |
 | G8 | Low | Some forms of date and time in FireCapture's settings files are not understood, and nothing says so | open |

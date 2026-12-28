@@ -363,6 +363,16 @@ def test_frames_out_of_order():
     assert np.all(np.diff(out.times) >= 0) and np.abs(out.times - t).max() < 0.05 and "wrong order" in out.notes[0]
 
 
+@pytest.mark.parametrize("frame, off", [(0, -86400 * 30), (0, 3600), (-1, 3600), (-1, -86400)])
+def test_one_wrong_time_at_the_beginning_or_the_end(frame, off):
+    """It must not move the middle of the whole recording, nor all the other frames."""
+    t = T0 + np.arange(100) * 0.05
+    wrong = t.copy()
+    wrong[frame] += off
+    s = settle(wrong, 100, Said())
+    assert np.allclose(s.times, t) and len(s.notes) == 1 and "worked out from its neighbours" in s.notes[0]
+
+
 def test_missing_and_senseless_times():
     t = even()
     t[:3], t[90:95], t[-4:] = 0.0 - times.EARLIEST, np.nan, np.nan
