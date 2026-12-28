@@ -161,7 +161,7 @@ def test_without_a_date_it_is_stacked_in_one_go_and_says_so(twenty_minutes):
 
 
 def test_pieces_that_cannot_be_used_are_left_out(twenty_minutes, monkeypatch):
-    from planetary_stacker.core import stacker
+    from planetary_stacker.core import gpu, stacker
     real, calls = stacker.stack_recording, []
 
     def some_clouds(rec, *a, **k):
@@ -171,8 +171,13 @@ def test_pieces_that_cannot_be_used_are_left_out(twenty_minutes, monkeypatch):
         return real(rec, *a, **k)
 
     monkeypatch.setattr(stacker, "stack_recording", some_clouds)
+    monkeypatch.setattr(gpu, "USE", "on")
+    monkeypatch.setattr(gpu, "WORTH", 0)
+    monkeypatch.setattr(gpu, "installed", lambda: False)
     st, notes = stacked(twenty_minutes)
-    assert st.info["pieces"] == len(calls) and "(1 of them could not be used)" in notes[0]
+    assert st.info["pieces"] == len(calls) and any("(1 of them could not be used)" in n for n in notes)
+    # what is said about the stacking of the pieces is told, once
+    assert len(st.info["notes"]) == 1 and "graphics card" in st.info["notes"][0] and notes.count(st.info["notes"][0]) == 1
 
 
 def test_an_impact_is_placed_on_the_stack_of_all_pieces():

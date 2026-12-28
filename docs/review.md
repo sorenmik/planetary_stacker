@@ -14,7 +14,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 |---|---|---|
 | W: using the window | 26 | 25 |
 | B: batch, command line, release | 17 | 17 |
-| C: measuring and stacking | 15 | 8 |
+| C: measuring and stacking | 15 | 9 |
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 14 |
 | G: geometry, recordings and files | 12 | 4 |
@@ -150,7 +150,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C4 | Medium | A small share of the frames can be refused with "not enough usable frames", which is not true | done |
 | C5 | Medium | Work that is too large for the memory is refused only after all frames were measured | done |
 | C6 | Medium | A results folder that cannot be written is noticed only when all the work is done | done |
-| C7 | Medium | Notes about the stacking (graphics card not used, two objects) are not told for long recordings | open |
+| C7 | Medium | Notes about the stacking (graphics card not used, two objects) are not told for long recordings | done |
 | C8 | Medium | A `.stacker` file of a newer version cannot be opened when it has one more field | done |
 | C9 | Low | A failed write (full disk) leaves its half file, as large as the stack | open |
 | C10 | Low | Two works beside each other can leave the program on one processor thread until it is closed | open |

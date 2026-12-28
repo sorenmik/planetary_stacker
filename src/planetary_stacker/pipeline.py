@@ -124,6 +124,7 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
         if stack is not None:
             stack.info["calibration"] = used
             job.step(1.0)
+            notes += [n for n in stack.info.get("notes", []) if n not in notes]
             return stack, impacts_told(stack) + notes + why
         if settings.derotate == "off":  # (as it was asked for)
             notes += why
