@@ -203,9 +203,9 @@ def test_measure_stack_change_undo_and_save(app, window, night):
     # a slider: the picture follows, and it can be undone
     before, after, usual = p.after.copy(), p.after, p.finish_settings.saturation
     w.show_tab(w.colour)
-    s.change("Strength of the colours", finish={"saturation": 1.8})
+    s.change("Saturation", finish={"saturation": 1.8})
     assert pump(app, 1, lambda: p.after is not after)
-    assert not np.array_equal(p.after, before) and w.undo_b.isEnabled() and "Strength of the colours" in w.undo_b.toolTip()
+    assert not np.array_equal(p.after, before) and w.undo_b.isEnabled() and "Saturation" in w.undo_b.toolTip()
     s.change("Percentage", stack={"percent": 40.0})
     assert p.old() and w.timeline.blocks[0].shown_state == "old"
     w.undo()
@@ -235,7 +235,7 @@ def test_a_result_is_opened_again_to_change_it(app, night):
     try:
         w.open_paths([str(night)])
         assert pump(app, 1, lambda: w.session.current is not None and w.work.idle())
-        w.session.change("Strength of the colours", finish={"saturation": 1.5})
+        w.session.change("Saturation", finish={"saturation": 1.5})
         stacked(app, w)
     finally:
         gone(app, w)
@@ -687,7 +687,7 @@ def test_one_long_recording_becomes_a_film(app, tmp_path, monkeypatch):
         assert pump(app, 1, lambda: s.current is not None and w.work.idle())
         w.show_tab(tab)
         assert tab.source.currentData() is True and "5 pieces" in tab.what.text() and "4 min 59 s" in tab.what.text()
-        assert tab.piece_s.isEnabled() and tab.make_b.isEnabled() and "5 pieces are stacked first" in tab.make_note.fullText()
+        assert tab.piece_s.isEnabled() and tab.make_b.isEnabled() and "5 pieces must be stacked first" in tab.make_note.fullText()
         assert tab.each.itemText(1) == "3 pieces"
         tab.make()
         assert pump(app, 1, lambda: s.film is not None and w.work.idle()), w.log.toPlainText()
@@ -710,7 +710,7 @@ def test_one_long_recording_becomes_a_film(app, tmp_path, monkeypatch):
         assert tab.piece_s.isEnabled()
         # other pieces: stacked anew, and the old ones go
         tab.piece_s.setValue(100), tab.every_s.setValue(100)
-        assert "3 pieces" in tab.what.text() and "3 pieces are stacked first" in tab.make_note.fullText()
+        assert "3 pieces" in tab.what.text() and "3 pieces must be stacked first" in tab.make_note.fullText()
         old = s.film
         tab.make()
         assert pump(app, 1, lambda: s.film is not old and w.work.idle()), w.log.toPlainText()
@@ -738,7 +738,7 @@ def test_one_or_several_recordings_for_the_film(app, window):
 
 def test_a_recipe_of_ones_own(app, window):
     w, s = window, window.session
-    s.change("Strength of the colours", finish={"saturation": 1.7})
+    s.change("Saturation", finish={"saturation": 1.7})
     w.remember_recipe("Strong colours")
     names = [w.recipe_box.itemText(i) for i in range(w.recipe_box.count())]
     assert "Strong colours" in names and w.recipe_box.currentText() == "Strong colours"

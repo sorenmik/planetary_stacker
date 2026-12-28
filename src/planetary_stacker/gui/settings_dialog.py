@@ -15,7 +15,7 @@ class SettingsDialog(QDialog):
         self.resize(520, 640)
         lay = QVBoxLayout(self)
         lay.setSpacing(0)
-        c = Card("BY ITSELF")
+        c = Card("AUTOMATIC")
         self.boxes = {}
         for name, text, t in (
                 ("measure_at_once", "Measure a recording as soon as it is chosen",
@@ -43,7 +43,7 @@ class SettingsDialog(QDialog):
         if why:
             c.add(note(why))
         lay.addWidget(c)
-        c = Card("WHERE THE TELESCOPE STANDS")
+        c = Card("OBSERVING SITE")
         self.site = check("Show how high the planet stood",
                           "For the dashed line on the timeline. The place stays on this computer: it is never written into a "
                           "picture.", settings.site_known, lambda on: [w.setEnabled(on) for w in (self.lat, self.lon)])

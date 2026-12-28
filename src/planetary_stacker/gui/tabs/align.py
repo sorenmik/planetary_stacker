@@ -13,7 +13,7 @@ class AlignTab(Tab):
     tab_tip = "How the frames are laid on each other: the whole planet first, then patch by patch."
 
     def build(self) -> None:
-        c = self.card("What to hold on to")
+        c = self.card("Global alignment")
         self.mode = combo((("Auto", None), ("A planet: its disk", False),
                            ("A surface: the Moon or the Sun close up", True)),
                           "What the frames are aligned on first. A planet: the middle of its disk. A surface: a place with "
@@ -49,10 +49,10 @@ class AlignTab(Tab):
         self.about = note("Between the patches the picture bends smoothly, so there are no seams.")
         c.add(self.about)
 
-        c = self.card("Colours")
-        self.colours = check("Lay red and blue onto green",
+        c = self.card("RGB alignment")
+        self.colours = check("Align red and blue to green",
                              "Low in the sky the air splits the light like a prism: red and blue are shifted. This puts them "
-                             "back.", True, lambda on: self.session.change("Colour fringes", stack={"align_colours": on}))
+                             "back.", True, lambda on: self.session.change("RGB alignment", stack={"align_colours": on}))
         c.add(self.colours)
 
     def refresh(self) -> None:

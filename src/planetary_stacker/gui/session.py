@@ -455,7 +455,7 @@ class Session(QObject):
             if same_step and self._undo and self._undo[-1].key == p.key and self._undo[-1].after == now:
                 self._undo[-1].others, self._undo[-1].at = others, 0.0
             else:
-                self._undo.append(_Step(p.key, now, now, "The same look for the night", 0.0, others))
+                self._undo.append(_Step(p.key, now, now, "Apply to the whole night", 0.0, others))
             self._redo.clear()
             self.undo_changed.emit()
             self.told.emit(f"{len(others)} other recording{'s' if len(others) > 1 else ''} of this night now "
@@ -853,7 +853,7 @@ class Session(QObject):
         def run(job: Job):
             stacks = self._stacks_of(pieces, job.part(0.0, 0.8), named=True)
             if len(stacks) < 2:
-                raise PlainError("Fewer than two of the recordings could be stacked, so there is nothing to add up")
+                raise PlainError("Fewer than two of the recordings could be stacked, so there is nothing to derotate")
             stack, notes = backend.derotate(stacks, time_, job.part(0.8, 0.95), body, **how)
             job.step(0.95, "Sharpening")
             look = backend.Look(stack)
@@ -1286,7 +1286,7 @@ def _thing(key: str, kind: str, some: Sequence[Piece], object_key: str | None, f
         return None
     first, last = min(times), max(times)
     name = backend.body_name(object_key) or ""
-    what = {"derotated": "turned to one moment and added up", "mosaic": "a mosaic", "colour": "one colour picture",
+    what = {"derotated": "derotated and stacked", "mosaic": "a mosaic", "colour": "one colour picture",
             "film": "an animation"}[kind]
     parts = "tiles" if kind == "mosaic" else "recordings"
     lines = [f"From {count} {parts}, {backend.hm(first)} – {backend.hm(last)} UTC"]

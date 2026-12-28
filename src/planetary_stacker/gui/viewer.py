@@ -96,7 +96,7 @@ class Viewer(QDialog):
         self.next_b.setEnabled(self.at < len(self.items) - 1)
         piece = backend.piece_number(file) is not None
         self.work_b.setText("To the Animate tab" if film else "To the Derotate tab" if piece else "Change it …")
-        tip(self.work_b, "Play it on the Animate tab, where another one can be put together." if film else
+        tip(self.work_b, "Play it on the Animate tab, where you can create another one." if film else
             "Show this piece on the Derotate tab, with its noise, its finest detail and how much it counts in the sum." if piece
             else "Open it on the Sharpen tab, to change its sharpening and its colours.")
         self.work_b.setEnabled(film or self.win.project_of(file) is not None)

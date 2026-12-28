@@ -65,8 +65,8 @@ More: [user guide](docs/user-guide.md#sharpen) ·
 
 ### Derotation
 
-Jupiter turns visibly within two minutes. Several recordings, also through red, green and blue filters, are turned to one moment and added up.
-A single recording that is too long is cut into pieces by itself, which are turned too. The program measures whether it helped, and tells you.
+Jupiter turns visibly within two minutes. Several recordings, also through red, green and blue filters, are derotated to one moment and stacked.
+A single recording that is too long is split into pieces automatically, which are derotated too. The program measures whether it helped, and tells you.
 
 More: [user guide](docs/user-guide.md#derotate) ·
 [how it works](docs/how-it-works.md#8-derotation)

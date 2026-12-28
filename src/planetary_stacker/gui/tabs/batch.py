@@ -21,26 +21,26 @@ class BatchTab(Tab):
 
     def build(self) -> None:
         s = self.settings
-        c = self.card("What to make")
+        c = self.card("Outputs")
         self.makes: list = []
         self.nothing: dict[str, QLabel] = {}  # under each: why nothing comes of it tonight
         for name, text, t in (
                 ("make_pictures", "A sharpened picture of every recording", "Off: only what is made from several recordings."),
                 ("make_pieces", "Long recordings: a picture of each piece too",
-                 "A recording that lasts too long for the planet's rotation is stacked in pieces, which are turned and added up. "
+                 "A recording that lasts too long for the planet's rotation is stacked in pieces, which are derotated and stacked. "
                  "This saves every piece as a picture of its own as well, in a folder beside the others. They are the pieces "
                  "that the Derotate tab shows. It takes a second or so for each."),
-                ("make_derotated", "Recordings close in time: derotate and add up",
-                 "Recordings of a planet within some 20 minutes are turned to one moment and added up."),
+                ("make_derotated", "Recordings close in time: derotate and stack",
+                 "Recordings of a planet within some 20 minutes are derotated to one moment and stacked."),
                 ("make_animation", "An animation of 2 or more recordings", "A film of the planet's rotation, "
                  "made as the Animate tab says. It lasts a second or more: from very few recordings, more pictures are made in "
                  "between. Of what does not turn, as the Moon, it takes 10 recordings."),
                 ("make_long_animation", "An animation of one long recording",
                  "A recording of 10 minutes or more is cut into pieces, and they become a film of the planet's rotation, as "
                  "the Animate tab says. The pieces are stacked for it, so it takes a little longer than the picture does."),
-                ("make_colour", "R, G and B: one colour picture",
-                 "Recordings through red, green and blue filters are put together."),
-                ("make_mosaic", "Mosaic tiles: one mosaic", "The tiles of the Moon or the Sun are joined.")):
+                ("make_colour", "R, G and B recordings: combine into a colour picture",
+                 "For a mono camera with red, green and blue filters."),
+                ("make_mosaic", "Mosaic tiles: stitch into one mosaic", "The tiles of the Moon or the Sun are joined.")):
             self.makes.append(check(text, t, getattr(s, name), lambda on, n=name: self._set(n, on)))
             c.add(self.makes[-1])
             self.nothing[name] = note()
@@ -55,8 +55,8 @@ class BatchTab(Tab):
                 row.addWidget(self.clock)
                 c.add(row)
 
-        c = self.card("The same look")
-        self.look = combo((("Found once for each object", "object"), ("Found for every recording", "each")),
+        c = self.card("Sharpening and colours")
+        self.look = combo((("The same for all recordings of an object", "object"), ("Separate for every recording", "each")),
                           "How the sharpening and the colours are chosen.",
                           lambda v: self._set("same_look", v))
         c.field("Settings", self.look)
@@ -68,7 +68,7 @@ class BatchTab(Tab):
                         "the others follow. The Sun keeps its recipe.", s.ai, lambda on: self._set("ai", on))
         c.add(self.ai)
 
-        c = self.card("By itself")
+        c = self.card("Automation")
         self.watch = check("Watch the folder: process what is new",
                            "Goes on looking into this folder, and works on every recording as soon as it is finished. For the "
                            "time while the imager records.", s.watch, lambda on: self._set("watch", on))
@@ -81,7 +81,7 @@ class BatchTab(Tab):
         for w in (self.watch, self.slow, self.off):
             c.add(w)
 
-        c = self.card("Where")
+        c = self.card("Output folder")
         self.where = combo((("Beside the recordings, in “stacked”", "beside"), ("In another folder …", FOLDER)),
                            "Where the results are written.", self._where)
         c.field("Results", self.where)
@@ -94,7 +94,7 @@ class BatchTab(Tab):
                           lambda v: self._set("keep", v))
         c.field("Keep", self.keep)
         c.add(note("The recordings are only read, never changed or deleted."))
-        self.page = button("The page about the night",
+        self.page = button("Open night report",
                            "Opens in your browser: a table of the night with its finished pictures, the seeing and what went "
                            "wrong.", self._open_page)
         c.add(self.page, None)

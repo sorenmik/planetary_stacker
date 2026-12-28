@@ -17,7 +17,7 @@ NO_EDGE = "No edge of the Sun is in this picture, so there are no prominences an
 class ColourTab(Tab):
     title = "Colour"
     one_by_one = True
-    tab_tip = "White balance, strength of the colours, black and white, brightness and contrast."
+    tab_tip = "White balance, saturation, levels, gamma and contrast."
 
     def build(self) -> None:
         self._build_sun()
@@ -34,27 +34,27 @@ class ColourTab(Tab):
             s.moved.connect(lambda _x: self._balance())
             self.factors.append(s)
             c.field(name, row(s, s.number(), stretch=(1, 0)))
-        self.fringes = check("Lay red and blue onto green",
+        self.fringes = check("Align red and blue to green",
                              "Low in the sky the air splits the light like a prism: one edge of the planet gets a red rim, "
                              "the other a blue one. This puts the colours back on each other.", True,
-                             lambda on: self.session.change("Colour fringes", finish={"align_colours": on}))
+                             lambda on: self.session.change("RGB alignment", finish={"align_colours": on}))
         c.add(self.fringes)
-        self.smear = check("Take out the smear in each colour",
+        self.smear = check("Correct dispersion within each colour",
                            "Low in the sky the air spreads every colour by itself as well, blue the most: a blur in one "
                            "direction, up and down as seen from the horizon. This takes it out as far as that can be done.",
-                           True, lambda on: self.session.change("Colour smear", finish={"smear": on}))
+                           True, lambda on: self.session.change("Dispersion", finish={"smear": on}))
         self.smear_note = note()
         c.add(self.smear)
         c.add(self.smear_note)
 
-        c = self.card("Strength of the colours")
+        c = self.card("Saturation")
         self.saturation = Slider(0, 2.5, 1, "Left end: grey. In the middle: as they were recorded.", 0.01)
-        self.saturation.moved.connect(lambda x: self.session.change("Strength of the colours",
+        self.saturation.moved.connect(lambda x: self.session.change("Saturation",
                                                                     finish={"saturation": round(x, 2)}))
         c.add(note("Grey"), self.saturation, note("Strong"), self.saturation.number(), stretch=(0, 1, 0, 0))
         self.strength_card = c
 
-        c = self.card("Black and white")
+        c = self.card("Levels")
         self.hist = Histogram()
         self.hist.let_go.connect(lambda b, w: self._ends(b, w))
         self.hist.moved.connect(lambda b, w: self._ends(b, w))
@@ -63,18 +63,18 @@ class ColourTab(Tab):
                                         "planet, or a shadow on the Moon.", step=0.1, decimals=2,
                               suffix=" %")
         self.black.changed.connect(self._black)
-        c.field("Black", self.black)
+        c.field("Black point", self.black)
         self.white = AutoSpin(0.1, 400,
                               "What becomes white, in percent of the camera's full scale. Auto: a little above the brightest "
                               "place, so that nothing is burnt out.", step=0.5, decimals=2, suffix=" %")
         self.white.changed.connect(lambda v: self.session.change(
-            "White", finish={"white": None if v is None else round(max(1e-4, v / 100 - self._black_now()), 5)}))
-        c.field("White", self.white)
+            "White point", finish={"white": None if v is None else round(max(1e-4, v / 100 - self._black_now()), 5)}))
+        c.field("White point", self.white)
         self.gamma = AutoSpin(0.4, 5.0, "How bright the middle tones are. 1: as the camera saw it; more: the dark parts become "
                                         "brighter.", step=0.05,
                               decimals=2)
-        self.gamma.changed.connect(lambda v: self.session.change("Brightness", finish={"gamma": v}))
-        c.field("Middle tones", self.gamma)
+        self.gamma.changed.connect(lambda v: self.session.change("Gamma", finish={"gamma": v}))
+        c.field("Gamma", self.gamma)
 
         c = self.card("Contrast")
         self.local = Slider(0, 1, 0, "Lifts the difference between neighbouring places: belts, ovals, the Moon's plains.", 0.01)
@@ -82,14 +82,14 @@ class ColourTab(Tab):
         c.field("Local contrast", row(self.local, self.local.number(), stretch=(1, 0)))
         self.even = Slider(0, 1, 0, "A planet and the Sun are darker towards their edge. This evens it out, so that the edge "
                                     "shows as much as the middle.", 0.01)
-        self.even.moved.connect(lambda x: self.session.change("Darker edge", finish={"even_limb": round(x, 2)}))
-        self.even_label = c.field("Even the edge", row(self.even, self.even.number(), stretch=(1, 0)))
+        self.even.moved.connect(lambda x: self.session.change("Flatten limb", finish={"even_limb": round(x, 2)}))
+        self.even_label = c.field("Flatten limb", row(self.even, self.even.number(), stretch=(1, 0)))
 
         self.moon_card = c = self.card("The Moon")
         self.dark = Slider(0, 1, 0, "Lifts the dark ground along the line between day and night, so that its craters show. "
                                     "Bright craters and rays stay as they are. Left end: as it was recorded.", 0.01)
-        self.dark.moved.connect(lambda x: self.session.change("Dark side", finish={"terminator": round(x, 2)}))
-        c.field("Dark side", row(self.dark, self.dark.number(), stretch=(1, 0)))
+        self.dark.moved.connect(lambda x: self.session.change("Terminator", finish={"terminator": round(x, 2)}))
+        c.field("Terminator", row(self.dark, self.dark.number(), stretch=(1, 0)))
         self.on_moon = MoonCard(self.win)
         self.lay.addWidget(self.on_moon)
 
@@ -157,7 +157,7 @@ class ColourTab(Tab):
 
     # (`white` of the settings is how far above black it lies; here both are shown as levels of the camera)
     def _ends(self, black: float, white: float) -> None:
-        self.session.change("Black and white", finish={"black": round(black, 5), "white": round(max(white - black, 1e-4), 5)})
+        self.session.change("Levels", finish={"black": round(black, 5), "white": round(max(white - black, 1e-4), 5)})
 
     def _black_now(self) -> float:
         """What was typed, or found on the finished picture. (Typed counts first: the picture may still be on its way.)"""
@@ -168,7 +168,7 @@ class ColourTab(Tab):
         new = {"black": None if v is None else round(v / 100, 5)}
         if v is not None and self.finishing.white is not None:  # (it stays where it is)
             new["white"] = round(max(1e-4, self._black_now() + self.finishing.white - v / 100), 5)
-        self.session.change("Black", finish=new)
+        self.session.change("Black point", finish=new)
 
     # -- what is shown ----------------------------------------------------------------------
     def refresh(self) -> None:

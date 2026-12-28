@@ -10,18 +10,18 @@ from ..model import FinishSettings, Stack
 
 # (the setting, the control's name, the tab), in the order of the window
 CONTROLS = (
-    ("auto", "How sharp", "Sharpen"), ("strength", "Sharpness", "Sharpen"), ("psf_fwhm", "Blur", "Sharpen"),
+    ("auto", "Sharpening", "Sharpen"), ("strength", "Sharpness", "Sharpen"), ("psf_fwhm", "Blur", "Sharpen"),
     ("method", "Method", "Sharpen"), ("layers", "Layers", "Sharpen"), ("linked", "Linked", "Sharpen"),
-    ("denoise", "Noise out, all", "Sharpen"), ("trained_noise", "Trained noise remover", "Sharpen"),
-    ("clean_limb", "No bright or dark ring at the limb", "Sharpen"),
+    ("denoise", "Denoise all", "Sharpen"), ("trained_noise", "Trained noise remover", "Sharpen"),
+    ("clean_limb", "Prevent ringing at the limb", "Sharpen"),
     ("clean_moons", "Clean moons beside the planet", "Sharpen"),
     ("sun_light", "The Sun", "Colour"), ("sun_colour", "Colour", "Colour"), ("prominences", "Prominences", "Colour"),
     ("invert", "The disk as a negative", "Colour"),
-    ("balance", "White balance", "Colour"), ("align_colours", "Lay red and blue onto green", "Colour"),
-    ("smear", "Take out the smear in each colour", "Colour"), ("saturation", "Strength of the colours", "Colour"),
-    ("black", "Black", "Colour"), ("white", "White", "Colour"), ("gamma", "Middle tones", "Colour"),
-    ("local_contrast", "Local contrast", "Colour"), ("even_limb", "Even the edge", "Colour"),
-    ("terminator", "Dark side", "Colour"))
+    ("balance", "White balance", "Colour"), ("align_colours", "Align red and blue to green", "Colour"),
+    ("smear", "Correct dispersion within each colour", "Colour"), ("saturation", "Saturation", "Colour"),
+    ("black", "Black point", "Colour"), ("white", "White point", "Colour"), ("gamma", "Gamma", "Colour"),
+    ("local_contrast", "Local contrast", "Colour"), ("even_limb", "Flatten limb", "Colour"),
+    ("terminator", "Terminator", "Colour"))
 NAME = {k: name for k, name, _tab in CONTROLS}
 TAB = {k: tab for k, _name, tab in CONTROLS}
 _SUN = ("sun_light", "sun_colour", "prominences", "invert")
@@ -46,7 +46,7 @@ def shown(name: str, s: FinishSettings, stack: Stack | None = None) -> str:
     if name == "balance":
         return "red {:.2f}, green {:.2f}, blue {:.2f}".format(*v)
     if name == "layers":
-        return "; ".join(f"{a:.2f} (noise out {d:.2f})" for a, d in v)
+        return "; ".join(f"{a:.2f} (denoise {d:.2f})" for a, d in v)
     if isinstance(v, bool):
         return "on" if v else "off"
     if isinstance(v, str):

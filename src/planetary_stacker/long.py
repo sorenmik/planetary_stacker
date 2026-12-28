@@ -34,7 +34,8 @@ PIECE = 1.0  # ... into pieces of at most this many times the limit
 FEWEST = 100  # frames in a piece, on average: with fewer the pieces are made longer
 APERTURE = 250.0  # mm, when the telescope is not known
 SAID, MADE = "The recording lasts ", ". So it was stacked in "  # how the notes about it begin and go on
-TURNED = "which were turned to its middle and added up"
+TURNED = "which were derotated to its middle and stacked"
+_TURNED = (TURNED, "which were turned to its middle and added up")  # (as files of older versions say it)
 TURNING = ("jupiter", "saturn", "mars")  # on the others an amateur's telescope shows nothing that turns
 
 
@@ -112,7 +113,7 @@ def told(notes: list[str]) -> list[str]:
 
 def turned(notes: list[str]) -> bool:
     """Whether the notes about a stack say that it was made of pieces of the recording, turned and added up."""
-    return any(TURNED in t for t in told(notes))
+    return any(w in t for t in told(notes) for w in _TURNED)
 
 
 def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: float, job: Job | None = None,

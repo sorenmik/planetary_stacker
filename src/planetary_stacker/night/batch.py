@@ -85,7 +85,7 @@ class Report:
     halted: str = ""  # why the whole was given up (the disk is full or gone, another program works here)
     away: bool = False  # ... because the disk is gone: it may come back
     seconds: float = 0.0
-    page: Path | None = None  # the page about the night
+    page: Path | None = None  # the night report
 
     @property
     def files(self) -> list[Path]:
@@ -102,7 +102,7 @@ class Report:
                                                                          else "")]
         out += [self.halted] if self.halted else []
         out += [f"  ! {p.title}: {p.problem}" for p in self.failed + self.left_out] if not short else []
-        out += [f"The page about the night: {self.page}"] if self.page else []
+        out += [f"The night report: {self.page}"] if self.page else []
         return "\n".join(out)
 
 
@@ -529,8 +529,8 @@ class _Run:
         try:
             self.report.page = write_page(self.plan, self.report)
         except Exception as e:  # noqa: BLE001  (the pictures are there; the page is an extra)
-            log.exception("the page about the night")
-            self._tell("note", f"The page about the night could not be written: {in_words(e)}")
+            log.exception("the night report")
+            self._tell("note", f"The night report could not be written: {in_words(e)}")
 
     def _tell(self, kind: str, text: str, p: Piece | None = None) -> None:
         if self.on_event is None:

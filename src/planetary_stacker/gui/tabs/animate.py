@@ -13,8 +13,9 @@ from ..widgets import button, check, combo, note, pick, small, tick, tip
 from .base import Shown, Tab
 
 SIZES = (("As large as the pictures", 0), ("At most 1080 px", 1080), ("At most 720 px", 720), ("At most 480 px", 480))
-ENDS = (("There and back", "back"), ("Begin again", "again"), ("Pause, then begin again", "pause"))
-EACH = (("One recording", 1), ("3 recordings", 3), ("5 recordings", 5))
+ENDS = (("Back and forth", "back"), ("Repeat", "again"), ("Pause, then repeat", "pause"))
+EACH = (("1 recording", 1), ("3 recordings", 3), ("5 recordings", 5))
+CREATE = "▶ Create animation"
 FROM = (("Several recordings", False), ("One long recording", True))
 TEXTS = (("time", "Date and time (UTC)", "When each picture was taken."), ("meridian", "Central meridian",
                                                                           "The longitude in the middle of the disk."),
@@ -28,12 +29,12 @@ class AnimateTab(Tab):
 
     def build(self) -> None:
         s = self.settings
-        self._one, self._one_for = None, ()  # what the user chose at "From", and for which recordings; None: found by itself
-        c = self.card("Pictures")
-        self.source = combo(FROM, "Several recordings: the chosen ones, or all of this object. Each gives one picture.\nOne "
-                                  "long recording: the one in the picture is cut into pieces, and each gives one picture.",
+        self._one, self._one_for = None, ()  # what the user chose at "Source", and for which recordings; None: found by itself
+        c = self.card("Frames")
+        self.source = combo(FROM, "Several recordings: the chosen ones, or all of this object. Each gives one frame.\nOne "
+                                  "long recording: the one in the picture is split into pieces, and each gives one frame.",
                             self._from)
-        c.field("From", self.source)
+        c.field("Source", self.source)
         self.what = note("", muted=False)
         c.add(self.what)
         self.piece_s = self._spin(5, 600, s.anim_piece,
@@ -41,46 +42,46 @@ class AnimateTab(Tab):
                                   "rotation smears the detail (Quality tab: rotation limit).", "anim_piece")
         self.every_s = self._spin(5, 600, s.anim_every,
                                   "So long after the start of one piece the next one starts. Less than the length of a piece: "
-                                  "they overlap. That gives more pictures, and takes longer.", "anim_every")
-        rows = (("Pieces of", self.piece_s, small("seconds")), ("One every", self.every_s, small("seconds")))
+                                  "they overlap. That gives more frames, and takes longer.", "anim_every")
+        rows = (("Piece length", self.piece_s, small("seconds")), ("Piece interval", self.every_s, small("seconds")))
         self.piece_row = [w for label, box, unit in rows for w in (c.field(label, box, unit), box, unit)]
         self.between = self._spin(0, 20, s.anim_between,
-                                  "Pictures made between each two recordings or pieces, so that the film runs smoothly. The "
-                                  "planet is turned to each moment; nothing is faded.", "anim_between")
-        self.between_note = small("pictures, by the rotation")
-        self.between_label = c.field("In between", self.between, self.between_note)
-        self.each = combo(EACH, "Each picture of the film can be made of several neighbouring recordings or pieces, derotated "
-                                "and added up: less noise.",
+                                  "Frames calculated between each two recordings or pieces, so that the animation runs smoothly. "
+                                  "The planet is derotated to each moment; nothing is faded.", "anim_between")
+        self.between_note = small("frames between each two")
+        self.between_label = c.field("Interpolate", self.between, self.between_note)
+        self.each = combo(EACH, "Each frame of the animation can be a stack of several neighbouring recordings or pieces, "
+                                "derotated to the same moment: less noise.",
                           lambda v: self._set("anim_each", v))
         self.each_note = small()
-        self.each_label = c.field("Each made of", self.each, self.each_note)
+        self.each_label = c.field("Stack per frame", self.each, self.each_note)
 
-        c = self.card("Play")
-        self.fps = self._spin(1, 60, s.anim_fps, "Pictures in a second.", "anim_fps")
+        c = self.card("Playback")
+        self.fps = self._spin(1, 60, s.anim_fps, "Frames per second.", "anim_fps")
         self.fps_note = small()
         c.field("Speed", self.fps, self.fps_note)
-        self.end = combo(ENDS, "What happens after the last picture.", lambda v: self._set("anim_end", v))
-        c.field("At the end", self.end)
+        self.end = combo(ENDS, "What happens after the last frame.", lambda v: self._set("anim_end", v))
+        c.field("Loop", self.end)
 
-        c = self.card("The same look in every picture")
-        self.same = check("One sharpening for all", "The best recording says how the pictures are sharpened and coloured. Off: "
-                                                    "each one gets its own.", s.anim_same,
+        c = self.card("Consistency")
+        self.same = check("Same sharpening and colours for all frames",
+                          "The settings of the best recording are used for every frame. Off: each gets its own.", s.anim_same,
                           lambda on: self._set("anim_same", on))
-        self.even = check("Even out brightness and colour",
-                          "Haze and the changing height make the recordings differ. In the film every picture is as bright as "
-                          "the next, so nothing flickers.", s.anim_even, lambda on: self._set("anim_even", on))
-        self.fill = check("Fill in recordings lost to clouds",
-                          "Pictures of recordings with clouds are made from the ones beside them.", s.anim_fill,
+        self.even = check("Match brightness and colour",
+                          "Haze and the changing height make the recordings differ. In the animation every frame is as bright "
+                          "as the next, so nothing flickers.", s.anim_even, lambda on: self._set("anim_even", on))
+        self.fill = check("Replace cloudy recordings",
+                          "The frame of a recording with clouds is interpolated from the ones beside it.", s.anim_fill,
                           lambda on: self._set("anim_fill", on))
-        self.hold = check("Hold the planet still", "The disk stays in one place, equally large, and does not tremble.",
+        self.hold = check("Centre the planet and keep its size", "The disk stays in one place, equally large, without trembling.",
                           s.anim_hold, lambda on: self._set("anim_hold", on))
         self.north = check("North up", "A planet is turned so that north is up and east is left, and turned over when the "
-                                       "telescope shows it mirrored. Off: the film is the same way up as the finished "
+                                       "telescope shows it mirrored. Off: the animation has the orientation of the finished "
                                        "pictures.", s.anim_north, lambda on: self._set("anim_north", on))
         for w in (self.same, self.even, self.fill, self.hold, self.north):
             c.add(w)
 
-        c = self.card("Written on the picture")
+        c = self.card("Text overlay")
         g = QGridLayout()
         g.setContentsMargins(0, 0, 0, 0)
         g.setVerticalSpacing(7)
@@ -90,9 +91,9 @@ class AnimateTab(Tab):
             g.addWidget(w, k // 2, k % 2)
         c.add(g)
 
-        c = self.card("Do it")
-        self.make_b = button("▶ Put it together", "Make all pictures of the film and play it here. Recordings and pieces "
-                                                  "that are not stacked yet are stacked first.",
+        c = self.card("Result")
+        self.make_b = button(CREATE, "Make all frames of the animation and play it here. Recordings and pieces that are not "
+                                     "stacked yet are stacked first.",
                              self.make, main=True)
         self.make_note = small()
         c.add(self.make_b, self.make_note, stretch=(0, 1))
@@ -105,12 +106,12 @@ class AnimateTab(Tab):
         c.field("File", self.format)
         self.format_note = note()
         c.add(self.format_note)
-        self.size = combo(SIZES, "How large the film is: its longer side in pixels at most. The shape of the pictures stays.",
+        self.size = combo(SIZES, "How large the animation is: its longer side in pixels at most. The proportions stay.",
                           lambda v: self._set("anim_size", v))
         c.field("Size", self.size)
-        self.save_b = button("Save animation", "Write the film into the folder with the results. An older one is never "
+        self.save_b = button("Save animation", "Write the animation into the folder with the results. An older one is never "
                                                "replaced.", lambda: self.save(), main=True)
-        self.pictures_b = button("Save the pictures", "Write every picture of the film as a 16-bit PNG, for other programs.",
+        self.pictures_b = button("Save single frames", "Write every frame of the animation as a 16-bit PNG, for other programs.",
                                  lambda: self.save("png"))
         self.open_b = button("Open the folder", "Show the folder with the results.", self._open)
         c.add(self.save_b, self.pictures_b, self.open_b, None)
@@ -251,30 +252,31 @@ class AnimateTab(Tab):
         seconds = max(0, count - 1) / max(1, s.anim_fps)
         span = (n - 1) * s.anim_every if one is not None else last - first if n > 1 else 0
         real = span / seconds if n > 1 and seconds else 0
-        self.fps_note.setText(f"a second: {seconds:.1f} s" + (f", {real:,.0f}× faster" if real else ""))
+        self.fps_note.setText("fps" + (f", lasts {seconds:.1f} s" if seconds else "")
+                              + (f", {real:,.0f}× real time" if real else ""))
         busy = self.session.work.busy("animate")
         lost = {p.key for p in some if s.anim_fill and backend.lost(p.info)}  # (these are filled in, not stacked)
         todo = sum(p.stack is None and not p.finished_files and p.key not in lost for p in some)
         if one is not None:
             todo = 0 if self.session.is_cut(one) else n
         self.make_b.setEnabled(n > 1 and not busy)
-        self.make_b.setText("▶ Put it together again" if film is not None else "▶ Put it together")
-        self.make_note.setText("" if not todo or n < 2 or busy else f"{n} pieces are stacked first" if one is not None else
-                               f"{todo} of {n} are stacked first")
+        self.make_b.setText(f"{CREATE} again" if film is not None else CREATE)
+        self.make_note.setText("" if not todo or n < 2 or busy else f"{n} pieces must be stacked first" if one is not None else
+                               f"{todo} of {n} recordings must be stacked first")
         for b in (self.save_b, self.pictures_b):
             b.setEnabled(film is not None and film.opened is None and not busy and not self.session.work.busy("save film"))
         notes = list(film.notes) if film is not None else []
         if film is not None and not busy and self._other_pictures(film):
-            count_at_once = "Speed and At the end" if film.opened is not None else "Speed, At the end and File"
-            notes.insert(0, "<b>Some settings have changed since it was put together.</b> Press “Put it together again” to use "
-                            f"them: only {count_at_once} count at once.")
+            count_at_once = "Speed and Loop" if film.opened is not None else "Speed, Loop and File"
+            notes.insert(0, "<b>Some settings have changed since this animation was created.</b> Press “Create animation again” to "
+                            f"use them. Only {count_at_once} count at once.")
         self.result.setText("<br>".join(notes))
         self.result.setVisible(bool(self.result.text()))
         folder = self._folder()
         self.open_b.setEnabled(folder is not None and folder.is_dir())
         files = film.saved if film is not None else []
         earlier = f" (and {len(files) - 1} before it)" if len(files) > 1 else ""
-        again = "<br>To save it as another kind of file, put it together again." if film is not None and film.opened else ""
+        again = "<br>To save it in another format, create it again." if film is not None and film.opened else ""
         self.saved.setText(f'<span style="color:#7ccf80">✓</span> Saved: {html.escape(files[-1].name)}{earlier}'
                            f"<br>in {html.escape(str(files[-1].parent))}{again}" if files else
                            "Not saved yet." if film is not None else "")

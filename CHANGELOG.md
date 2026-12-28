@@ -36,14 +36,14 @@ same recordings.
 
 * **Derotation** of Jupiter, Saturn, Mars, Uranus and Neptune, with the measured winds of Jupiter and Saturn. Red, green and blue recordings are
   joined. The program measures whether it helped.
-* **Long recordings**: one that lasts too long for the planet's rotation is cut into pieces by itself, which are turned and added up.
+* **Long recordings**: one that lasts too long for the planet's rotation is split into pieces automatically, which are derotated and stacked.
 * **Animations** as GIF, WebP, APNG, MP4, WebM or single pictures, of many recordings or of one long one. The same way up as the
   finished pictures, or with north up.
 * **Mosaics** of the Moon and the Sun, with the names of craters, a grid and a scale. **The Sun** in white light and H-alpha.
 
 **The night**
 
-* **Run batch** makes everything of a night in one go, with a page about it. An animation is made from two recordings of a planet on, or from one
+* **Run batch** makes everything of a night in one go, with a night report. An animation is made from two recordings of a planet on, or from one
   long one. The *Batch* tab says what is missing for the things a night cannot have. If you like, also with a picture of every piece that
   a long recording was stacked in. It goes on where it was after a stop or a crash.
 * **Results in the window**: finished pictures and animations open in a window of the program. A small icon on each says whether it is a
@@ -55,8 +55,8 @@ same recordings.
 
 * **The night on a timeline**: the seeing, the planet's height, every recording and what was made of them.
 * **A slider through the frames** under the picture: as they were recorded, from the sharpest to the worst, or only those in which
-  something may have flown through, with a mark around the place. On the *Derotate* tab it goes through the single stacks that
-  the picture was added up from: the pieces of a long recording, or the recordings. A list on the picture chooses between them and the
+  something may have flown through, with a mark around the place. On the *Derotate* tab it goes through the single stacks
+  of the picture: the pieces of a long recording, or the recordings. A list on the picture chooses between them and the
   derotated picture on the *Quality*, *Align*, *Stack*, *Sharpen* and *Colour* tabs too. The lines of latitude and longitude and the axis
   over the planet can be switched off.
 * **Recipes** for each object, undo without limit, keyboard shortcuts, night mode.

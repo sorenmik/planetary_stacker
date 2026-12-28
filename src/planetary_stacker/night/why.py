@@ -1,4 +1,4 @@
-"""Why nothing comes of something that is ticked under "What to make": a night often has not the recordings for all of it."""
+"""Why nothing comes of something that is ticked under "Outputs": a night often has not the recordings for all of it."""
 from __future__ import annotations
 
 from ..long import START, TURNING, limit_s

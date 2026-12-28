@@ -1296,7 +1296,7 @@ def piece_number(path: Path) -> int | None:
 
 
 def nothing_to_make(plan) -> dict[str, str]:
-    """Of what is ticked under "What to make": why nothing comes of it, by the name of the setting."""
+    """Of what is ticked under "Outputs": why nothing comes of it, by the name of the setting."""
     return part("night.why", "The whole night").nothing_to_make(plan)
 
 
@@ -1324,7 +1324,7 @@ def _made_by_hand(plan) -> None:
 
 
 def night_page(plan) -> Path | None:
-    """The page about the night that is there already."""
+    """The night report that is there already."""
     folders = {p.folder for r in plan.rows for p in r.pieces}
     if plan.options.results:
         folders.add(Path(plan.options.results))

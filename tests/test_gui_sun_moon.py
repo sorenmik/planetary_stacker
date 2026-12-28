@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QPushButton  # noqa: E402
 
 pump, make, ready = tools.pump, tools.make, tools.ready
 app = tools.app  # (a fixture)
-ON_SCREEN_ONLY = ("Show it on the picture", "Names of craters", "Latitude and longitude", "Scale in km")
+ON_SCREEN_ONLY = ("Mark uncertain detail on the picture", "Names of craters", "Latitude and longitude", "Scale in km")
 
 
 @pytest.fixture

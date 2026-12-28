@@ -38,7 +38,7 @@ class OneByOne(QObject):
         self._making: set[tuple] = set()
         self._cannot: dict[tuple, str] = {}  # why
         self._later: tuple[Path, int] | None = None  # (a stack's file, the one to show of it once it is open)
-        self.box = combo((), "What is in the picture: the derotated one, or one of the stacks it was added up from. This is only "
+        self.box = combo((), "What is in the picture: the derotated one, or one of its single stacks. This is only "
                              "for looking: the settings count for all of them, and the derotated one is saved.", self._chosen)
         self.box.setParent(win.view)
         self.box.setAccessibleName("What is in the picture")

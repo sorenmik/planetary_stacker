@@ -40,9 +40,9 @@ SHARED_META = ("object", "target", "camera", "telescope", "observer", "software"
 
 @dataclass
 class MosaicOptions:
-    even_light: bool = True  # "Even out the brightness between tiles"
-    best_seams: bool = True  # "Lay the seams where nothing shows them"
-    on_map: bool = True  # "Put craters where the Moon's map has them" (only when the imager's maps are on this computer)
+    even_light: bool = True  # "Match the brightness of the tiles"
+    best_seams: bool = True  # "Hide the seams in dark or empty places"
+    on_map: bool = True  # "Fit the mosaic to the map of the Moon" (only when the imager's maps are on this computer)
     bend: bool = True  # tiles bent softly so that craters lie on each other everywhere
     north_up: bool = False  # turned (and mirrored back) in the same step, so that no second resampling is needed
     use: dict = field(default_factory=dict)  # tile number -> which recording of it to use (1: the first); else the better one

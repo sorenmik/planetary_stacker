@@ -98,7 +98,7 @@ def finish(a: argparse.Namespace) -> int:
 
 
 def derotate(a: argparse.Namespace) -> int:
-    """Several recordings (or finished stacks) of one planet, turned to one moment and added up."""
+    """Several recordings (or finished stacks) of one planet, derotated to one moment and stacked."""
     from . import pipeline
     from .geometry.derotate import derotate as turn_together
     from .io import singles

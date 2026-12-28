@@ -65,7 +65,7 @@ class SharpenTab(Tab):
         return c
 
     def _build_main(self, v: QVBoxLayout) -> None:
-        c = self._card(v, "How sharp")
+        c = self._card(v, "Sharpening")
         self.how = Choice((("Auto", True, "As sharp as the frames allow: what both halves of them show is real, the rest "
                                           "stays out."),
                            ("By hand", False, "Set the layers yourself.")))
@@ -82,17 +82,17 @@ class SharpenTab(Tab):
         self.about = note("", muted=False)
         c.add(self.about)
 
-        self.detail_card = c = self._card(v, "What is real detail")
+        self.detail_card = c = self._card(v, "Real detail and noise")
         self.detail = DetailGraph()
         c.add(self.detail)
         self.key = note(KEY)
         c.add(self.key)
-        self.sure = check("Show it on the picture",
+        self.sure = check("Mark uncertain detail on the picture",
                           "Colours the picture red where the two halves of the frames do not agree on its fine detail: what "
                           "you see there may be noise. Only on the screen.", False, lambda _on: self.win.redraw())
         c.add(self.sure)
 
-        c = self._card(v, "The blur taken out")
+        c = self._card(v, "Deconvolution")
         self.blur = AutoSpin(0.0, 20.0, BLUR, step=0.02, decimals=2, suffix="″")
         self.blur.changed.connect(lambda x: self.session.change("Blur", finish={"psf_fwhm": x}))
         c.field("Blur", self.blur)
@@ -115,7 +115,7 @@ class SharpenTab(Tab):
         g.setColumnMinimumWidth(0, 60)
         g.setColumnStretch(1, 5)
         g.setColumnStretch(3, 3)
-        for k, text in ((0, "Detail"), (1, "Amount"), (3, "Noise out")):
+        for k, text in ((0, "Detail"), (1, "Amount"), (3, "Denoise")):
             head = note(text)
             head.setWordWrap(False)
             g.addWidget(head, 0, k)
@@ -144,7 +144,7 @@ class SharpenTab(Tab):
         self.denoise = Slider(0, 2, 1, "How much of the noise is taken out in all layers. The middle: as much as was measured.",
                               0.05)
         self.denoise.moved.connect(lambda x: self.session.change("Noise", finish={"denoise": round(x, 2)}))
-        self.denoise_label = c.field("Noise out, all", row(self.denoise, self.denoise.number(), stretch=(1, 0)))
+        self.denoise_label = c.field("Denoise all", row(self.denoise, self.denoise.number(), stretch=(1, 0)))
 
         self.trained = check("Trained noise remover",
                              "A small neural network decides how much of each layer is noise, place by place, instead of the "
@@ -153,10 +153,10 @@ class SharpenTab(Tab):
                              lambda on: self.session.change("Trained noise remover", finish={"trained_noise": on}))
         c.add(self.trained)
 
-        self.edge_card = c = self._card(v, "The edge")
-        self.limb = check("No bright or dark ring at the limb",
+        self.edge_card = c = self._card(v, "Limb and moons")
+        self.limb = check("Prevent ringing at the limb",
                           "Sharpening makes a false ring where the bright planet meets the black sky. This keeps "
-                          "it away.", True, lambda on: self.session.change("Ring at the limb", finish={"clean_limb": on}))
+                          "it away.", True, lambda on: self.session.change("Ringing at the limb", finish={"clean_limb": on}))
         c.add(self.limb)
         self.moons = check("Clean moons beside the planet",
                            "A moon is hardly wider than the blur, and the planet's sharpening makes a coloured blob of it. This "
@@ -167,11 +167,11 @@ class SharpenTab(Tab):
         self.moons_note = note()  # what of them is worked out and not seen
         c.add(self.moons_note)
 
-        c = self._card(v, "Keep it")
-        self.night_b = button("Use it for the whole night",
+        c = self._card(v, "Reuse these settings")
+        self.night_b = button("Apply to the whole night",
                               "Give all recordings of this object in this night the same sharpening and colours, so that they "
                               "can be compared.", lambda: self.session.use_for_night())
-        self.recipe_b = button("Remember it…",
+        self.recipe_b = button("Save as recipe…",
                                "Save these settings as a recipe: the next recordings of this object with this telescope and "
                                "camera begin with them.", self.win.save_recipe)
         c.add(self.night_b, self.recipe_b, None)
@@ -197,21 +197,21 @@ class SharpenTab(Tab):
         self.more_b = button("Six more like it", "Six new versions around the chosen one, with smaller steps.", self._more)
         self.back_b = button("Back", "The six versions before; at the first six: back to the picture as it was.", self._back)
         c.add(self.use_b, self.more_b, self.back_b, None)
-        c = self._card(v, "What changes")
+        c = self._card(v, "Compare")
         self.what = Choice(WHAT)
         self.what.changed.connect(self._other_what)
         c.add(self.what, None)
         c.add(note("Only this changes from picture to picture. The rest stays as it is.", muted=False))
-        self.eye_detail_card = c = self._card(v, "What is real detail")
+        self.eye_detail_card = c = self._card(v, "Real detail and noise")
         self.eye_detail = DetailGraph()
         c.add(self.eye_detail)
         self.past = note()
         c.add(self.past)
-        c = self._card(v, "Keep it")
-        self.eye_night = check("Use it for the whole night",
+        c = self._card(v, "Reuse these settings")
+        self.eye_night = check("Apply to the whole night",
                                "The chosen version's settings are used for all recordings of this object in this night.\n"
                                "Off: only for this picture.", False)
-        self.eye_recipe = check("Remember it", "Save the settings as a recipe for this object, telescope and camera.", False)
+        self.eye_recipe = check("Save as recipe", "Save the settings as a recipe for this object, telescope and camera.", False)
         c.add(self.eye_night)
         c.add(self.eye_recipe)
 
@@ -420,7 +420,7 @@ class SharpenTab(Tab):
         name = backend.body_name(p.object) if p is not None else ""
         self.eye_night.setVisible(n > 1)
         name = f"the {name}" if p is not None and p.object in ("sun", "moon") else name
-        self.eye_recipe.setText(f"Remember it for {name or 'such recordings'} with this telescope and camera")
+        self.eye_recipe.setText(f"Save as recipe for {name or 'such recordings'} with this telescope and camera")
 
     def _show_advice(self, p) -> None:
         """What the AI has moved, as long as its settings stand: from where to where."""
@@ -447,7 +447,7 @@ class SharpenTab(Tab):
         for w in (self.how, self.method, self.method_label, self.six, self.linked, self.trained):
             w.setVisible(not sun)
         self.layers_card.setTitle("NOISE" if sun else "LAYERS")
-        self.denoise_label.setText("Noise out" if sun else "Noise out, all")
+        self.denoise_label.setText("Denoise" if sun else "Denoise all")
         graph = not sun or pic is not None and bool(pic.curve)
         self.detail_card.setVisible(graph)
         # (no edge in the picture: nothing to keep clean)

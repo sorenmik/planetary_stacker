@@ -70,7 +70,7 @@ def test_by_hand_it_is_the_same_picture(app, window, jupiter):
     copied.copy_b.click()
     from PySide6.QtGui import QGuiApplication
     text = QGuiApplication.clipboard().text()
-    assert f"Blur: {seen['blur']}" in text and f"White: {seen['white'].replace(' %', '')} %" in text
+    assert f"Blur: {seen['blur']}" in text and f"White point: {seen['white'].replace(' %', '')} %" in text
 
     w.undo()
     assert ready(app, w)

@@ -123,14 +123,15 @@ def test_the_settings_in_words(stack, advice):
     text = numbers.as_text(advice.settings, Finisher(stack).finish(advice.settings).settings, stack)
     for k, _was, now in advice.changed:
         assert f"  {numbers.NAME[k]}: {now}" in text.splitlines()
-    assert text.count("auto") == 1 and "White balance: auto (red " in text and "Prominences" not in text and "Dark side" not in text
+    assert text.count("auto") == 1 and "White balance: auto (red " in text
+    assert "Prominences" not in text and "Terminator" not in text
     usual = built_in("jupiter").finish
     pic = Finisher(stack).finish(usual)
     assert f"Blur: auto ({pic.settings.psf_fwhm:.2f}″)" in numbers.as_text(usual, pic.settings, stack)
     assert {k for k, *_ in numbers.CONTROLS} == set(FinishSettings.__dataclass_fields__)
     hand = replace(usual, auto=False, layers=[[2.0, 0.5]] * 6)
     text = numbers.as_text(hand, None, stack)
-    assert "How sharp: By hand" in text and "2.00 (noise out 0.50)" in text and "Sharpness" not in text
+    assert "Sharpening: By hand" in text and "2.00 (denoise 0.50)" in text and "Sharpness" not in text
 
 
 def test_numbers_for_files_and_pages(stack, advice):
@@ -138,7 +139,7 @@ def test_numbers_for_files_and_pages(stack, advice):
     s = replace(advice.settings, psf_fwhm=0.6000002895, black=0.012349285185337067)
     assert "psf_fwhm=0.6 " in numbers.as_options(s) and "black=0.012349285185337067" in numbers.as_options(s)
     said = ai.told(s, stack)
-    assert said.startswith("The AI has set the controls: Sharpness ") and "Blur 0.60″" in said and "colours" in said
+    assert said.startswith("The AI has set the controls: Sharpness ") and "Blur 0.60″" in said and "Saturation" in said
     assert "colours" not in ai.told(s, replace(stack, image=stack.image[..., 1]))
 
 

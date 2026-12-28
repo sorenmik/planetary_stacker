@@ -21,7 +21,7 @@ class SaveTab(Tab):
 
     def build(self) -> None:
         s = self.settings
-        c = self.card("The finished picture")
+        c = self.card("Picture formats")
         self.formats = {}
         for key, text, t in FORMATS:
             if key in backend.picture_formats():
@@ -31,19 +31,19 @@ class SaveTab(Tab):
                            "A second picture of the Moon, with what is chosen on the Colour tab written into it: names of "
                            "craters, latitude and longitude, the scale in km.", s.save_named, self._named)
         c.add(self.named)
-        c = self.card("To go on later")
-        self.keep_project = check("Everything needed to change it (.stacker)",
+        c = self.card("Project and stack")
+        self.keep_project = check("Project: the stack and all settings (.stacker)",
                                   "The stack, its two halves and all settings in one file. Open it here again and change what "
                                   "you like, without the recording.", True)
-        self.keep_stack = check("The stack, not sharpened (TIFF, 16 bit)", "Linear, for other programs.", s.keep == "stacks")
+        self.keep_stack = check("Unsharpened stack (TIFF, 16 bit)", "Linear, for other programs.", s.keep == "stacks")
         c.add(self.keep_project)
         c.add(self.keep_stack)
 
-        c = self.card("Where")
+        c = self.card("Name and folder")
         self.name = tip(QLineEdit(), "The name of the files. A file that is there already is never replaced: the new one gets "
                                      "a number.")
         c.field("Name", self.name)
-        self.winjupos_b = button("As WinJUPOS names it", "Date and time in the way WinJUPOS reads them from the name.",
+        self.winjupos_b = button("Use WinJUPOS name", "Date and time in the way WinJUPOS reads them from the name.",
                                  self._winjupos)
         c.field("", row(self.winjupos_b, None))
         self.where = combo((("Beside the recordings, in “stacked”", "beside"), ("In another folder …", "folder")),
@@ -51,7 +51,7 @@ class SaveTab(Tab):
         c.field("Folder", self.where)
         self.folder = small()
         c.add(self.folder)
-        self.at_once = check("Save by itself after stacking",
+        self.at_once = check("Save automatically after stacking",
                              "“Stack recording” then writes the files as soon as the picture is ready. Later changes are saved "
                              "here, under a new name.", s.save_at_once, lambda on: setattr(s, "save_at_once", on))
         c.add(self.at_once)

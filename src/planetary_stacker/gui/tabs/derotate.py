@@ -1,4 +1,4 @@
-"""Derotate: several recordings of a planet turned to one moment and added up."""
+"""Derotate: several recordings of a planet derotated to one moment and stacked."""
 from __future__ import annotations
 
 import html
@@ -31,14 +31,14 @@ FAR_APART_S = 12 * 3600.0  # (geometry.derotate refuses stacks further apart: th
 class DerotateTab(Tab):
     title = "Derotate"
     one_by_one = True
-    tab_tip = "Turn several recordings of a planet to one moment and add them up: less noise, and nothing smeared."
+    tab_tip = "Derotate several recordings of a planet to one moment and stack them: less noise, and nothing smeared."
 
     def build(self) -> None:
         self.time: float | None = None  # None: the middle
-        c = self.card("What to add up")
+        c = self.card("Recordings")
         self.what = note("", muted=False)
         c.add(self.what)
-        self.weigh = check("Better recordings count more",
+        self.weigh = check("Weight by sharpness and noise",
                            "Each recording counts as much as its sharpness and its noise deserve.", True)
         self.leave = check("Leave out clouds and very poor seeing",
                            "Recordings with clouds or another problem, and those with much worse seeing than the others, are "
@@ -48,13 +48,13 @@ class DerotateTab(Tab):
         self.limit = note()
         c.add(self.limit)
 
-        self.single_card = c = self.card("What it was added up from")
+        self.single_card = c = self.card("Single stacks")
         self.singles = note("", muted=False)
         c.add(self.singles)
         self.single = note()
         c.add(self.single)
 
-        c = self.card("Turn to")
+        c = self.card("Derotate to")
         self.when = tip(QLineEdit(), "The moment the picture shall show (Universal Time), as 22:15 or 22:15:30. Auto: the "
                                      "middle of the recordings.")
         self.when.setFixedWidth(88)
@@ -67,9 +67,9 @@ class DerotateTab(Tab):
         c.field("Time (UTC)", row(self.when, self.when_auto, self.when_note, stretch=(0, 0, 1)))
         self.facing = note("", muted=False)
         self.facing.setToolTip("The longitude in the middle of the disk at that moment, in the planet's systems.")
-        c.field("Facing us", self.facing)
+        c.field("Central meridian", self.facing)
 
-        c = self.card("The planet in the picture")
+        c = self.card("Disk and orientation")
         self.found = note("", muted=False)
         c.field("Outline", self.found)
         self.north = AutoSpin(-360, 360,
@@ -82,32 +82,32 @@ class DerotateTab(Tab):
                             "planet turns.", self._mirrored)
         c.field("Mirrored", self.mirror)
         self.lines = check("Latitude, longitude and axis on the picture",
-                           "Draws the lines of latitude and longitude, every 20°, and the axis of rotation over the planet. Only on "
-                           "the screen, never in what is saved. The program remembers it. ▦ on the picture (key O) hides the "
+                           "Draws the lines of latitude and longitude, every 20°, and the axis of rotation over the planet. Only "
+                           "on the screen, never in what is saved. The program remembers it. ▦ on the picture (key O) hides the "
                            "outline too.", self.win.settings.planet_lines, self._lines)
         c.add(self.lines)
 
-        c = self.card("How it turns")
-        self.systems = check("Jupiter's equator a little faster (System I)",
-                             "The clouds near Jupiter's equator go round five minutes faster than the rest. Over more than an "
-                             "hour that is visible.", False)
+        c = self.card("Rotation")
+        self.systems = check("Use System I and II for Jupiter",
+                             "System I near the equator, System II everywhere else: the two speeds that visual observers "
+                             "use. Off: every latitude turns at its own measured speed, which is more exact.", False)
         c.add(self.systems)
-        self.moons = check("Moons and their shadows move on their own",
+        self.moons = check("Derotate moons and their shadows separately",
                            "Jupiter's moons and their shadows are put where they were at that moment. Off: they become a "
                            "short trail.", True)
         c.add(self.moons)
-        self.helps = check("Keep the best single one when that is better",
-                           "Afterwards the result is compared with the best single recording. When turning and adding up did "
-                           "not make it better, the single one is kept.", True)
+        self.helps = check("Keep the best single stack when it is better",
+                           "The derotated stack is compared with the best single one. When derotation did not make it "
+                           "better, the single one is kept.", True)
         c.add(self.helps)
 
-        c = self.card("Do it")
-        self.go = button("⟳ Turn and add up", "Turn the chosen recordings to this moment and add them up. Those that are not "
-                                              "stacked yet are stacked first.",
+        c = self.card("Result")
+        self.go = button("⟳ Derotate and stack", "Derotate the chosen recordings to this moment and stack them. Those that are "
+                                                 "not stacked yet are stacked first.",
                          self.run, main=True)
         self.go_note = small()
-        self.back = button("Show the result", "The picture that was turned and added up last, after you looked at a single "
-                                              "recording.",
+        self.back = button("Show derotated picture", "Go back to the derotated picture made last, after you looked at a single "
+                                                     "recording.",
                            lambda: self.session.show(self._made()) if self._made() else None)
         c.add(self.go, self.back, self.go_note, stretch=(0, 0, 1))
         self.result = note()
@@ -227,8 +227,8 @@ class DerotateTab(Tab):
         turns = backend.turns(obj)
         self.go.setEnabled(n > 1 and turns and not self.session.work.busy("derotate"))
         todo = n - sum(q.stack is not None or bool(q.finished_files) for q in some)
-        self.go_note.setText("" if n < 2 else f"{todo} of {n} are stacked first" if todo else f"all {n} are stacked" if turns
-                             else "")
+        self.go_note.setText("" if n < 2 else f"{todo} of {n} recordings must be stacked first" if todo else
+                             f"all {n} recordings are stacked" if turns else "")
         if n > 1 and not turns:
             self.go_note.setText("only for planets with detail that turns" if obj else
                                  "first say which planet it is (⚙ in the toolbar, “This is …”)")
@@ -257,10 +257,10 @@ class DerotateTab(Tab):
             what = f"{len(some)} {some.what}s"
             if cut and cut > len(some):
                 what += f" ({cut - len(some)} more could not be used)"
-            self.singles.setText(f"<b>{what}</b>, turned to {hms(stack.time)} and added up. The slider at the bottom of the "
+            self.singles.setText(f"<b>{what}</b>, derotated to {hms(stack.time)} and stacked. The slider at the bottom of the "
                                  f"picture shows them one by one (keys F and Shift + F).")
         elif cut:
-            self.singles.setText(f"<b>{cut} pieces</b>, turned to {hms(stack.time)} and added up. They were not kept in this "
+            self.singles.setText(f"<b>{cut} pieces</b>, derotated to {hms(stack.time)} and stacked. They were not kept in this "
                                  f"file, which is an older one. Stack the recording again to look at them.")
         one = view.shown if some is not None else None
         self.single.setText(self._about_single(one, some.what) if one is not None else "")
@@ -306,7 +306,7 @@ class DerotateTab(Tab):
     def picture(self) -> Shown:
         p, s = self.piece, super().picture()
         if self.one_shown() is None and p is not None and p.kind == "derotated" and p.time is not None:
-            s.title = f"Turned to {hms(p.time)} UTC · {backend.meridians(p.object, p.time)}".rstrip(" ·")
+            s.title = f"Derotated to {hms(p.time)} UTC · {backend.meridians(p.object, p.time)}".rstrip(" ·")
         s.before = None  # (the lines are what matters here)
         return s
 

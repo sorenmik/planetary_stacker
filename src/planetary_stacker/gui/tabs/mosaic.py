@@ -35,19 +35,19 @@ class MosaicTab(Tab):
         c.add(self.show_them, self.show_seams, None)
         self.twice = note()
         self.twice.linkActivated.connect(self._other_try)
-        self.twice.setToolTip("Which recording of a tile is used. Then press Make the mosaic.")
+        self.twice.setToolTip("Which recording of a tile is used. Then press Create mosaic.")
         c.add(self.twice)
 
-        c = self.card("Join")
-        self.even = check("Even out the brightness between tiles",
+        c = self.card("Stitching")
+        self.even = check("Match the brightness of the tiles",
                           "Thin clouds and the changing height make tiles differ. Every tile is matched to "
                           "its neighbours.", True)
-        self.seams = check("Lay the seams where nothing shows them",
+        self.seams = check("Hide the seams in dark or empty places",
                            "The seams follow dark or empty places, and near them the two tiles run into each other.", True)
-        self.place = check("Bend the tiles so that craters meet",
+        self.place = check("Warp the tiles so that craters line up",
                            "The air moves craters by a few pixels. Neighbouring tiles are bent a little until they meet.",
                            True)
-        self.on_map = check("Put craters where the Moon's map has them",
+        self.on_map = check("Fit the mosaic to the map of the Moon",
                             "The finished mosaic is laid on the map of the Moon that Planetary Imager uses. It then has the "
                             "right shape and size, and north is known.", True)
         for w in (self.even, self.seams, self.place, self.on_map):
@@ -64,8 +64,8 @@ class MosaicTab(Tab):
         self.flats = note()
         c.add(self.flats)
 
-        c = self.card("Do it")
-        self.go = button("▦ Make the mosaic", "Stack the tiles that are not stacked yet, and join them all.", self.run,
+        c = self.card("Result")
+        self.go = button("▦ Create mosaic", "Stack the tiles that are not stacked yet, and join them all.", self.run,
                          main=True)
         self.go_note = small()
         self.back = button("Show the mosaic", "The joined picture again, after you looked at a tile alone.",

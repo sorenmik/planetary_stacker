@@ -1419,7 +1419,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _done_line(p: Piece) -> Line:
         st, pic = p.stack, p.picture
-        what = {"derotated": f"Done: {len(p.sources)} recordings turned to one moment and added up",
+        what = {"derotated": f"Done: {len(p.sources)} recordings derotated to one moment and stacked",
                 "mosaic": f"Done: {len(p.sources)} tiles joined"}.get(p.kind)
         what = what or f"Done: stacked and sharpened from {backend.frames_text(st, p.made_with, p.measured)}"
         right = []

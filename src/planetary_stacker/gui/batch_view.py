@@ -27,7 +27,7 @@ ON, THUMB, OBJECT, TIME, RECORDED, SIZE, BECOMES, TAKES, PROGRESS = range(9)
 SMALL, GAP = 112, 7  # px: a finished picture, and between two of them
 MOST = 60  # so many of them are shown, the last ones
 BADGE = 22  # px: the small icon in the corner of each, which says what it is
-KINDS = {"single": "A single stack", "derotated": "Derotated: several stacks, turned to one moment and added up",
+KINDS = {"single": "A single stack", "derotated": "Derotated: several stacks, derotated to one moment and stacked",
          "animation": "An animation", "colour": "A colour picture, joined from recordings through different filters",
          "mosaic": "A mosaic, joined from several tiles"}
 

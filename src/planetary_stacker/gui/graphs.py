@@ -105,7 +105,7 @@ class SortedGraph(Graph):
     def __init__(self) -> None:
         super().__init__(118,
                          "The frames, from the sharpest on the left to the blurriest on the right. Drag the line: the frames "
-                         "left of it are stacked. Arrow keys: one percent more or less.", "Which frames are used")
+                         "left of it are stacked. Arrow keys: one percent more or less.", "Frame selection")
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setCursor(Qt.CursorShape.SplitHCursor)
         self.percent: float | None = None
@@ -321,7 +321,7 @@ class DetailGraph(Graph):
                          "the same: that detail is real. Where it is low, they differ: that is noise. The sharpening goes as "
                          "far as the dashed line.\nA thin line above the orange one: both halves share more there, but the "
                          "blur lets no detail that fine through. It is the pattern of the camera, or a trace of the aligning.",
-                         "What is real detail")
+                         "Real detail and noise")
         self._x = self._y = self._single = self._shared = np.zeros(0)
         self.from_blur = False  # the blur ends the real detail, not the noise
         self.unit, self.detail, self.goal = "″", None, None

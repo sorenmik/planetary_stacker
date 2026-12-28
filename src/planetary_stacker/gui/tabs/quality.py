@@ -43,7 +43,7 @@ class QualityTab(Tab):
     tab_tip = "Which frames of the recording are used: only the sharp ones."
 
     def build(self) -> None:
-        c = self.card("Which frames")
+        c = self.card("Frame selection")
         self.how = Choice((("Auto", "auto", "The program finds out how many frames give the best picture."),
                            ("By hand", "hand", "Choose how many of the frames are used.")))
         self.how.changed.connect(self._how)
@@ -80,7 +80,7 @@ class QualityTab(Tab):
         self.order.changed.connect(self.win.look_through)
         c.field("Look through", self.order)
 
-        self.known = self.card("What the imager knew")
+        self.known = self.card("Recording details")
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(5)
@@ -254,8 +254,6 @@ class QualityTab(Tab):
             t = t or (SOURCES.get(source, "") if text else "The recording's files do not say it.")
             lab.setToolTip(f"{html.escape(text or '')}<br>{t}" if text else t)
             lab.setStyleSheet("" if text else "color: #5c5650;")
-        from_imager = meta is not None and any(v.source == "imager" for v in meta.values())
-        self.known.setTitle("WHAT THE IMAGER KNEW" if from_imager else "WHAT IS KNOWN")
         n = len(p.measured.crossed) if p is not None and p.measured is not None else 0
         self.crossed.setText(f"In {n:,} frame{'s' if n != 1 else ''} the light jumped in one place: a satellite, a plane or a "
                              "bird, or only the air. These places are left out of the stack. "
