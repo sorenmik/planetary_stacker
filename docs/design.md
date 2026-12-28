@@ -150,7 +150,7 @@ src/planetary_stacker/
     colour.py, light.py    known colours; black, white, middle tones, local contrast
     ai.py, trained_noise.py    the two networks
     recipe.py, numbers.py    recipes and undo; the settings in words
-  geometry/         planet.py, fit.py, limb.py, derotate.py, winds.py, moons.py, saturn.py, mono.py, maps.py, frames.py
+  geometry/         planet.py, fit.py, limb.py, derotate.py, winds.py, moons.py, saturn.py, mono.py, maps.py, frames.py, facts.py
   mosaic/           place.py, light.py, blend.py, moonmap.py, names.py, lunar_light.py, large.py, make.py
   sun/              limb.py, light.py, finish.py, rotation.py, series.py
   animate/          choose.py, shots.py, steady.py, paint.py, make.py, pieces.py, text.py, save.py, opened.py, flash.py
@@ -172,7 +172,7 @@ The imager is a sister program with the same author and licence. It is used, not
 | Ephemeris, the planets' data, moons' orbits, the rotation limit | geometry, notes for the user, the height on the timeline |
 | Its renderer and simulated scenes, the SER writer, file names | the test bench, *Try it*, the tests |
 | Moon maps, crater names, plate solver, mosaic planner | mosaics of the Moon |
-| Theme, widgets, night mode, the two rows of tabs, the document view | the window: both programs look and work alike |
+| Theme, widgets, night mode, the two rows of tabs, the document view, the drawing of the Object view | the window: both programs look and work alike |
 | Update check (called with this program's name) | [versions](#17-versions-and-the-update-check) |
 
 Its camera and mount drivers and its main window are left out of the build. `gui` parts of it may be imported in our `gui/` only.
@@ -517,7 +517,8 @@ in the [user guide](user-guide.md).
 | `work.py` | Everything that takes a while, beside the window |
 | `tabs/` | One file for each tab. A tab shows the state of the session (`refresh`) and changes it through its methods |
 | `picture.py`, `timeline.py`, `graphs.py`, `player.py` | Drawn by hand. The picture scales only the part that is seen, so 100 million pixels move smoothly |
-| `batch_view.py`, `viewer.py` | The table of the night, its finished pictures, and the window to look at them |
+| `object_view.py` | The planet as it looked at the time of the picture (`geometry/facts.py` has the words). Drawn beside everything else, one at a time |
+| `batch_view.py`, `viewer.py`, `impact.py` | The table of the night, its finished pictures, the window to look at them, and the one that tells of a possible impact |
 | `help_dialog.py`, `report_dialog.py`, `settings_dialog.py` | Help, *Report a problem*, settings |
 
 Rules for anything new in it: the same words, theme and widgets as the imager, plain English, a tooltip on every control, a control only on the
@@ -587,7 +588,7 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 | `test_io_*`, `test_ready` | Every kind of file, whole and damaged; settings files and times; flats and darks; nothing replaced or half written |
 | `test_core*`, `test_gpu`, `test_moons`, `test_impact`, `test_long`, `test_singles` | Alignment and stacking against a known truth; the processor taking over from the card; moons; flashes of impacts, and what is none; long recordings and their pieces |
 | `test_finish*`, `test_which`, `test_beyond_smear`, `test_ai`, `test_trained_noise` | Sharpening against a known truth, the hard cases, recipes and undo; the AI only moves controls; the noise remover only takes away |
-| `test_geometry*` | Every sign and convention against the imager's renderer; the outline; winds, moons, rings, filters, maps |
+| `test_geometry*`, `test_facts` | Every sign and convention against the imager's renderer; the outline; winds, moons, rings, filters, maps |
 | `test_mosaic*`, `test_sun*` | Tiles, seams, the Moon's map; the Sun's edge, prominences and series |
 | `test_animate*` | Every moment against what the planet really looked like; the file formats |
 | `test_night*` | Scan, plan and batch with stand-ins and with the real stacking; watching; live |

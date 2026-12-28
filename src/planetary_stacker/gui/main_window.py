@@ -30,6 +30,7 @@ from .help_dialog import HelpDialog
 from .impact import ImpactWindow
 from .live import Live
 from .moon import OnTheMoon
+from .object_view import ObjectView
 from .one_by_one import OneByOne
 from .picture import AXIS, Marks, PictureBar, PictureView
 from .player import FrameBar, Player
@@ -126,6 +127,7 @@ class MainWindow(QMainWindow):
         self.dimmer.findChild(QLabel).setText("Picture's brightness")
         self.player, self.frames = Player(self.view), FrameBar(self.view)
         self.singles = OneByOne(self)
+        self.object_view = ObjectView(self)
         self._viewer: Viewer | None = None
         self._impact: ImpactWindow | None = None
         self.live = Live(self)
@@ -744,6 +746,7 @@ class MainWindow(QMainWindow):
             self.settings.save()
             backend.use_graphics_card(self.settings.graphics_card)
             backend.look_for_impacts(self.settings.look_for_impacts)
+            self.object_view.show_for(self._sky())
             if self.session.opened:
                 self.refresh_night()
 
@@ -1054,7 +1057,33 @@ class MainWindow(QMainWindow):
         self.tab.refresh()
 
     def redraw(self) -> None:
-        """Put what the tab wants to show where the picture is."""
+        """Put what the tab wants to show where the picture is, and the object beside it."""
+        self._redraw()
+        self.object_view.show_for(self._sky())
+
+    def _sky(self) -> backend.Sky | None:
+        """What is in the picture: which object, at what time, and which way up. None: no picture, or no body of the sky."""
+        p, s = self.session.current, self.settings
+        if self.stage.currentWidget() is not self.view or not self.view.has_picture() or not s.object_view:
+            return None
+        if self.live.on:
+            st = self.live.now.stack if self.live.now is not None else None
+            return backend.sky_of(self.live.now.object, st.time, st.meta, s, st.outline, st.info) if st is not None else None
+        film = self.session.film if self.tab is self.animate else None
+        if film is not None and len(film.pictures):
+            return backend.sky_of_film(film, min(self.player.i, len(film.pictures) - 1), s)
+        if p is None:
+            return None
+        time, outline, info = p.time, None, {}
+        if p.stack is not None:
+            outline, info = p.stack.outline, p.stack.info
+        if self.frame is not None and p.times is not None and self.frame < len(p.times):
+            time = float(p.times[self.frame])
+        elif self.frame is None and self.singles.shown is not None:
+            time, outline = self.singles.shown.time, self.singles.shown.outline
+        return backend.sky_of(p.object, time, p.meta, s, outline, info, p.typed)
+
+    def _redraw(self) -> None:
         nothing = self.session.night is None and self.session.current is None and not self.live.on
         kind = "start" if nothing else self.tab.stage
         self.stage.setCurrentWidget({"picture": self.view, "choose": self.choose_view, "batch": self.batch_view,
@@ -1306,6 +1335,7 @@ class MainWindow(QMainWindow):
         if film is not None and self.tab is self.animate and i < len(film.pictures) and not self.live.on:
             self.view.title = film.title(i)
             self.view.set_picture(film.pictures[i])
+            self.object_view.show_for(self._sky())
 
     # -- the work ------------------------------------------------------------------------------------------------
     def run_this(self) -> None:

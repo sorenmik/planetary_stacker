@@ -49,6 +49,7 @@ opened. Delete the folder when you no longer want it.
   A break of more than six hours begins a new night. The Sun by day has one of its own, apart from the planets of that evening.
 * In the middle: the picture. Turn the mouse wheel to zoom, and drag to move it. A double-click changes between the whole
   picture and 100 %. Drag the orange line to compare before and after.
+* At the top right of the picture: the [Object view](#the-object-view).
 * Below the picture: the timeline.
 * At the bottom: how far the work is, and the messages: what was found, what was saved and where, and what went wrong.
 * On the right: ten tabs, in the order of the work.
@@ -56,6 +57,27 @@ opened. Delete the folder when you no longer want it.
 **Undo** and **Redo** go back and forth through your changes. When you close the window or open another night while pictures
 have changes that are not saved, the program asks first: **Save**, **Don't save** or **Cancel**. **Night mode** turns
 everything red, for your eyes at the telescope. The keyboard shortcuts are on their own page of this Help window (key F1).
+
+### The Object view
+
+A small drawing of the planet, the Moon or the Sun as it looked at the time of the picture, as in Planetary Imager. It is turned
+and mirrored as the picture is, so you can compare the two.
+
+* The planet with its phase and its tilt, Jupiter's Great Red Spot and the shadows of its moons, Saturn's rings, the Moon with its
+  light and shadow. The Sun is a plain disk.
+* The dashed line is the axis of rotation, with N at the north pole. The arrow shows which way the planet turns. The moons have
+  their names, and an arrow at the edge points to a moon outside the drawing. N and E in the corner are north and east in the sky.
+* Below it: the size, the phase, the height above the horizon (when the [settings](#9-recipes-and-settings) know where the
+  telescope stood), the central meridian, the Great Red Spot, Saturn's rings, and how long a recording may last. ⓘ shows more: the
+  distance, the brightness, the axis, and what Jupiter's moons did in the hours around. All times are UTC.
+* It follows what is in the picture: a frame, one piece of a long recording, or an animation while it plays.
+
+Click its title to fold it up to one line, and again to open it. The program remembers that.
+**Object view: draw the planet beside the picture** in the settings takes it away.
+
+A line in orange says when it is not known which way up the picture is. The drawing can then be upside down or mirrored. Say where
+north is on the **Derotate** tab. When nobody knows when the recording was made, nothing is drawn until you type in the time (⚙).
+The Great Red Spot wanders, so its place is some degrees off in recordings that are years old.
 
 ### The timeline
 
@@ -619,8 +641,9 @@ In the menu behind **⚙**:
 * **This is …** and **The time it was recorded…** correct what the files say.
 * **Settings…** opens the program's own settings: **Measure a recording as soon as it is chosen**, **Save the files after
   stacking**, **Open the last night at the start**, **A sound when long work is done**, **Look for a newer version once a day**,
-  **Look for impacts on planets**, **Stack on the graphics card**, and **Show how high the planet stood** with **Latitude** and
-  **Longitude**. The place stays on your computer. It is never written into a picture.
+  **Object view: draw the planet beside the picture**, **Look for impacts on planets**, **Stack on the graphics card**, and
+  **Show how high the planet stood** with **Latitude** and **Longitude**. The place stays on your computer. It is never written
+  into a picture.
 
 **Stack on the graphics card** is off at first. On a long recording it can be about four times as fast, with [the same
 picture](how-it-works.md#3-laying-the-frames-on-each-other). When the card cannot be used, the processor does the work, and a

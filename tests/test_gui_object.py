@@ -1,0 +1,157 @@
+"""The Object view at the top right of the picture: there with every picture whose time is known, folded and opened, and never in
+the way of the picture."""
+import os
+import threading
+
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import test_gui_window as tools  # noqa: E402
+
+pump, make, ready, stacked = tools.pump, tools.make, tools.ready, tools.stacked
+app, master, night = tools.app, tools.master, tools.night  # (fixtures)
+
+
+@pytest.fixture
+def window(app, night):
+    w = make(app, measure_at_once=False)
+    w.open_paths([str(night)])
+    assert pump(app, 1, lambda: w.session.current is not None and w.work.idle())
+    yield w
+    tools.gone(app, w)
+    assert not [t.name for t in threading.enumerate() if t.name in ("work", "preview", "ahead")]
+
+
+def drawn(app, w):
+    v = w.object_view
+    return pump(app, 1, lambda: v.sky is not None and v.drawn == v.sky and v.isVisible())
+
+
+def test_it_shows_what_is_in_the_picture(app, window):
+    from planetary_stacker.gui.backend import hm
+    w, v, s = window, window.object_view, window.session
+    assert drawn(app, w) and v.canvas.pixmap is not None and v.canvas.state["labels"]
+    assert v.title.text() == f"▾ Jupiter · {hm(s.current.time)} UTC"
+    assert "Central meridian" in v.facts.text() and "Distance" not in v.facts.text()
+    # below the bar, inside the picture, and nothing of it lies on another part
+    assert v.y() >= w.bar.y() + w.bar.height() and v.geometry().right() < w.view.width() and v.geometry().bottom() < w.view.height()
+    assert v.canvas.geometry().bottom() < v.facts.y() and v.facts.geometry().bottom() < v.source.y()
+    # another recording: its own time
+    other = next(k for k in s.order if k != s.current_key)
+    s.show(other)
+    assert drawn(app, w) and v.title.text().endswith(f"{hm(s.pieces[other].time)} UTC")
+    # stacked: turned as the outline on the stack says
+    p = stacked(app, w)
+    assert drawn(app, w) and v.sky.pole == round(p.stack.outline.pole_deg, 1) and v.sky.mirrored == p.stack.outline.mirrored
+
+
+def test_it_is_drawn_once_for_each_moment(app, window, monkeypatch):
+    from planetary_stacker.gui import object_view
+    asked, draw = [], object_view.draw
+    monkeypatch.setattr(object_view, "draw", lambda sky: asked.append(sky) or draw(sky))
+    w = window
+    assert drawn(app, w)
+    asked.clear()
+    for tab in (w.quality, w.stacking, w.sharpen, w.colour):
+        w.show_tab(tab)
+        w.redraw()
+    assert ready(app, w) and not asked and w.object_view.isVisible()
+    w.show_tab(w.batch)  # (no picture there)
+    assert not w.object_view.isVisible() and w.object_view.sky is None
+
+
+def test_folded_and_opened_again_and_remembered(app, window):
+    w, v = window, window.object_view
+    assert drawn(app, w)
+    tall = v.height()
+    v.title.click()
+    assert v.title.text().startswith("▸ Jupiter") and not v.canvas.isVisible() and v.height() < 45 and v.fold_b.text() == "+"
+    assert not w.settings.object_view_open
+    w.session.show(next(k for k in w.session.order if k != w.session.current_key))
+    assert ready(app, w) and v.drawn != v.sky  # (nothing is drawn for a folded one)
+    v.fold_b.click()
+    assert drawn(app, w) and v.canvas.isVisible() and abs(v.height() - tall) < 40 and w.settings.object_view_open
+    v.details_b.click()
+    assert "Distance" in v.facts.text() and v.facts.isVisible() and w.settings.object_view_details
+    v.details_b.click()
+    assert "Distance" not in v.facts.text()
+
+
+def test_a_low_window_keeps_the_drawing(app, window):
+    w, v = window, window.object_view
+    assert drawn(app, w)
+
+    def lines(high: int) -> int:
+        w.resize(1100, high)
+        pump(app, 0.2)
+        assert v.geometry().right() < w.view.width() and v.geometry().bottom() < max(w.view.height(), 330)
+        return v.facts.text().count("<tr>") if v.facts.isVisible() else 0
+
+    few, all_of_them = lines(640), lines(1100)
+    assert few <= all_of_them >= 3 and v.canvas.isVisible() and v.source.isVisible()
+    v.details_b.click()  # everything: in place of the drawing, when there is no room for both
+    more = lines(1600)
+    assert more > all_of_them + 2 and v.canvas.isVisible()
+    assert lines(700) > few and not v.canvas.isVisible()
+
+
+def test_what_nobody_knows_is_said(app, window):
+    w, v, s = window, window.object_view, window.session
+    p = s.current
+    p.object = "comet"
+    w.redraw()
+    assert not v.isVisible()
+    p.object = "mars"
+    p.meta.put("time_from", "file's date", "typed in")
+    w.redraw()
+    assert v.isVisible() and v.title.text() == "▾ Mars" and "is not known" in v.source.text() and not v.canvas.isVisible()
+
+
+def test_the_setting_takes_it_away(app, window, monkeypatch):
+    from planetary_stacker.gui.settings_dialog import SettingsDialog
+
+    def ok(d) -> bool:
+        d.boxes["object_view"].setChecked(not d.boxes["object_view"].isChecked())
+        d.accept()
+        return True
+
+    w = window
+    assert drawn(app, w)
+    monkeypatch.setattr(SettingsDialog, "exec", ok)
+    w.show_settings()
+    assert not w.object_view.isVisible() and ready(app, w) and not w.object_view.isVisible()
+    w.show_settings()
+    assert drawn(app, w)
+
+
+def test_an_animation_moves_it_along(app, window):
+    w, v, s = window, window.object_view, window.session
+    s.choose(list(s.order)[:3]) if hasattr(s, "choose") else w.timeline.select_all()
+    w.show_tab(w.animate)
+    w.animate.make()
+    assert pump(app, 1, lambda: s.film is not None, 120), w.log.toPlainText()
+    w.player.pause() if hasattr(w.player, "pause") else w.player.stop()
+    for i in (0, len(s.film.pictures) - 1):
+        w._film_picture(i) if w.player.i == i else w.player.go(i)
+        assert drawn(app, w) and abs(v.sky.time - s.film.times[i]) <= 5
+        assert v.sky.pole is not None and v.sky.sure
+
+
+def test_a_drawing_that_fails_is_told_once(app, night, monkeypatch):
+    from planetary_stacker.gui import object_view
+
+    def bad(_sky):
+        raise ValueError("no ephemeris")
+
+    monkeypatch.setattr(object_view, "draw", bad)
+    w = make(app, measure_at_once=False)
+    try:
+        w.open_paths([str(night)])
+        assert pump(app, 1, lambda: "The Object view cannot be drawn" in w.log.toPlainText())
+        w.redraw(), w.redraw()
+        assert ready(app, w) and w.log.toPlainText().count("The Object view cannot be drawn") == 1
+        assert w.view.has_picture()
+    finally:
+        tools.gone(app, w)

@@ -61,6 +61,8 @@ same recordings.
   of the picture: the pieces of a long recording, or the recordings. A list on the picture chooses between them and the
   derotated picture on the *Quality*, *Align*, *Stack*, *Sharpen* and *Colour* tabs too. The lines of latitude and longitude and the axis
   over the planet can be switched off.
+* **Object view**: at the top right of the picture the planet is drawn as it looked at that time, turned as the picture is, with its axis,
+  its moons and the main facts, as in Planetary Imager.
 * **Recipes** for each object, undo without limit, keyboard shortcuts, night mode.
 * **Help** in the program, without internet: the user guide, how it works, the shortcuts, the licences.
 * **Report a problem** makes a text that you read, change and post yourself. The program sends nothing.

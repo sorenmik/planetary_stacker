@@ -831,6 +831,70 @@ def lines_on(outline: Outline | None, object_key: str | None, time: float | None
 # -- files -------------------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class Sky:
+    """What the Object view draws: a body at a moment, turned as the picture is."""
+
+    object: str  # bodies.catalog key
+    time: float | None  # UTC seconds; None: nobody knows when it was
+    pole: float | None = None  # where the planet's own north pole points on the picture, degrees clockwise from up
+    north: float | None = None  # where celestial north is, when the pole is not known
+    mirrored: bool = False
+    turned: str = ""  # how that is known, for the user
+    sure: bool = True
+    site: tuple[float, float] | None = None
+    aperture_mm: float | None = None
+    scale: float | None = None  # arcsec per pixel
+
+
+TURNED = "Turned as the picture is."
+NO_TIME = "When this was recorded is not known. Say it in the menu behind ⚙, and the object is drawn here as it looked."
+
+
+def sky_of(object_key: str | None, time: float | None, meta: Meta, settings, outline: Outline | None = None,
+           info: dict | None = None, typed: dict | None = None) -> Sky | None:
+    """info: a stack's own. typed: what the user said about the recording. None: it is no body of the solar system."""
+    from planetary_imager.bodies.catalog import BODIES
+    if not object_key or object_key not in BODIES:
+        return None
+    guess = meta.get_value("time_from") == "file's date" and "mid" not in (typed or {})
+    if time is None or guess:
+        return Sky(object_key, None, turned=NO_TIME, sure=False)
+    g, info, typed = meta.get_value, info or {}, typed or {}
+    more = {"site": (settings.latitude, settings.longitude) if settings.site_known else None,
+            "aperture_mm": g("aperture_mm"), "scale": g("scale")}
+    time = 10.0 * round(time / 10.0)  # (nothing on it moves in ten seconds)
+    if outline is not None and object_key not in ("moon", "sun"):
+        found = info.get("outline") or {}
+        sure = bool(found.get("north_known", True)) and bool(found.get("mirrored_known", True))
+        return Sky(object_key, time, round(outline.pole_deg, 1), None, outline.mirrored,
+                   TURNED if sure else "Which way north is, is not known: it may be upside down or mirrored. The Derotate tab "
+                   "lets you say it.", sure, **more)
+    moon = info.get("moon") if object_key == "moon" else None
+    if moon:
+        from planetary_imager.control.field import is_mirrored, north_angle_of
+        m = np.asarray(moon["px_to_sky"], float)
+        return Sky(object_key, time, None, round(north_angle_of(m), 1), bool(is_mirrored(m)),
+                   "Turned as the picture is: its place was found on the Moon's map.", True, **more)
+    north, mirrored = typed.get("north_deg", g("north_deg")), typed.get("mirrored", g("mirrored"))
+    known = north is not None and ("north_deg" in typed or g("north_from") != "assumed")
+    return Sky(object_key, time, None, float(north) if known else 0.0, bool(mirrored),
+               TURNED if known else "Drawn with north up: which way north is on the picture is not known.", known, **more)
+
+
+def sky_of_film(film: Film, i: int, settings) -> Sky | None:
+    """The same for picture i of an animation."""
+    if i >= len(film.times) or film.times[i] < 1e8 or not film.object:  # (without times they are counted from 1970)
+        return None
+    about = getattr(film.of, "info", None) or getattr(film.of, "about", None) or {}
+    meta = Meta()
+    if film.object not in ("moon", "sun") and about.get("pole_deg") is not None:
+        o = Outline(0.0, 0.0, 1.0, 1.0, float(about["pole_deg"]), bool(about.get("mirrored")))
+        known = bool(about.get("north_known", True))
+        return sky_of(film.object, film.times[i], meta, settings, o, {"outline": {"north_known": known}})
+    return sky_of(film.object, film.times[i], meta, settings)
+
+
 def results_folder(recording: Path, settings, night=None) -> Path:
     """Where what is made from a recording goes: the same place for this one, derotated, mosaic, animation and the whole
     night (night.plan.results_for). night: the scan the recording is in, for the folders of a results folder of one's own."""
@@ -1158,6 +1222,11 @@ def moon_overlay(st: Stack, names: bool, grid: bool, size: float) -> Any:
     h, w = st.image.shape[:2]
     most = int(np.clip(w * h / (60 * size * size), 20, 400))
     return part("mosaic.names", "Names on the Moon").moon_overlay(st, names=names, grid=grid, scale=False, size=size, most=most)
+
+
+def moon_maps():
+    """The imager's maps of the Moon, None when they are not on this computer."""
+    return part("mosaic.moonmap", "The Moon's map").moon_maps()
 
 
 def moon_ink() -> dict[str, tuple[float, float, float]]:

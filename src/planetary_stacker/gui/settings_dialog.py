@@ -1,4 +1,5 @@
-"""The settings that belong to no tab: what happens by itself, impacts, the graphics card, where the telescope stands."""
+"""The settings that belong to no tab: what happens by itself, the Object view, impacts, the graphics card, where the telescope
+stands."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
@@ -12,7 +13,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("Settings")
-        self.resize(520, 640)
+        self.resize(520, 700)
         lay = QVBoxLayout(self)
         lay.setSpacing(0)
         c = Card("AUTOMATIC")
@@ -29,6 +30,13 @@ class SettingsDialog(QDialog):
                  "Asks GitHub which version is the newest. Nothing else is sent.")):
             self.boxes[name] = check(text, t, getattr(settings, name))
             c.add(self.boxes[name])
+        lay.addWidget(c)
+        c = Card("PICTURE")
+        self.boxes["object_view"] = check(
+            "Object view: draw the planet beside the picture",
+            "A small drawing at the top right of the picture: the planet, the Moon or the Sun as it looked at the time of the "
+            "picture, with its axis, its moons and the main facts.", settings.object_view)
+        c.add(self.boxes["object_view"])
         lay.addWidget(c)
         c = Card("IMPACTS")
         self.boxes["look_for_impacts"] = check(
@@ -53,7 +61,7 @@ class SettingsDialog(QDialog):
         lay.addWidget(c)
         c = Card("OBSERVING SITE")
         self.site = check("Show how high the planet stood",
-                          "For the dashed line on the timeline. The place stays on this computer: it is never written into a "
+                          "For the dashed line on the timeline and the Object view. The place stays on this computer: it is never written into a "
                           "picture.", settings.site_known, lambda on: [w.setEnabled(on) for w in (self.lat, self.lon)])
         c.add(self.site)
         self.lat = tip(PointSpinBox(), "Degrees north of the equator; south is negative. One decimal is enough.")

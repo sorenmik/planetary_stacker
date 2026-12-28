@@ -543,6 +543,9 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
         shelf.close()
         raise
     info = _about(firsts, why, shots, done, plan, best, used, body, gamma, turns)
+    if canvas.view is not None:
+        o = canvas.view.outline
+        info |= {"pole_deg": round(o.pole_deg, 2), "mirrored": bool(o.mirrored), "north_known": all(f.known for f in used)}
     job.step(1.0)
     return Frames(painter, plan, s, _words(canvas, s, used[best].who, timed), notes, info, shelf.close)
 

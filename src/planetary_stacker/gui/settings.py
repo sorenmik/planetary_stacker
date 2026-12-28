@@ -57,6 +57,9 @@ class Settings:
     keep: str = "stacks"  # "stacks" (stacks and finished pictures) | "pictures"
     formats: list = field(default_factory=lambda: ["png16"])  # of the finished picture
     save_named: bool = False  # a second picture of the Moon, with its names, grid and scale
+    object_view: bool = True  # the drawing of the planet at the top right of the picture
+    object_view_open: bool = True  # not folded up
+    object_view_details: bool = False  # all the facts, not only the main ones
     planet_lines: bool = True  # latitude, longitude and the axis over the planet, on the Derotate tab
     # the whole night: what to make
     make_pictures: bool = True
