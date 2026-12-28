@@ -103,7 +103,7 @@ the recording: rest the pointer on it to read what.
 Click a block to see the recording. Drag over several, or hold Ctrl and click, to choose them for derotation or an animation.
 Long breaks are folded together.
 
-What was made of several recordings has its own thin row below the blocks, **Made of them**: a bar from the first to the last
+What was made of several recordings has its own thin row below the blocks, **Results**: a bar from the first to the last
 recording that went into a derotated picture, a mosaic, a colour picture from filters or an animation. Rest the pointer on a
 bar to read which recordings it was made of. Click it to see the picture, to change it on the **Sharpen** and **Colour** tabs
 and to save it. An animation plays on the **Animate** tab. The bars are there again when you open the night another day.
@@ -402,8 +402,8 @@ The pieces of a long recording lie on one pile. Click the pile to lay them out, 
 
 Click one to look at it in a window of its own: a picture can be zoomed, an animation plays. ◀ and ▶ (the arrow keys) go on to
 the others.
-**Change it …** opens a picture on the **Sharpen** tab, **To the Animate tab** does the same for an animation, **To the
-Derotate tab** for a piece of a long recording, and **Open in another program** gives the file to the program your computer has
+**Edit on the Sharpen tab** opens the picture there, **Open on the Animate tab** does the same for an animation and **Open on
+the Derotate tab** for a piece of a long recording. **Open in another program** gives the file to the program your computer has
 for it.
 
 ### Save

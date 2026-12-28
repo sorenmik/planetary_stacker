@@ -525,12 +525,12 @@ def test_the_pieces_of_a_long_recording_among_what_is_finished(app, window, tmp_
     for k in (1, 2):
         w.show_finished(items[k][0])
         v = w._viewer
-        assert pump(app, 1, v.view.has_picture) and v.work_b.isEnabled() and v.work_b.text() == "To the Derotate tab"
+        assert pump(app, 1, v.view.has_picture) and v.work_b.isEnabled() and v.work_b.text() == "Open on the Derotate tab"
         v.work_b.click()
         assert pump(app, 1, lambda: w.singles.shown is not None and w.singles.shown.number == k), w.log.toPlainText()
         assert w.tab is w.derotate and f"Piece {k + 1} of 3" in w.view.title
     w.show_finished(items[3][0])
-    assert w._viewer.work_b.text() == "Change it …" and w._viewer.work_b.isEnabled()
+    assert w._viewer.work_b.text() == "Edit on the Sharpen tab" and w._viewer.work_b.isEnabled()
     w._viewer.close()
     assert ready(app, w)
 

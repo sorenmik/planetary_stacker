@@ -41,7 +41,7 @@ class Viewer(QDialog):
         self.next_b.setAccessibleName("The next one")
         self.name = QLabel("")
         self.name.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.work_b = button("Change it …", "", self._work_on)
+        self.work_b = button("Edit on the Sharpen tab", "", self._work_on)
         self.other_b = button("Open in another program", "Open the file with the program your computer has for it.",
                               lambda: self._open(self.file()))
         self.folder_b = button("Open the folder", "Show the folder with the results.", lambda: self._open(self.file().parent))
@@ -95,7 +95,7 @@ class Viewer(QDialog):
         self.back_b.setEnabled(self.at > 0)
         self.next_b.setEnabled(self.at < len(self.items) - 1)
         piece = backend.piece_number(file) is not None
-        self.work_b.setText("To the Animate tab" if film else "To the Derotate tab" if piece else "Change it …")
+        self.work_b.setText("Open on the Animate tab" if film else "Open on the Derotate tab" if piece else "Edit on the Sharpen tab")
         tip(self.work_b, "Play it on the Animate tab, where you can create another one." if film else
             "Show this piece on the Derotate tab, with its noise, its finest detail and how much it counts in the sum." if piece
             else "Open it on the Sharpen tab, to change its sharpening and its colours.")

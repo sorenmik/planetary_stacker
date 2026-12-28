@@ -417,7 +417,7 @@ class Timeline(QWidget):
         if self.made:
             p.setFont(little)
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QPointF(6, low + 3 + p.fontMetrics().ascent()), "Made of them")
+            p.drawText(QPointF(6, low + 3 + p.fontMetrics().ascent()), "Results")
         if self._axis is None:
             p.setFont(big)
             p.setPen(QColor(theme.MUTED))
