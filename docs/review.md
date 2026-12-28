@@ -17,7 +17,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C: measuring and stacking | 15 | 13 |
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 14 |
-| G: geometry, recordings and files | 12 | 5 |
+| G: geometry, recordings and files | 12 | 6 |
 | V: the window's code | 19 | 17 |
 
 ## W: using the window
@@ -169,7 +169,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | G3 | Medium | Derotating Saturn leaves rows of light and dark dots along the edges of the rings and of the shadow on the globe, up to 9 % of the brightness | done |
 | G4 | Medium | "Mirrored" and north that the user typed can be overruled when several stacks are derotated | done |
 | G5 | Medium | A wrong time on the first or the last frame is not noticed. The planet is then derotated for the wrong moment | done |
-| G6 | Medium | A recording with "dark" anywhere in its name is used as a dark frame: "Moon-dark-side.ser" spoils "Moon-limb.ser" | open |
+| G6 | Medium | A recording with "dark" anywhere in its name is used as a dark frame: "Moon-dark-side.ser" spoils "Moon-limb.ser" | done |
 | G7 | Low | When an equatorial mount flips during a recording, the jump of north by 180° is read as an even turn | open |
 | G8 | Low | Some forms of date and time in FireCapture's settings files are not understood, and nothing says so | open |
 | G9 | Low | A SER file whose header names half as many frames as it holds is read as another type of pixels | open |

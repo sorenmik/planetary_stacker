@@ -96,6 +96,12 @@ def object_of(text: str | None) -> str | None:
     return "moon" if any(w in _LUNAR for w in words) else None
 
 
+def kind_in_name(name: str) -> str | None:
+    """"flat" or "dark" when a file's name says that the recording is one. (The dark side of the Moon is a picture.)"""
+    words = set(re.findall(r"[a-z]+", re.sub(r"dark[\W_]*(side|limb|half|part|spots?)", "", name.lower())))
+    return next((k for k in ("flat", "dark") if words & {k, k + "s", "master" + k}), None)
+
+
 _FILTERS = (
     (r"CH4|METHAN\w*|89\d\s*NM|889", "CH4"), (r"H[\s_-]?(A|ALPHA|Α)|HALPHA|656(\.\d+)?\s*NM", "Ha"),
     (r"CA[\s_-]?[KH]|CALCIUM|393", "CaK"),

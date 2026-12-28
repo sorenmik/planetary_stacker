@@ -24,6 +24,7 @@ import cv2
 import numpy as np
 
 from ..jobs import Job
+from .names import kind_in_name
 from .recording import Recording, RecordingError, is_recording, looks_like_bayer, open_recording
 from .sidecar import _read_text, candidates, parse_settings
 
@@ -218,8 +219,7 @@ def kind_of(path: Path) -> str:
             if kind := side.meta.get_value("kind"):
                 return kind
             break
-    words = set(re.findall(r"[a-z]+", path.stem.lower()))
-    return next((k for k in ("flat", "dark") if words & {k, k + "s", "master" + k}), "light")
+    return kind_in_name(path.stem) or "light"
 
 
 def _folders(path: Path) -> list[Path]:
@@ -382,6 +382,12 @@ def _useless(master: np.ndarray, kind: str) -> str | None:
     level = float(np.median(master))
     if kind == "dark" and level > 0.25:
         return "it is not dark: was the telescope covered?"
+    if kind == "dark":  # (even all over, but for single hot pixels and columns: they are gone in the median of small areas)
+        h, w = master.shape[:2]
+        grey = np.asarray(master if master.ndim == 2 else master.mean(axis=2), np.float32)
+        areas = cv2.medianBlur(cv2.resize(grey, (max(1, w // 8), max(1, h // 8)), interpolation=cv2.INTER_AREA), 3)
+        if float(areas.max()) > level + 0.1:
+            return "it shows a picture and not the dark"
     if kind == "flat" and level < 0.05:
         return "it is too dark"
     if kind == "flat" and float((master > 0.98).mean()) > 0.01:

@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 from ..model import SOURCES, Meta
-from .names import object_of, sensor_of
+from .names import kind_in_name, object_of, sensor_of
 
 SER_HEADER = 178
 SER_COLOURS = {0: None, 8: "RGGB", 9: "GRBG", 10: "GBRG", 11: "BGGR", 100: "RGB", 101: "BGR"}
@@ -507,11 +507,7 @@ def _complete(rec: Recording) -> None:
             if "object" not in m:
                 m.put("object", object_of(folder), "assumed")
     if "kind" not in m:
-        words = set(re.findall(r"[a-z]+", rec.path.stem.lower()))
-        for kind in ("flat", "dark"):
-            if words & {kind, kind + "s", "master" + kind}:
-                m.put("kind", kind, "assumed")
-        m.put("kind", "light", "assumed")
+        m.put("kind", kind_in_name(rec.path.stem) or "light", "assumed")
 
 
 def utc_text(t: float) -> str:

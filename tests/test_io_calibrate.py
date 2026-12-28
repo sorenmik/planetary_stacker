@@ -180,6 +180,18 @@ def test_one_that_is_no_flat_or_no_dark(tmp_path):
     assert cal is None and any("over-exposed" in x for x in why) and any("telescope covered" in x for x in why)
 
 
+def test_a_picture_is_not_taken_for_a_dark(tmp_path):
+    """Its name says dark, but it shows something: taken out of the recording it would leave a hole."""
+    p, _ = night(tmp_path)
+    (dark,) = tmp_path.glob("*dark.ser")
+    with open_recording(p) as light:
+        write_ser(dark, [light.raw(i) for i in range(5)], times=[T0 + 0.1 * i for i in range(5)])
+    cal, why = find_calibration(p)
+    assert cal.dark is None and cal.flat is not None and "shows a picture" in why[0]
+    assert calibrate.kind_of(p.with_name("Moon-dark-side.ser")) == calibrate.kind_of(p.with_name("Moon_dark limb.ser")) == "light"
+    assert calibrate.kind_of(p.with_name("Moon_dark_10ms.ser")) == calibrate.kind_of(p.with_name("darks.ser")) == "dark"
+
+
 def test_the_image_area_moved(tmp_path):
     """The area follows the planet. Without the frame log nobody knows where to; with it each frame gets its own part."""
     p, _ = night(tmp_path, light={"ROIMoves": 3})
