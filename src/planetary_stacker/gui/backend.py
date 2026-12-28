@@ -1302,7 +1302,7 @@ def nothing_to_make(plan) -> dict[str, str]:
 
 def _made_by_hand(plan) -> None:
     """Recordings that were stacked and saved in the window with the settings the batch would use are not stacked again."""
-    from ..long import same_work
+    from ..long import derotated_in, same_work
     from ..night.plan import recipe_of
     from ..pipeline import read_project_head
 
@@ -1320,7 +1320,7 @@ def _made_by_hand(plan) -> None:
             continue
         beside = {k: project.with_name(project.stem + end) for k, end in (("picture", ".png"), ("stack", "-stack.tif"))}
         p.files = {"project": project} | {k: f for k, f in beside.items() if f.exists()}
-        p.project, p.state = project, "before"
+        p.project, p.state, p.derotated = project, "before", derotated_in(project)
 
 
 def night_page(plan) -> Path | None:

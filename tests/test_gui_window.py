@@ -474,7 +474,7 @@ def test_a_click_on_what_is_finished_shows_it_in_a_window_of_its_own(app, window
 
 
 def test_the_pieces_of_a_long_recording_among_what_is_finished(app, window, tmp_path):
-    from planetary_stacker import long, pipeline
+    from planetary_stacker import pipeline
     from planetary_stacker.finish.recipe import built_in
     from planetary_stacker.io import singles
     w, s = window, window.session
@@ -492,7 +492,7 @@ def test_the_pieces_of_a_long_recording_among_what_is_finished(app, window, tmp_
         p.state, p.files = "waiting", {}
     one, pieces = s.plan.rows[0].pieces[:2]
     one.state, one.files = "done", {"picture": project.with_suffix(".png")}
-    one.notes = [f"{long.smeared(1800, 112)}{long.MADE}3 pieces, {long.TURNED}"]
+    one.derotated = True
     pieces.what, pieces.sources, pieces.state, pieces.files = "pieces", one.sources, "done", files
     w.batch_view.refresh()
     items = w.batch_view.finished.items

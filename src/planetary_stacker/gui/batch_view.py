@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..long import turned
 from .backend import piece_number
 from .widgets import BAD_RED, OK_GREEN, note, style, tip
 
@@ -55,7 +54,7 @@ def kind_of(p) -> str:
     """What a piece of the night's work gives. (A long recording is stacked in pieces: its picture is derotated too.)"""
     if p.what in KINDS:
         return p.what
-    return "derotated" if p.what == "picture" and turned(p.notes) else "single"
+    return "derotated" if p.derotated else "single"
 
 
 def around_planet(img: np.ndarray) -> np.ndarray:
@@ -527,7 +526,7 @@ class BatchView(QWidget):
             for when, f in p.pictures:
                 n = piece_number(f)
                 there.append((f, f"piece {n + 1} · {when[:5]}" if n is not None else p.what if p.what != "picture" else
-                              f"{utc_hm(p.sources[0].mid)}{' derotated' if turned(p.notes) else ''}", kind_of(p),
+                              f"{utc_hm(p.sources[0].mid)}{' derotated' if p.derotated else ''}", kind_of(p),
                               str(f.parent) if n is not None else ""))
         items = []
         for path, text, kind, pile in there[-MOST:]:

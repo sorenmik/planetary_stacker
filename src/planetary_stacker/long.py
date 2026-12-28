@@ -12,10 +12,13 @@ limb and the moons taken out first.
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
+import zipfile
 from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 
@@ -114,6 +117,22 @@ def told(notes: list[str]) -> list[str]:
 def turned(notes: list[str]) -> bool:
     """Whether the notes about a stack say that it was made of pieces of the recording, turned and added up."""
     return any(w in t for t in told(notes) for w in _TURNED)
+
+
+def derotated(info: dict) -> bool:
+    """Whether a stack is made of pieces of one recording, derotated and stacked. info: `Stack.info`. (Where derotation did not
+    help it is the best of the pieces.)"""
+    helped = (info.get("derotation") or {}).get("helped") or {}
+    return bool(info.get("pieces")) and helped.get("helped", True)
+
+
+def derotated_in(project: Path | None) -> bool:
+    """The same for a project file, without reading its pictures."""
+    try:
+        with np.load(project, allow_pickle=False) as z:
+            return derotated(json.loads(str(z["head"]))["info"])
+    except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile):
+        return False
 
 
 def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: float, job: Job | None = None,

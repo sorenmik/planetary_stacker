@@ -133,6 +133,7 @@ class Piece:
     files: dict[str, Path] = field(default_factory=dict)
     project: Path | None = None  # the stack for the pieces made from it, kept or not
     notes: list[str] = field(default_factory=list)
+    derotated: bool = False  # a picture of one long recording, made of its pieces
     detail: float | None = None  # the finest detail that is real, arcsec (px when `detail_px`)
     detail_px: bool = False
     took: float = 0.0  # seconds

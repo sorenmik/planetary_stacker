@@ -16,6 +16,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from ..io import singles
+from ..long import derotated_in, turned
 from ..model import FinishSettings, StackSettings
 from .items import DARK, FLAT
 from .plan import PIECES, WORK, Piece, Plan, recipe_of, stacking_of
@@ -221,6 +222,7 @@ class State:
             "what": p.what, "title": p.title, "sources": [i.path.name for i in p.sources],
             "files": {k: self._name(f) for k, f in p.files.items()}, "project": self._name(project) if project else None,
             "made": time.time(), "seconds": round(p.took, 1), "notes": p.notes, "detail": p.detail, "detail_px": p.detail_px,
+            "derotated": p.derotated,
             "without": p.without, **({"finish": p.finish.to_json()} if p.finish is not None else {})}
         self.working = None
         self.save()
@@ -246,6 +248,8 @@ class State:
             return False
         p.files, p.project = there, project
         p.notes, p.detail, p.detail_px = list(rec.get("notes", [])), rec.get("detail"), bool(rec.get("detail_px"))
+        p.derotated = bool(rec["derotated"] if "derotated" in rec else  # (older versions did not write it down)
+                           p.what == "picture" and (turned(p.notes) or derotated_in(project)))
         p.took, p.without = float(rec.get("seconds") or 0.0), list(rec.get("without", []))
         p.finish = FinishSettings.from_json(rec["finish"]) if rec.get("finish") else None
         p.state = "before"

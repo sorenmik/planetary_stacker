@@ -29,7 +29,7 @@ from pathlib import Path
 from ..io.save import below, full_text, is_full
 from ..jobs import Job, Stopped
 from ..io.singles import Singles
-from ..long import SAID, told
+from ..long import SAID, derotated, told
 from ..model import FinishSettings, Stack
 from ..finish import ai
 from . import judge
@@ -216,7 +216,7 @@ class _Run:
             return False  # (the others were not kept: the older one with fewer in it stays)
         self.again.add(id(p))
         self.report.before.remove(p)
-        p.files, p.notes = {}, []
+        p.files, p.notes, p.derotated = {}, [], False
         return True
 
     def _state(self, p: Piece) -> State:
@@ -492,6 +492,7 @@ class _Run:
         for i in p.sources if p.what == "picture" else ():
             i.problems += problems
         p.notes += [*problems, *notes, *picture.info.get("notes", [])]
+        p.derotated = p.what == "picture" and derotated(stack.info)
         p.detail = picture.detail_arcsec if picture.detail_arcsec and math.isfinite(picture.detail_arcsec) else None
         p.detail_px = not stack.scale
         p.finish = recipe.finish if p.what == "picture" else None

@@ -952,6 +952,41 @@ def test_a_stack_made_by_hand_from_before_the_pieces_were_kept(folder, fakes, mo
     assert not backend.run_plan(backend.make_plan(scan_folder(folder), wanted), Job(), lambda e: None).made
 
 
+@pytest.mark.parametrize("by_hand", [True, False])
+def test_a_long_recording_is_called_derotated(folder, fakes, by_hand):
+    """Stacked in the window or by the batch, the picture is known to be derotated: at once, after the batch, and with the list
+    of an older version, which did not say it."""
+    from planetary_stacker.gui import backend
+    from planetary_stacker.gui.batch_view import kind_of
+    from planetary_stacker.gui.settings import Settings
+    path = record(folder, T0, 1800, frames=4000)
+    out, fakes.pieces, wanted = folder / "stacked", 4, Settings(make_pieces=True, make_long_animation=False)
+    if by_hand:
+        out.mkdir()
+        stack, _notes = fakes.stack_file(path, None, Job())
+        pipeline.save_project(out / "mine.stacker", stack, recipe_of(scan_folder(folder).recordings[0]), [path])
+
+    def kinds():
+        plan = backend.make_plan(scan_folder(folder), wanted)
+        return plan, [kind_of(p) for p in plan.pieces if p.ended]
+    plan, now = kinds()
+    assert now == ["derotated"] * by_hand
+    backend.run_plan(plan, Job(), lambda e: None)
+    assert [kind_of(p) for p in plan.pieces] == ["derotated", "single"] and kinds()[1] == ["derotated", "single"]
+    listed = out / FILE
+    d = json.loads(listed.read_text(encoding="utf-8"))
+    for m in d["made"].values():
+        del m["derotated"]
+        m["notes"] = []
+    listed.write_text(json.dumps(d), encoding="utf-8")
+    assert kinds()[1] == ["derotated", "single"] and len(fakes.stacked) == 1
+
+
+def test_the_best_piece_alone_is_not_called_derotated():
+    helped = {"derotation": {"helped": {"helped": False}}}
+    assert long.derotated({"pieces": 17}) and not long.derotated({"pieces": 17, **helped}) and not long.derotated({})
+
+
 def test_a_long_recording_that_could_not_be_cut(folder, fakes):
     """Clouds, or no outline: it is stacked in one go. That is said, and it is not stacked again and again."""
     record(folder, T0, 1800, frames=4000)
