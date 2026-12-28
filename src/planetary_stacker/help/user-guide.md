@@ -246,7 +246,8 @@ warns when a version shows more than the frames contain.
   is in blue.
 * **Strength of the colours**: from grey to strong.
 * **Black and white**: **Black** and **White** say what becomes black and white. **Middle tones** makes the dark parts brighter
-  without burning out the bright ones.
+  without burning out the bright ones. By itself the program takes the sky for black, or a shadow on the Moon. A plain in full
+  sunlight has neither, and is left as bright as it is. If it looks flat, as it does in haze, raise **Black** a little.
 * **Contrast**: **Local contrast** lifts belts and plains. **Even the edge** makes the darker edge of a planet or of the Sun as
   bright as the middle.
 * **The Moon** (only for the Moon): **Dark side** lifts the ground along the line between day and night.

@@ -63,7 +63,7 @@ class ColourTab(Tab):
         self.hist.moved.connect(lambda b, w: self._ends(b, w))
         c.add(self.hist)
         self.black = AutoSpin(-10, 100, "What becomes black, in percent of the camera's full scale. Auto: the sky beside the "
-                                        "planet.", step=0.1, decimals=2,
+                                        "planet, or a shadow on the Moon.", step=0.1, decimals=2,
                               suffix=" %")
         self.black.changed.connect(self._black)
         c.field("Black", self.black)
