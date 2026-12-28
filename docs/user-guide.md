@@ -658,6 +658,10 @@ grey, the program was started from its source code without the Python package `w
 
 Everything important works without the window too, for scripts and for computers without a screen.
 
+In the Windows download the commands belong to `planetary-stacker-cli.exe` in the program's folder: write
+`planetary-stacker-cli.exe stack video.ser` where this page says `planetary-stacker stack video.ser`. The other program,
+`planetary-stacker.exe`, opens the window and writes nothing into the terminal. In the Linux download one program does both.
+
 | Command | What it does |
 |---|---|
 | `planetary-stacker` | Open the window |
