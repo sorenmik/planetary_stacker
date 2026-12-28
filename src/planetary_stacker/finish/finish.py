@@ -288,7 +288,8 @@ class Finisher:
         p["img"], p["a"], p["b"] = img, a, b
         p["certainty"] = detail_.certainty(ra.mean(axis=2), rb.mean(axis=2), window, d.detail_px)
         p["means"] = np.array([float(img[..., c][lit].sum()) for c in range(nc)])
-        p["means_noise"] = np.array([0.5 * float((a[..., c][lit] - b[..., c][lit]).std()) * lit.sum() for c in range(nc)])
+        p["means_noise"] = (np.array([0.5 * float((a[..., c][lit] - b[..., c][lit]).std()) * lit.sum() for c in range(nc)])
+                            if lit.any() else np.zeros(nc))  # (a black picture)
         # where sharpening is done: the object and a little around it, not the empty sky (it holds only noise)
         grow = int(max(4, 2 * guess))
         near = cv2.dilate(lit.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
