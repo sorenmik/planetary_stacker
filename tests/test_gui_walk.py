@@ -755,3 +755,31 @@ def test_by_hand_what_would_change_nothing_is_grey(app, window):
     w.sharpen.start_choosing()
     assert w.sharpen.what.button("sharpness").isEnabled()
     w.sharpen.stop_choosing()
+
+
+
+
+def held_back(monkeypatch, name: str) -> threading.Event:
+    """This part of the work waits until the event is set."""
+    from planetary_stacker.gui import backend
+    go, real = threading.Event(), getattr(backend, name)
+
+    def slow(*a, **kw):
+        assert go.wait(30)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(backend, name, slow)
+    return go
+
+
+def test_a_control_moved_while_it_is_stacked_counts(app, window, night, monkeypatch):
+    w, s, go = window, window.session, held_back(monkeypatch, "stack")
+    p = s.current
+    w.run_this()
+    assert pump(app, 1, lambda: p.key in s.working)
+    s.change("Sharpness", finish={"strength": 1.0})
+    go.set()
+    assert pump(app, 1, lambda: p.after is not None) and ready(app, w)
+    assert p.picture.settings.strength == 1.0 and w.unsaved() == [p], "its file was written with the older settings"
+    s.save(p)
+    assert ready(app, w) and not w.unsaved() and len(list(night.glob("stacked/*.stacker"))) == 2

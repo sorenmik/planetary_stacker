@@ -663,6 +663,7 @@ class Session(QObject):
             if files:
                 p.saved_finish = finish
                 self._saved[p.key] = (signature, list(files))
+            self._moved_since(p, finish)
             self._tell_stack(p, files)
             if stack.info.get("impacts"):
                 self.impact.emit(p, stack.info["impacts"])
@@ -708,6 +709,15 @@ class Session(QObject):
             return [replace(st, info={**st.info, "name": p.path.stem if p.path is not None else p.title})
                     for st, p in zip(out, of)]
         return out
+
+    def _moved_since(self, p: Piece, finish: FinishSettings) -> None:
+        """A picture made with `finish` has come: a control may have been moved while it was made."""
+        if p.finish_settings != finish:
+            p.unsaved = True
+            if p is self.current:
+                self.refinish()
+            else:
+                p.picture = None  # (made when it is shown)
 
     def _took_first(self, p: Piece, image: np.ndarray) -> None:
         if p.stack is None:
