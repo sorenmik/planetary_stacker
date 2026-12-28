@@ -104,20 +104,32 @@ class Store:
     def __init__(self, folder: str | Path) -> None:
         self.folder = Path(folder)
 
+    def _files(self) -> list[tuple[Path, Recipe]]:
+        """Every recipe with its file. Files that cannot be read are left out."""
+        out = []
+        for p in sorted(self.folder.glob("*.json")) if self.folder.is_dir() else ():
+            try:
+                out.append((p, read(p)))
+            except (OSError, ValueError, TypeError):
+                continue
+        return out
+
     def _path(self, name: str) -> Path:
+        """The file that holds the recipe of this name, else a free one: "Jupiter 2x/3x" and "Jupiter 2x+3x" would get the
+        same file, on Windows "Mars" and "mars" too."""
+        for p, r in self._files():
+            if r.name == name:
+                return p
         safe = re.sub(r"[^\w\-. ]+", "_", name.strip()).strip(". ") or "recipe"
-        return self.folder / f"{safe}.json"
+        path, n = self.folder / f"{safe}.json", 1
+        while path.exists():
+            n += 1
+            path = self.folder / f"{safe} {n}.json"
+        return path
 
     def all(self) -> list[Recipe]:
         """The saved recipes, by name. Files that cannot be read are left out."""
-        out = []
-        if self.folder.is_dir():
-            for p in sorted(self.folder.glob("*.json")):
-                try:
-                    out.append(read(p))
-                except (OSError, ValueError, TypeError):
-                    continue
-        return sorted(out, key=lambda r: r.name.lower())
+        return sorted((r for _, r in self._files()), key=lambda r: r.name.lower())
 
     def save(self, recipe: Recipe) -> Path:
         """Kept under its name; one of the same name is replaced."""

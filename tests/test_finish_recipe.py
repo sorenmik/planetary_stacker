@@ -27,6 +27,17 @@ def test_a_recipe_comes_back_from_its_file(tmp_path):
     assert store.delete(r.name) and not store.delete(r.name) and store.all() == []
 
 
+def test_recipes_with_nearly_the_same_name_keep_their_own_files(tmp_path):
+    store, names = Store(tmp_path), ["Jupiter 2x/3x", "Jupiter 2x+3x", "Mars", "mars", "★", "☆"]
+    for i, name in enumerate(names):
+        store.save(Recipe(name, "jupiter", finish=FinishSettings(strength=i / 10)))
+    assert {r.name: r.finish.strength for r in store.all()} == {name: i / 10 for i, name in enumerate(names)}
+    path = store.save(Recipe("mars", "jupiter", finish=FinishSettings(strength=0.9)))  # the same name: replaced, not added
+    assert len(store.all()) == 6 and store.get("mars").finish.strength == 0.9 and store.get("Mars").finish.strength == 0.2
+    path.rename(tmp_path / "from a friend.json")  # a recipe's file may have any name
+    assert store.delete("mars") and not store.delete("mars") and store.get("Mars") and len(store.all()) == 5
+
+
 def test_the_best_recipe_for_object_telescope_and_camera(tmp_path):
     store = Store(tmp_path)
     assert store.best("jupiter", "C8", "ASI462MC").built_in  # nothing saved: the program's own
