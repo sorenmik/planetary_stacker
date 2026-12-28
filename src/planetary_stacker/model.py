@@ -182,9 +182,12 @@ class Stack:
     def save(self, path: str | Path) -> Path:
         path = Path(path)
         part = path.with_name(path.name + ".part")
-        with open(part, "wb") as f:
-            np.savez(f, head=np.array(json.dumps(self.head())), **{k: getattr(self, k) for k in self.ARRAYS})
-        part.replace(path)
+        try:
+            with open(part, "wb") as f:
+                np.savez(f, head=np.array(json.dumps(self.head())), **{k: getattr(self, k) for k in self.ARRAYS})
+            part.replace(path)
+        finally:
+            part.unlink(missing_ok=True)  # (the disk is full: half a file would keep it so)
         return path
 
     @classmethod

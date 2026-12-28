@@ -50,6 +50,26 @@ def test_a_damaged_project_file_is_one_plain_error(tmp_path):
         assert not derotated_in(path) and not singles.lost(path)
 
 
+def test_a_full_disk_is_left_without_half_a_file(tmp_path, monkeypatch):
+    import zipfile
+
+    from planetary_stacker.finish.recipe import Recipe
+    from planetary_stacker.pipeline import save_project
+
+    def full(*_a, **_k):
+        raise OSError(28, "No space left on device")
+
+    a = np.zeros((20, 30), np.float32)
+    s = Stack(a, a, a, a)
+    monkeypatch.setattr(zipfile.ZipFile, "writestr", full)  # (the stack is written, what belongs to it is not)
+    with pytest.raises(OSError, match="No space"):
+        save_project(tmp_path / "x.stacker", s, Recipe("a"), [])
+    monkeypatch.setattr(np, "savez", lambda f, **_k: f.write(b"half") and full())
+    with pytest.raises(OSError, match="No space"):
+        save_project(tmp_path / "x.stacker", s, Recipe("a"), [])
+    assert not list(tmp_path.iterdir())
+
+
 def test_settings_of_a_newer_version_are_read():
     assert FinishSettings.from_json(FinishSettings(strength=0.5).to_json() | {"new": 1}).strength == 0.5
     assert StackSettings.from_json({"percent": 5, "new": 1}).percent == 5

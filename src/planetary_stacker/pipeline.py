@@ -286,12 +286,15 @@ def save_project(path: Path, stack: Stack, recipe, sources: Sequence[Path], pict
         "picture_info": picture.info if picture else {}, **(extra or {}),
     }
     part = path.with_name(path.name + ".part")
-    stack.save(part)
-    with zipfile.ZipFile(part, "a") as z:
-        z.writestr("project.json", json.dumps(head, default=str, indent=1))
-        if stack.singles is not None:
-            stack.singles.write(z)
-    part.replace(path)
+    try:
+        stack.save(part)
+        with zipfile.ZipFile(part, "a") as z:
+            z.writestr("project.json", json.dumps(head, default=str, indent=1))
+            if stack.singles is not None:
+                stack.singles.write(z)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)  # (the disk is full: half a file would keep it so)
     return path
 
 
