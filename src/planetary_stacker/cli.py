@@ -406,9 +406,9 @@ def _store():
 def _recipe(a: argparse.Namespace, path: Path):
     from . import pipeline
     if getattr(a, "recipe", None):
-        from .finish.recipe import Recipe
+        from .finish.recipe import read
         try:
-            recipe = Recipe.from_json(json.loads(Path(a.recipe).read_text(encoding="utf-8")))
+            recipe = read(a.recipe)
         except (AttributeError, TypeError, ValueError) as e:
             raise Problem(f"{a.recipe} is not a recipe, or damaged") from e
         except OSError as e:

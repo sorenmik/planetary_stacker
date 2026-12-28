@@ -310,6 +310,21 @@ def test_every_command_uses_the_recipe_that_the_user_saved(monkeypatch, tmp_path
         assert main.main([str(w) for w in words]) == 1 and seen == [33], words
 
 
+def test_a_recipe_file_is_read_as_the_window_reads_it(monkeypatch, tmp_path):
+    """One of the first version: "off" was what every recipe said about derotation, and nobody had chosen it."""
+    import json
+
+    from planetary_stacker import pipeline
+    seen, recipe = [], tmp_path / "mine.json"
+    monkeypatch.setattr(pipeline, "process_recording", lambda _path, r, *_, **_k: seen.append(r.stack.derotate) or 1 / 0)
+    video = _small_recording(tmp_path / "a.ser")
+    for version, derotate in (({}, "auto"), ({"version": 2}, "off")):
+        recipe.write_text(json.dumps({**version, "name": "Mine", "stack": {"derotate": "off"}}), encoding="utf-8")
+        with pytest.raises(ZeroDivisionError):
+            main.main(["stack", str(video), "--recipe", str(recipe)])
+        assert seen.pop() == derotate
+
+
 def test_what_an_old_code_page_lacks_is_written_in_plain_letters():
     text = "10 stacks → 3 derotated, 0.55″, ≥ 2 · 5 × ☂"
     assert text.encode("cp1252", "planetary-stacker-plain").decode("cp1252") == \

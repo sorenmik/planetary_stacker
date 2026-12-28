@@ -90,6 +90,14 @@ def _same(a: str | None, b: str | None) -> bool:
     return bool(a) and bool(b) and a.strip().lower() == b.strip().lower()
 
 
+def read(path: str | Path) -> Recipe:
+    """A recipe that was saved, also by an older version. Something else is a ValueError, TypeError or AttributeError."""
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    if d.get("version", 1) < VERSION and (d.get("stack") or {}).get("derotate") == "off":
+        d["stack"]["derotate"] = "auto"  # (there was no "auto" when it was saved, and "off" was the usual)
+    return Recipe.from_json(d)
+
+
 class Store:
     """The user's recipes: one JSON file each, in `folder` (made when the first is saved)."""
 
@@ -106,10 +114,7 @@ class Store:
         if self.folder.is_dir():
             for p in sorted(self.folder.glob("*.json")):
                 try:
-                    d = json.loads(p.read_text(encoding="utf-8"))
-                    if d.get("version", 1) < VERSION and (d.get("stack") or {}).get("derotate") == "off":
-                        d["stack"]["derotate"] = "auto"  # (there was no "auto" when it was saved, and "off" was the usual)
-                    out.append(Recipe.from_json(d))
+                    out.append(read(p))
                 except (OSError, ValueError, TypeError):
                     continue
         return sorted(out, key=lambda r: r.name.lower())
