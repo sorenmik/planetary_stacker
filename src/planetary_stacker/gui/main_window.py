@@ -528,6 +528,13 @@ class MainWindow(QMainWindow):
             self.open_folder_dialog()
 
     def _open_stack(self, path: Path) -> None:
+        there = self.session.pieces.get(str(path))
+        if there is not None and (there.unsaved or path.suffix.lower() == backend.PROJECT):
+            # (a second time: what was changed stays. A picture of another program may have been written anew)
+            self.session.show(there.key)
+            self.log_line(f"{path.name} is open already")
+            return
+
         def run(_job):
             stack, recipe, head = backend.open_stack(path)
             return stack, recipe, head
@@ -546,6 +553,8 @@ class MainWindow(QMainWindow):
                 p.given, p.night_look = recipe.finish, True
             if self.stage.currentWidget() is self.start_page:
                 self._tab_changed()
+            if self.session.current_key == p.key:  # (read again)
+                self.session.current_key = ""
             self.session.show(p.key)
             self.log_line(f"{path.name} opened: it can be changed and saved under a new name")
             if path.suffix.lower() != backend.PROJECT:

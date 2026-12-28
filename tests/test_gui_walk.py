@@ -5,6 +5,7 @@ import shutil
 import threading
 import time
 
+import cv2
 import numpy as np
 import pytest
 
@@ -300,7 +301,15 @@ def test_a_picture_opened_from_its_file_keeps_its_name_and_says_what_it_is(app, 
         v.run_this()  # (key R: there is no recording to stack)
         assert "made already" in v.view.said
         v.session.change("Gamma", finish={"gamma": 0.8})
-        assert v.unsaved() == [v.session.current]
+        assert ready(app, v) and v.unsaved() == [v.session.current]
+        v.open_paths([str(mine)])  # (dropped on the window a second time)
+        assert ready(app, v) and v.unsaved() == [v.session.current] and v.session.current.finish_settings.gamma == 0.8
+        other = tmp_path / "of another program.png"
+        cv2.imwrite(str(other), np.full((60, 60), 90, np.uint8))
+        for _ in range(2):
+            v.open_paths([str(other)])
+            assert ready(app, v) and v.session.current.after is not None
+        v.session.show(str(mine))
         v.undo()
         assert ready(app, v) and not v.unsaved()
     finally:
