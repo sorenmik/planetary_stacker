@@ -239,6 +239,17 @@ def test_colours_are_only_written_into_key_pictures(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["webp", "gif", "apng", "png", "mp4", "webm"])
+def test_the_window_knows_every_kind_as_an_animation(tmp_path, kind):
+    from planetary_stacker.gui import backend
+    if kind not in [f.key for f in save.available()]:
+        pytest.skip("this computer cannot write it")
+    path = save.save_animation(tmp_path / "a", pictures(3), [(i, 0.1) for i in range(3)], kind)
+    assert backend.is_film(path)
+    if kind == "png":
+        assert not any(backend.is_film(p) for p in path.iterdir())
+
+
+@pytest.mark.parametrize("kind", ["webp", "gif", "apng", "png", "mp4", "webm"])
 def test_stopped_at_the_last_picture_leaves_nothing(tmp_path, kind):
     """Stopped is not raised with the finished film left behind under its real name."""
     if kind in ("mp4", "webm") and not save.can_write_video():

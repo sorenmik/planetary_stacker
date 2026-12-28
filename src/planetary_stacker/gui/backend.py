@@ -1284,6 +1284,9 @@ FILMS = (".webp", ".gif", ".apng", ".mp4", ".webm")
 
 def is_film(path: Path) -> bool:
     """A saved animation, not a single picture. (One saved as pictures is a folder.)"""
+    if path.suffix.lower() == ".png" and path.is_file():  # (an APNG has the same name, and tells it before its first picture)
+        with open(path, "rb") as f:
+            return b"acTL" in f.read(4096).partition(b"IDAT")[0]
     return path.is_dir() or path.suffix.lower() in FILMS
 
 

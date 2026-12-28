@@ -16,7 +16,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 2 |
 | F: sharpening, colour, the Sun | 16 | 16 |
-| A: animations and mosaics | 17 | 7 |
+| A: animations and mosaics | 17 | 8 |
 | G: geometry, recordings and files | 12 | 4 |
 | V: the window's code | 19 | 0 |
 
@@ -129,7 +129,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | A5 | Medium | Two mosaics chosen together lose tiles: the same number is taken for the same tile | done |
 | A6 | Medium | After the Moon's maps have been fetched, the program says that they are missing until it is started again | done |
 | A7 | Medium | For the Moon the Animate tab says 10 pictures, and 37 are made | done |
-| A8 | Medium | An animation saved as APNG is shown as a still picture | open |
+| A8 | Medium | An animation saved as APNG is shown as a still picture | done |
 | A9 | Medium | A large mosaic does not look at how much memory is free | open |
 | A10 | Low | With as many red as green and blue recordings, chance decides which filter is animated | open |
 | A11 | Low | The steadying of an animation is wrong when its first recording has another image scale | open |
