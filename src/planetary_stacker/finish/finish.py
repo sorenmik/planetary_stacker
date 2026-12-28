@@ -748,32 +748,40 @@ class Finisher:
         """Six versions of the picture that differ in one thing, for choosing by eye: `what` is "sharpness", "noise",
         "contrast" or "colour"; `around` the settings to vary; `spread` how far apart they are (1: far, for the first click;
         0.4: close, for the second). Each has a label in plain words; the label and `picture.info["past_agreement"]` say
-        when a version shows more than the two halves agree on."""
+        when a version shows more than the two halves agree on. Every number is one that its control can show. Where a control
+        stands at its end there are fewer than six: nothing goes further."""
+        from .ai import _shown
         s = around or FinishSettings()
         here = self.finish(s)  # (its gamma: "auto" is another one on the Sun)
         steps = (-1.0, -0.5, 0.0, 0.5, 1.0, 1.5)
         out = []
+
+        def fit(name: str, value: float, lo: float, hi: float) -> float:
+            return _shown(name, float(np.clip(value, lo, hi)))
+
         for i, t in enumerate(steps):
             if what == "sharpness":
-                v = replace(s, strength=float(np.clip(s.strength + 0.5 * spread * t, -1.5, 1.5)))
+                v = replace(s, strength=fit("strength", s.strength + 0.5 * spread * t, -1, 1))
                 label = ("Softest", "Softer", "As it is", "Sharper", "Much sharper", "Sharpest")[i]
                 if s.auto and abs(v.strength) < 0.02:
                     label = "As far as the two halves agree"
             elif what == "noise":
-                v = replace(s, denoise=float(np.clip(s.denoise * 2.0 ** (-spread * t), 0.0, 4.0)) if s.denoise > 0
-                            else max(0.0, 0.5 * spread * -t))
+                v = replace(s, denoise=fit("denoise", s.denoise * 2.0 ** (-spread * t) if s.denoise > 0 else -0.5 * spread * t,
+                                           0, 2))
                 label = ("Smoothest", "Smoother", "As it is", "Grainier", "Much grainier", "No noise taken out")[i]
                 if i == 5:
                     v = replace(s, denoise=0.0)
             elif what == "contrast":
-                v = replace(s, local_contrast=float(np.clip(s.local_contrast + 0.3 * spread * t, 0.0, 1.0)),
-                            gamma=float(np.clip(here.settings.gamma * (1 - 0.12 * spread * t), 1.0, 3.2)))
+                v = replace(s, local_contrast=fit("local_contrast", s.local_contrast + 0.3 * spread * t, 0, 1),
+                            gamma=fit("gamma", here.settings.gamma * (1 - 0.12 * spread * t), 0.4, 5))
                 label = ("Flattest", "Flatter", "As it is", "More contrast", "Much more contrast", "Strongest contrast")[i]
             elif what == "colour":
-                v = replace(s, saturation=float(np.clip(s.saturation * (1 + 0.3 * spread * t), 0.0, 3.0)))
+                v = replace(s, saturation=fit("saturation", s.saturation * (1 + 0.3 * spread * t), 0, 2.5))
                 label = ("Palest", "Paler", "As it is", "More colour", "Much more colour", "Strongest colour")[i]
             else:
                 raise ValueError(f"versions of what? {what!r}: sharpness, noise, contrast or colour")
+            if t != 0 and (v == s or any(v == w for _, w, _ in out)):
+                continue
             v, pic = (s, here) if t == 0 else (v, self.finish(v))
             if pic.info.get("past_agreement"):
                 label += ": past what the two halves agree on"

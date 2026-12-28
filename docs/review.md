@@ -15,7 +15,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W: using the window | 26 | 24 |
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 2 |
-| F: sharpening, colour, the Sun | 16 | 12 |
+| F: sharpening, colour, the Sun | 16 | 13 |
 | A: animations and mosaics | 17 | 0 |
 | G: geometry, recordings and files | 12 | 0 |
 | V: the window's code | 19 | 0 |
@@ -87,7 +87,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F8 | Medium | On the Sun a typed **Blur** means something else than the one that is shown | done |
 | F9 | Medium | The copied **White point** is wrong when **Black point** is automatic and **White point** was typed | done |
 | F10 | Low | A saved file says that the trained network took noise out also when it did not | done |
-| F11 | Low | **Choose by eye…** can go past the ends of the sliders | open |
+| F11 | Low | **Choose by eye…** can go past the ends of the sliders | done |
 | F12 | Low | `--recipe FILE` reads a recipe of an older version differently from the window | done |
 | F13 | Low | `--set` takes values that make no sense, such as `gamma=-1` | done |
 | F14 | Low | "The recipe is deleted" is written also when it could not be deleted | open |

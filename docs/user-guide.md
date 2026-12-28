@@ -310,8 +310,9 @@ pale colours stays pale.
   [What it has learned, and how well it does](how-it-works.md#12-the-two-trained-networks).
 * It has not learned the Sun, and very large mosaics are too large for it.
 
-**Choose by eye** works like this. Six versions are shown. Click the best one, or press 1 to 6. **Six more like it** makes six
-new ones around it with smaller steps. **Use number 1** (or the number you clicked, key Enter) takes it, and **Back** goes back.
+**Choose by eye** works like this. Six versions are shown, or fewer when the control stands at its end and nothing goes further.
+Click the best one, or press 1 to 6. **Six more like it** makes six new ones around it with smaller steps. **Use number 1** (or
+the number you clicked, key Enter) takes it, and **Back** goes back.
 Under **Compare** you say what differs between them: **Sharpness**, **Noise**, **Contrast** or **Colour**. The choice counts
 for this picture. Tick **Apply to the whole night** or **Save as recipe** first to keep it for more. The line under the graph
 warns when a version shows more than the frames contain.

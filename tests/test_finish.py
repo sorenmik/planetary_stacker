@@ -309,6 +309,18 @@ def test_six_versions_to_choose_from(jupiter):
     assert sharp[5][2].info["past_agreement"] and "past what the two halves agree on" in sharp[5][0]
     with pytest.raises(ValueError):
         f.versions("taste")
+    # what is taken over can be shown by the controls, however often one goes on in the same direction
+    for what, name, begin, most, last in (("sharpness", "strength", 0.5, 1.0, -1), ("noise", "denoise", 1.0, 2.0, 0),
+                                          ("colour", "saturation", 1.6, 2.5, -1)):
+        s = FinishSettings(**{name: begin})
+        for spread in (1.0, 0.55):
+            v = f.versions(what, s, spread)
+            numbers = [getattr(w, name) for _, w, _ in v]
+            assert len(set(numbers)) == len(v) and max(numbers) <= most and numbers == [round(n, 2) for n in numbers]
+            s = v[last][1]
+        assert getattr(s, name) == most
+    none = f.versions("noise", FinishSettings(denoise=0.0))
+    assert [w.denoise for _, w, _ in none] == [0.5, 0.25, 0.0] and none[-1][0] == "As it is"
 
 
 def test_by_hand_the_six_layers_do_what_they_say(jupiter):
