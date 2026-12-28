@@ -423,7 +423,8 @@ for it.
 * **Project and stack**: **Project: the stack and all settings (.stacker)** is the file to go on with. Open it later and change
   what you like, without the recording. **Unsharpened stack (TIFF, 16 bit)** is for other programs.
 * **Name and folder**: **Name**, and **Use WinJUPOS name** for the way that program reads the time. **Folder**. **Save
-  automatically after stacking** writes the files as soon as a picture is ready.
+  automatically after stacking** writes the files as soon as a picture is ready, in the formats that are ticked. The picture
+  of the Moon with names is written by **Save** alone.
 * **Save** (Ctrl + S) writes the picture as you see it now. **Open the folder** shows the files. Pressed again when nothing
   has changed, it writes nothing a second time and says so.
 

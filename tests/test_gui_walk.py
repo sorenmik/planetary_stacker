@@ -124,6 +124,18 @@ def test_a_save_that_fails_keeps_the_picture(app, window, tmp_path):
     assert list((tmp_path / "results").rglob("*.png")) and "this did not work" not in w.line.line.text
 
 
+def test_saving_automatically_writes_what_is_ticked(app, window, night):
+    w, tab = window, window.save_tab
+    w.show_tab(tab)
+    tab.formats["tif16"].click()
+    tab.formats["png16"].click()
+    tab.keep_stack.click()
+    p = stacked(app, w)
+    assert sorted(f.name for f in (night / "stacked").iterdir()) == [f"{p.title}.stacker", f"{p.title}.tif"]
+    tab.save()
+    assert ready(app, w) and "saved already" in log(w), "the button writes the same"
+
+
 def test_save_pressed_twice_writes_once(app, window, night):
     w = window
     p = stacked(app, w)

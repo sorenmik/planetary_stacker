@@ -155,6 +155,7 @@ class Session(QObject):
         self.running = False  # the whole night is being made
         self.tries: dict[str, int] = {}  # tiles recorded more than once: the first try's path -> which one the user wants
         self._saved: dict[str, tuple] = {}  # what was written of a piece the last time: (what was asked for, the files)
+        self.beside: dict[str, bool] = {}  # "project" and "stack" as ticked on the Save tab. Else: the stack as the batch keeps it
         self.made_files: list[dict] = []  # backend.made_from_several: what lies in the folders of results
         self.film: backend.Film | None = None
         self._opening: Path | None = None  # the saved film that is being opened
@@ -678,19 +679,19 @@ class Session(QObject):
             job.step(0.92, "Sharpening")
             look = backend.Look(stack)
             picture = look.finish(finish, job.part(0.92, 0.97))
-            files, not_saved, where, stem = [], "", backend.results_folder(p.path, self.settings, night), p.file_name
+            files, keep, not_saved, where, stem = [], (), "", backend.results_folder(p.path, self.settings, night), p.file_name
             if save:
                 job.step(0.97, "Saving")
                 try:
-                    recipe = backend.make_recipe(p.object, settings, finish, name)
-                    files = backend.save_results(stack, picture, recipe, [p.path], where, stem, self.keep())
+                    recipe, keep = backend.make_recipe(p.object, settings, finish, name), self.keep()
+                    files = backend.save_results(stack, picture, recipe, [p.path], where, stem, keep)
                     films, told = backend.save_impacts(stack, p.path, where, stem, job.part(0.97, 1.0))
                     files, notes = files + films, notes + told
                 except (OSError, ValueError) as e:  # (the picture is worth more than its file: it stays)
                     not_saved = plain(e)
             self.working.discard(p.key)
             return (stack, notes, look, picture, look.before(picture.settings), backend._as_screen(picture.image), files,
-                    not_saved, _signature(where, stem, self.keep(), None))
+                    not_saved, _signature(where, stem, keep, None))
 
         def took(got: tuple) -> None:
             stack, notes, look, picture, before, after, files, not_saved, signature = got
@@ -790,7 +791,9 @@ class Session(QObject):
             self.told.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
 
     def keep(self) -> tuple[str, ...]:
-        return ("project", "stack", "picture") if self.settings.keep == "stacks" else ("project", "picture")
+        """What is written of a picture: all that is ticked on the Save tab."""
+        ticked = {"project": True, "stack": self.settings.keep == "stacks", **self.beside}
+        return *(k for k, on in ticked.items() if on), *self.settings.formats
 
     def _forget_old(self) -> None:
         """Stacks that were not looked at for long leave the memory, when there are too many. What is kept for the sliders goes
@@ -1282,7 +1285,8 @@ class Session(QObject):
         named = (s.moon_names, s.moon_grid, s.moon_km) if s.save_named and p.object == "moon" else None
         if named and not any(named):
             named = None
-        signature = _signature(where, stem, keep or self.keep(), named)
+        keep = keep or self.keep() or ("project", "picture")  # (nothing is ticked, and the window is closed with "Save")
+        signature = _signature(where, stem, keep, named)
         before = self._saved.get(p.key)
         if not p.unsaved and before is not None and before[0] == signature and all(f.exists() for f in before[1]):
             self.told.emit(f"{p.title} is saved already, and nothing has changed since: {before[1][0].parent}")
@@ -1300,7 +1304,7 @@ class Session(QObject):
             picture = (look or backend.Look(stack)).finish(finish)
             job.step(0.8, "Saving")
             recipe = backend.make_recipe(p.object, read.stack if read is not None else settings, finish, p.recipe_name)
-            return read, backend.save_results(stack, picture, recipe, p.sources, where, stem, keep or self.keep(), named, p.kind)
+            return read, backend.save_results(stack, picture, recipe, p.sources, where, stem, keep, named, p.kind)
 
         def saved(got: tuple) -> None:
             read, files = got

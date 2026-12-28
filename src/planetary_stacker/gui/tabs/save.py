@@ -35,8 +35,9 @@ class SaveTab(Tab):
         c = self.card("Project and stack")
         self.keep_project = check("Project: the stack and all settings (.stacker)",
                                   "The stack, its two halves and all settings in one file. Open it here again and change what "
-                                  "you like, without the recording.", True)
-        self.keep_stack = check("Unsharpened stack (TIFF, 16 bit)", "Linear, for other programs.", s.keep == "stacks")
+                                  "you like, without the recording.", True, lambda on: self._beside("project", on))
+        self.keep_stack = check("Unsharpened stack (TIFF, 16 bit)", "Linear, for other programs.", s.keep == "stacks",
+                                lambda on: self._beside("stack", on))
         c.add(self.keep_project)
         c.add(self.keep_stack)
 
@@ -54,8 +55,9 @@ class SaveTab(Tab):
         self.folder.cut = Qt.TextElideMode.ElideMiddle
         c.add(self.folder)
         self.at_once = check("Save automatically after stacking",
-                             "“Stack recording” then writes the files as soon as the picture is ready. Later changes are saved "
-                             "here, under a new name.", s.save_at_once, lambda on: setattr(s, "save_at_once", on))
+                             "“Stack recording” then writes the files as soon as the picture is ready, in the formats that are "
+                             "ticked above. The second picture of the Moon, with names, is written by “Save” alone. Later "
+                             "changes are saved here, under a new name.", s.save_at_once, lambda on: setattr(s, "save_at_once", on))
         c.add(self.at_once)
 
         c = self.card("Save")
@@ -69,6 +71,10 @@ class SaveTab(Tab):
 
     def _formats(self) -> None:
         self.settings.formats = [k for k, w in self.formats.items() if w.isChecked()]
+        self.refresh()
+
+    def _beside(self, what: str, on: bool) -> None:
+        self.session.beside[what] = on
         self.refresh()
 
     def _named(self, on: bool) -> None:
@@ -108,8 +114,7 @@ class SaveTab(Tab):
         if p is None or p.stack is None:
             self.win.say("There is nothing to save yet: stack the recording first")
             return
-        keep = [*self.settings.formats, *(["project"] if self.keep_project.isChecked() else []),
-                *(["stack"] if self.keep_stack.isChecked() else [])]
+        keep = self.session.keep()
         if not keep:
             self.win.say("Choose what to save first")
             return
