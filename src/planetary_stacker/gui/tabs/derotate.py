@@ -3,19 +3,15 @@ from __future__ import annotations
 
 import html
 import re
-from datetime import datetime, timezone
 
 from planetary_imager.bodies.info import fmt_duration
 from PySide6.QtWidgets import QLineEdit, QPushButton
 
 from .. import backend
+from ..backend import hms
 from ..picture import AXIS, FOUND, LINES, Marks
 from ..widgets import AutoSpin, badge, button, check, combo, note, pick, row, small, tip
 from .base import Shown, Tab
-
-
-def hms(t: float) -> str:
-    return datetime.fromtimestamp(t, timezone.utc).strftime("%H:%M:%S")
 
 
 def time_near(text: str, near: float) -> float | None:
@@ -50,6 +46,12 @@ class DerotateTab(Tab):
         c.add(self.leave)
         self.limit = note()
         c.add(self.limit)
+
+        self.single_card = c = self.card("What it was added up from")
+        self.singles = note("", muted=False)
+        c.add(self.singles)
+        self.single = note()
+        c.add(self.single)
 
         c = self.card("Turn to")
         self.when = tip(QLineEdit(), "The moment the picture shall show (Universal Time), as 22:15 or 22:15:30. Auto: the "
@@ -185,6 +187,7 @@ class DerotateTab(Tab):
         obj = some[0].object if some else p.object if p is not None else None
         self.limit.setText(self._limit_text(some, span, obj))
         self.limit.setVisible(bool(self.limit.text()))
+        self._refresh_singles(p)
 
         when = self.time if self.time is not None else sum(span) / 2 if span is not None else None
         if not self.when.hasFocus():
@@ -234,6 +237,33 @@ class DerotateTab(Tab):
         self.result.setText(self._result_text(r, p))
         self.result.setVisible(bool(self.result.text()))
 
+    def _refresh_singles(self, p) -> None:
+        """The pieces of a long recording, or the recordings: how many, how to look at them, and what the shown one is like."""
+        stack, view = p.stack if p is not None else None, self.win.singles
+        cut = stack.info.get("pieces") if stack is not None and p.kind != "derotated" else None
+        some = view.of()
+        self.single_card.setVisible(some is not None or bool(cut))
+        if some is not None:
+            what = f"{len(some)} {some.what}s"
+            if cut and cut > len(some):
+                what += f" ({cut - len(some)} more could not be used)"
+            self.singles.setText(f"<b>{what}</b>, turned to {hms(stack.time)} and added up. The slider at the bottom of the "
+                                 f"picture shows them one by one (keys F and Shift + F).")
+        elif cut:
+            self.singles.setText(f"<b>{cut} pieces</b>, turned to {hms(stack.time)} and added up. They were not kept in this "
+                                 f"file, which is an older one. Stack the recording again to look at them.")
+        one = view.shown if some is not None else None
+        self.single.setText(self._about_single(one, some.what) if one is not None else "")
+        self.single.setVisible(one is not None)
+
+    @staticmethod
+    def _about_single(one, what: str) -> str:
+        words = [f"{one.frames_used:,} of {one.frames_total:,} frames" if one.frames_total else "",
+                 f"S/N {one.clean:.0f}" if one.clean else "", f"detail to {one.detail}" if one.detail else "",
+                 f"{100 * one.share:.0f} % of the sum" if one.share is not None else ""]
+        name = f", {html.escape(one.name)}" if one.name else ""
+        return f"<b>{what.capitalize()} {one.number + 1}</b>, {hms(one.time)}{name}: " + " · ".join(w for w in words if w)
+
     def _limit_text(self, some: list, span, obj: str | None) -> str:
         if not some or span is None:
             return ""
@@ -263,19 +293,24 @@ class DerotateTab(Tab):
         return "<br>".join(t for t in dict.fromkeys(text) if t)
 
     def picture(self) -> Shown:
+        p, one = self.piece, self.win.singles.shown
+        if one is not None:
+            some = self.win.singles.of()
+            title = f"{some.what.capitalize()} {one.number + 1} of {len(some)} · {hms(one.time)} UTC"
+            return Shown(one.picture, title=" · ".join(t for t in (title, backend.meridians(p.object, one.time)) if t))
         s = super().picture()
-        p = self.piece
         if p is not None and p.kind == "derotated" and p.time is not None:
             s.title = f"Turned to {hms(p.time)} UTC · {backend.meridians(p.object, p.time)}".rstrip(" ·")
         s.before = None  # (the lines are what matters here)
         return s
 
     def marks(self) -> Marks:
-        p = self.piece
-        o = p.stack.outline if p is not None and p.stack is not None else None
+        p, one = self.piece, self.win.singles.shown
+        o, time = (one.outline, one.time) if one is not None else (None, None) if p is None or p.stack is None else (
+            p.stack.outline, p.time)
         if o is None:
             return Marks()
-        lines, east = backend.lines_on(o, p.object, p.time)
+        lines, east = backend.lines_on(o, p.object, time)
         legend = [("ring", FOUND, "The planet's outline")]
         if lines:
             legend += [("ring", LINES, "Latitude and longitude, every 20°"), ("dash", AXIS, "Axis of rotation")]

@@ -39,7 +39,6 @@ ASK_AI = ("An AI looks at the stack and sets the controls, here and on the Colou
 
 class SharpenTab(Tab):
     title = "Sharpen"
-    frames = True
     tab_tip = "How sharp the picture is made, and how much of what it shows is real."
 
     def build(self) -> None:

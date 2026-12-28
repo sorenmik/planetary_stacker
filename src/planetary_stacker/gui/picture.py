@@ -550,6 +550,9 @@ class PictureView(QWidget):
         w = max(fm.horizontalAdvance(t) + (sym if s else 0) for s, _, t in items) + 18
         h = line * len(items) + 10
         x0, y0 = 8, self.height() - h - 8
+        for bar, px in self._bars.items():  # (above a bar that would lie on it, in a small window)
+            if px and QRectF(bar.geometry()).adjusted(-6, -6, 6, 6).intersects(QRectF(x0, y0, w, h)):
+                y0 = min(y0, bar.y() - h - 6)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(self._ink(BOX))
         p.drawRoundedRect(QRectF(x0, y0, w, h), 4, 4)

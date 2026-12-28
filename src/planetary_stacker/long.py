@@ -116,6 +116,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     from .core.stacker import stack_recording
     from .geometry.derotate import derotate_if_it_helps
     from .geometry.fit import find_orientation
+    from .io import singles
     from .pipeline import place
 
     job = job or Job()
@@ -147,7 +148,8 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     if not all((s.info.get("outline") or {}).get("turn_known", True) for s in stacks):
         found = find_orientation(stacks, mirrored=rec.meta.get_value("mirrored"))
         way = [found.sentence]
-    result, helped = derotate_if_it_helps(stacks, job=job.part(0.93, 1.0))
+    result, helped = derotate_if_it_helps(stacks, job=job.part(0.93, 0.99))
+    singles.keep(result, stacks)
     _tell_all(result, rec, settings, stacks, len(parts))
     text = f"{said}{MADE}{len(parts)} pieces, "
     text += ("which were turned to its middle and added up" if helped is None or helped.helped else

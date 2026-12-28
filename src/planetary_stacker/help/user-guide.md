@@ -82,7 +82,7 @@ Long breaks are folded together.
 What was made of several recordings has its own thin row below the blocks, **Made of them**: a bar from the first to the last
 recording that went into a derotated picture, a mosaic, a colour picture from filters or an animation. Rest the pointer on a
 bar to read which recordings it was made of. Click it to see the picture, to change it on the **Sharpen** and **Colour** tabs
-and to save it. The bars are there again when you open the night another day.
+and to save it. An animation plays on the **Animate** tab. The bars are there again when you open the night another day.
 
 ### Live: while you record
 
@@ -142,10 +142,9 @@ in the order of time, so you see when the air was steady.
 
 **Measure the frames** looks at every frame without stacking. This happens by itself before a stack.
 
-The slider at the bottom of the picture goes through the frames of the recording. It is there on **Quality**, **Align**,
-**Stack**, **Sharpen** and **Colour**, and on **Animate** until there is a film. Drag it, or press ◀ and ▶ (keys Shift + F and F,
-which work on every tab with a picture). A click in the lower graph and **Look at the frames** show a frame too. ✕ or Esc goes
-back to the picture, and so does a change on **Sharpen** or **Colour**.
+The slider at the bottom of the picture goes through the frames of the recording. It is there on **Quality**, **Align** and
+**Stack**. Drag it, or press ◀ and ▶ (keys Shift + F and F). A click in the lower graph and **Look at the frames** show a frame
+too. ✕ or Esc goes back to the picture.
 
 The second card shows what is known about the recording. With files from Planetary Imager it is called **What the imager knew**:
 **Seeing**, **Exposure**, **Rotation** (how long a recording may last before the planet's rotation smears it), **Lost** frames,
@@ -198,6 +197,11 @@ nothing is smeared. Choose the recordings on the timeline first.
   best single one when that is better** compares the result with the best single recording, and keeps the better of the two.
 * **Do it**: press **⟳ Turn and add up**. Recordings that are not stacked yet are stacked first. A sentence tells whether it
   helped, with numbers. **Show the result** brings the picture back after you looked at a single recording.
+* **What it was added up from**: the slider at the bottom of the picture shows the single stacks one by one, before they were
+  turned: the recordings, or the pieces that one long recording was cut into. (Keys F and Shift + F; ✕ or Esc goes back to the
+  picture.) The card tells the time of each, its noise, its finest detail and how much it counts in the sum. Each is sharpened as
+  far as its own frames allow, so it is softer than the picture. They are kept in the `.stacker` file. A file from before they
+  were kept says so: stack the recording again to look at them.
 
 ### Mosaic
 
@@ -301,7 +305,9 @@ warns when a version shows more than the frames contain.
 * **The same look in every picture**: **One sharpening for all**, **Even out brightness and colour**, **Fill in recordings lost
   to clouds**, **Hold the planet still, north up**. Leave them on, and nothing flickers or trembles.
 * **Written on the picture**: **Date and time (UTC)**, **Central meridian**, **Moons' names**, **Telescope and camera**.
-* **Do it**: **▶ Put it together** makes the film and plays it (Space: pause).
+* **Do it**: **▶ Put it together** makes the film and plays it. The player is at the bottom of the picture: **▶ Play** (key
+  Space) and a slider to go through the film by hand. A film that is saved already, by **▶ Run batch** for example, is opened by
+  itself and can be played at once.
 * **Save as**: **File** and **Size** say what is written: the size is the longer side of the film in pixels at most.
   **Save animation** writes the film, **Save the pictures** every single picture as a 16-bit PNG. The line below names the
   files and their folder, and **Open the folder** shows them.
@@ -334,8 +340,10 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
   whether the stacks stay. **The page about the night** is a page for your browser with the pictures, the seeing and what went
   wrong.
 
-The finished pictures of the chosen object are shown below the table as they are made. Click one to open it in the program,
-to look at it and to change it. An animation stands there too, and opens in the computer's own player.
+The finished pictures of the chosen object are shown below the table as they are made, and the animations too. Click one to look
+at it in a window of its own: a picture can be zoomed, an animation plays. ◀ and ▶ (the arrow keys) go on to the others.
+**Change it …** opens a picture on the **Sharpen** tab, **To the Animate tab** does the same for an animation, and **Open in
+another program** gives the file to the program your computer has for it.
 
 ### Save
 
@@ -491,7 +499,7 @@ finished are written anew by the next run.
 |---|---|
 | `NAME.png` | The finished picture, 16 bit |
 | `NAME-stack.tif` | The stack before sharpening, 16 bit, for other programs. It is linear: twice the light is twice the number. It looks dark and soft, and that is right |
-| `NAME.stacker` | Everything needed to go on later: the stack, its two halves and all settings. It is a ZIP file with number tables (NumPy) and the settings as text (JSON) |
+| `NAME.stacker` | Everything needed to go on later: the stack, its two halves and all settings, and the single stacks when it was added up from several. It is a ZIP file with number tables (NumPy) and the settings as text (JSON) |
 | `DATE-TIME-OBJECT-derotated` … | The same three, from several recordings turned to one moment |
 | `DATE-TIME-OBJECT-animation.webp` | The animation, or another ending for another kind of file |
 | `DATE-TIME-OBJECT-animation.webp.json` | What it was made from: the recordings, the times, what was left out or filled in |

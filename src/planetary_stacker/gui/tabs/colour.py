@@ -16,7 +16,6 @@ NO_EDGE = "No edge of the Sun is in this picture, so there are no prominences an
 
 class ColourTab(Tab):
     title = "Colour"
-    frames = True
     tab_tip = "White balance, strength of the colours, black and white, brightness and contrast."
 
     def build(self) -> None:

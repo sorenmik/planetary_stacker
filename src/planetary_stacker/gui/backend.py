@@ -229,6 +229,10 @@ def hm(t: float | None) -> str:
     return utc_hm(t)
 
 
+def hms(t: float | None) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%H:%M:%S") if t is not None else ""
+
+
 def serious(item) -> str:
     """The first problem of a recording that is worth a red block on the timeline, "" when there is none."""
     from ..night.items import SERIOUS
@@ -876,6 +880,42 @@ def save_results(stack: Stack, picture: Picture | None, recipe, sources: Sequenc
 # -- several recordings --------------------------------------------------------------------------------
 
 
+@dataclass
+class Single:
+    """One of the stacks that a picture was turned and added up from, finished by itself."""
+
+    number: int
+    picture: np.ndarray  # uint8
+    outline: Outline | None
+    time: float | None
+    frames_used: int
+    frames_total: int
+    clean: float  # signal to noise
+    detail: str  # the finest that is real: "0.77″"
+    name: str  # of a recording
+    share: float | None  # how much of the picture it is, 0..1
+
+
+def look_of_singles(asked: FinishSettings, found: FinishSettings | None) -> FinishSettings:
+    """How the single ones are finished: colours and tone as in the picture made of them, so that they can be compared. How
+    sharp each can be, how bright it is and how blurred, is its own (unless it was asked for)."""
+    if found is None:
+        return asked
+    return replace(found, black=asked.black, white=asked.white, psf_fwhm=asked.psf_fwhm, layers=asked.layers)
+
+
+def single(some, k: int, settings: FinishSettings, job: Job | None = None) -> Single:
+    """some: io.singles.Singles."""
+    st = some.load(k)
+    look = Look(st)
+    pic, head = look.finish(settings, job), some.heads[k]
+    size = pic.detail_arcsec
+    detail = f"{size:.2f}″" if size and st.scale else f"{size:.1f} px" if size else ""
+    return Single(k, _as_screen(pic.image), st.outline, st.time, st.frames_used, st.frames_total, look.clean or 0.0, detail,
+                  head.get("name") or "", head.get("share"))
+
+
+
 def derotate(stacks: list[Stack], time: float | None, job: Job, body: str | None, moons: bool = True, systems: bool = False,
              weigh: bool = True,
              only_if_better: bool = True) -> tuple[Stack, list[str]]:
@@ -905,6 +945,9 @@ def derotate(stacks: list[Stack], time: float | None, job: Job, body: str | None
         out = mod.derotate(there, time, job, **kw)
         text = (out.info.get("derotation", {}).get("helped") or {}).get("sentence")
         notes = [text, *notes] if text else notes
+    singles = part("io.singles", "Derotation")
+    singles.keep(out, there, singles.RECORDING, [str(s.info.get("name") or "") for s in there])
+    out.info.pop("name", None)  # (that of one of them)
     return out, notes
 
 
@@ -1014,13 +1057,45 @@ class Film:
     object: str | None = None
     notes: list[str] = field(default_factory=list)
     sources: list[Path] = field(default_factory=list)
-    of: Any = None  # animate.make's own
+    of: Any = None  # animate.make's own, or animate.opened's
     cut: bool = False  # made from the pieces of one long recording
     saved: list[Path] = field(default_factory=list)  # the files (or folders of pictures) written of it
+    opened: Path | None = None  # a saved one, opened again: it can be played, but not saved as another kind of file
 
     def title(self, i: int) -> str:
+        if i >= len(self.times):  # (nothing beside the file says when)
+            return self.opened.name if self.opened is not None else ""
         t = datetime.fromtimestamp(self.times[i], timezone.utc)
-        return f"{body_name(self.object)} · {t:%Y-%m-%d %H:%M} UTC".strip(" ·")
+        return f"{body_name(self.object) or ''} · {t:%Y-%m-%d %H:%M} UTC".strip(" ·")
+
+    def close(self) -> None:
+        if self.of is not None:
+            self.of.close()
+
+
+FILMS = (".webp", ".gif", ".apng", ".mp4", ".webm")
+
+
+def is_film(path: Path) -> bool:
+    """A saved animation, not a single picture. (One saved as pictures is a folder.)"""
+    return path.is_dir() or path.suffix.lower() in FILMS
+
+
+def open_film(path: Path, job: Job) -> Film:
+    """A saved animation, to be played here."""
+    got = part("animate.opened", "Opening an animation").open_animation(path, job)
+    cut = len(got.names) > 1 and len({re.sub(r" \+\d+ s$", "", n) for n in got.names}) == 1
+    return Film(got, got.times, got.object, list(got.notes), of=got, cut=cut, saved=[path], opened=path)
+
+
+def open_picture(path: Path) -> np.ndarray:
+    """A finished picture from its file, for the screen."""
+    img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_ANYDEPTH | cv2.IMREAD_ANYCOLOR)
+    if img is None:
+        raise PlainError(f"{path.name} cannot be read. Is it damaged?")
+    if img.dtype == np.uint16:
+        img = cv2.convertScaleAbs(img, alpha=255 / 65535)
+    return img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
 
 @dataclass

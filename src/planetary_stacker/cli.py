@@ -101,6 +101,7 @@ def derotate(a: argparse.Namespace) -> int:
     """Several recordings (or finished stacks) of one planet, turned to one moment and added up."""
     from . import pipeline
     from .geometry.derotate import derotate as turn_together
+    from .io import singles
     from .io.ready import is_ready
     paths = _files(a.files, lights=True)
     if len(paths) == 1 and paths[0].is_dir():  # (one folder of single pictures: finished stacks, then)
@@ -127,6 +128,7 @@ def derotate(a: argparse.Namespace) -> int:
         from .geometry.fit import find_orientation
         way = [find_orientation(stacks).sentence]
     joined = turn_together(stacks, job=job.part(0.9, 0.97))
+    singles.keep(joined, stacks, singles.RECORDING, [pipeline.name_of(p) for p in paths])
     recipe = replace(recipe, finish=_changed(recipe.finish, a.finish))
     picture, recipe, notes = pipeline.finished(joined, recipe, a.ai)
     made = pipeline.Made(paths, joined, picture, notes=way + list(joined.info.get("notes", [])) + notes)

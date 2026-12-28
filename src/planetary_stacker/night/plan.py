@@ -30,6 +30,7 @@ TOGETHER_S = {"jupiter": 20 * 60.0, "saturn": 30 * 60.0, "mars": 40 * 60.0}
 TOGETHER_ELSE_S = 60 * 60.0
 MANY = 4  # recordings with the same problem: from more than so many one line is written about all of them
 SPARE = 500e6  # bytes that should stay free on the disk
+SINGLE = 0.1  # of the room of a stack in full: one that is kept to be looked at (measured: 0.09 to 0.10)
 
 STACKS, PICTURES = "stacks", "pictures"  # Options.keep
 WHAT = ("picture", "colour", "derotated", "animation", "mosaic")
@@ -692,8 +693,20 @@ def bytes_of(p: Piece, store=None) -> float:
     if p.what == "animation":
         return 0.5 * out * (_pieces_in(p.sources, p.cut) if p.cut else len(p.needs))
     project = out * 12 + out / (1 if p.sources[0].mono and p.what != "colour" else 3) * 4
+    project *= 1.0 + SINGLE * _added_up(p, store)
     keep = p.keep or ("project",)  # (a stack needed on the way takes the room for a while)
     return sum({"project": project, "stack": 2 * out, "picture": 2 * out}.get(k, 0.0) for k in keep)
+
+
+def _added_up(p: Piece, store) -> int:
+    """How many single stacks are kept in the project file to be looked at one by one (io/singles.py)."""
+    if p.what == "derotated":
+        return len(p.needs)
+    if p.what != "picture" or recipe_of(p.sources[0], store).stack.derotate != "auto":
+        return 0
+    from ..long import pieces_for
+    n = max(pieces_for(i.meta, i.object, i.seconds, i.mid) for i in p.sources)
+    return n if n > 1 else 0
 
 
 def bytes_on_the_way(p: Piece, store=None) -> float:

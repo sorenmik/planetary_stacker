@@ -29,6 +29,7 @@ from .choose import ChooseView
 from .help_dialog import HelpDialog
 from .live import Live
 from .moon import OnTheMoon
+from .one_by_one import OneByOne
 from .picture import Marks, PictureBar, PictureView
 from .player import FrameBar, Player
 from .progress import Line, ProgressLine
@@ -50,6 +51,7 @@ from .tabs.save import SaveTab
 from .tabs.sharpen import SharpenTab
 from .tabs.stack import StackTab
 from .timeline import Block, Made, Timeline
+from .viewer import Viewer
 from .widgets import button, combo, copy_tips_to_labels, elided_path, style, tip, wheel_scrolls_only, wide_list
 from .work import Task, Work
 
@@ -115,6 +117,8 @@ class MainWindow(QMainWindow):
         tip(self.dimmer.red, "The picture in red too, like the rest: best for your eyes. Only on the screen.")
         self.dimmer.findChild(QLabel).setText("Picture's brightness")
         self.player, self.frames = Player(self.view), FrameBar(self.view)
+        self.singles = OneByOne(self)
+        self._viewer: Viewer | None = None
         self.live = Live(self)
         self.choose_view = ChooseView()
         self.stage = QStackedWidget()
@@ -761,13 +765,15 @@ class MainWindow(QMainWindow):
 
     def _show_made(self) -> None:
         """The bars above the recordings: what was made from several of them."""
+        if self.tab is self.animate:
+            self.session.look_for_film()
         s = self.session
         self.timeline.set_made([Made(t.key, t.first, t.last, t.kind, t.title, t.lines) for t in s.made_things()],
                                "" if self.live.on or s.current is None or s.current.kind == "recording" else s.current_key)
 
     def show_made(self, key: str) -> None:
         """A picture made from several recordings into the picture (opened from its file when it is not here yet); a film
-        into the computer's own player."""
+        plays on the Animate tab."""
         s = self.session
         thing = next((t for t in s.made_things() if t.key == key), None)
         if thing is None:
@@ -776,19 +782,44 @@ class MainWindow(QMainWindow):
         if key in s.pieces:
             s.show(key)
         elif thing.kind == "film":
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(thing.file)))
+            self._play_film(thing)
         elif thing.file is not None:
             self._open_stack(thing.file)
 
+    def _play_film(self, thing) -> None:
+        s = self.session
+        if s.current_key not in thing.keys:
+            s.show(thing.keys[0])
+        if s.film is None or s.film.opened is not None:
+            s.open_film(thing.file)
+        elif thing.file not in s.film.saved:  # (one that was put together here is on the tab: it stays)
+            self.show_finished(str(thing.file))
+            return
+        self.show_tab(self.animate)
+
     def show_finished(self, file: str) -> None:
-        """A finished item of the whole night was clicked: its picture is opened here, to look at and to change. What
-        cannot be opened here (an animation) goes to the computer's own program for it."""
-        path = Path(file)
+        """A finished item of the whole night was clicked: it is shown in a window of its own, where one can go through all
+        that are finished."""
+        items = [(f, text) for f, text, _pic in self.batch_view.finished.items]
+        if file not in (f for f, _ in items):
+            items = [(file, "animation" if backend.is_film(Path(file)) else "picture")]
+        if self._viewer is None:
+            self._viewer = Viewer(self)
+        self._viewer.look_at(items, file)
+
+    @staticmethod
+    def project_of(path: Path) -> Path | None:
+        """The stack that a finished picture was made of, when it lies beside it."""
         beside = (path.with_suffix(backend.PROJECT), path.with_name(path.name.split(".")[0] + backend.PROJECT))
-        pictures = (".png", ".tif", ".tiff", ".jpg")
-        project = next((p for p in beside if p.is_file()), None) if path.suffix.lower() in pictures else None
+        return next((p for p in beside if p.is_file()), None) if path.suffix.lower() in (".png", ".tif", ".tiff", ".jpg") else None
+
+    def work_on(self, path: Path) -> None:
+        """A finished picture, to change it on the Sharpen tab; an animation, on the Animate tab."""
+        project = self.project_of(path)
         if project is None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(file))
+            thing = next((t for t in self.session.made_things() if t.file == path), None)
+            if thing is not None and thing.keys:
+                self._play_film(thing)
             return
         key = next((k for k, p in self.session.pieces.items() if project in p.finished_files or p.project == project), "")
         if self.tab is self.batch:
@@ -865,6 +896,7 @@ class MainWindow(QMainWindow):
         if not self._keep_live:
             self.live.stop()
         self.leave_frames(redraw=False)
+        self.singles.forget()
         p = self.session.current
         self._failed, self.patch = "", -1
         s = self.session
@@ -917,18 +949,19 @@ class MainWindow(QMainWindow):
             self.session.measure(p, quiet=True)
 
     def _stack_changed(self) -> None:
+        self.singles.forget()
         self._show_facts()
         self._buttons()
 
     def _shown_changed(self) -> None:
+        if self.singles.at is not None:  # (with the settings of now)
+            self.singles.want(self.singles.at)
         self._refresh_tab()
         self.redraw()
         self._show_facts()
         self._show_line()
 
     def _settings_changed(self) -> None:
-        if self.tab in (self.sharpen, self.colour):  # (on a single frame there is nothing to see of what was changed)
-            self.leave_frames()
         self._refresh_tab()
         self._fill_recipes()
         self._show_line()
@@ -953,6 +986,7 @@ class MainWindow(QMainWindow):
         if new is not self.tab:
             self.tab.hidden()
             self.leave_frames(redraw=False)
+            self.singles.leave(redraw=False)
         self.tab, self.settings.tab = new, new.title
         new.refresh()
         new.shown()
@@ -980,6 +1014,7 @@ class MainWindow(QMainWindow):
         if kind != "picture":
             return
         self._show_frame_bar()
+        self.singles.show_bar()
         p, view = self.session.current, self.view
         if self.live.on:
             view.empty_text = self.live.empty_text()
@@ -1080,7 +1115,13 @@ class MainWindow(QMainWindow):
             self.frames.show_up(on)
 
     def step_frame(self, d: int) -> None:
-        if self.frame is None:
+        if self.singles.here():
+            self.singles.step(d)
+        elif self.stage.currentWidget() is not self.view:
+            return
+        elif not self.tab.frames:
+            self.say("The single frames are on the Quality, Align and Stack tabs")
+        elif self.frame is None:
             self.show_frame(None)
         else:
             self._want_frame(self.frame + d)
@@ -1200,6 +1241,8 @@ class MainWindow(QMainWindow):
             self.sharpen.stop_choosing()
         elif self.frame is not None:
             self.leave_frames()
+        elif self.singles.at is not None:
+            self.singles.leave()
         elif self.work.now() is not None:
             self.stop()
         else:
@@ -1481,8 +1524,9 @@ class MainWindow(QMainWindow):
             return
         self._closing = True
         report.on_error = None
-        if self._help is not None:
-            self._help.close()
+        for w in (self._help, self._viewer):
+            if w is not None:
+                w.close()
         self._measure_soon.stop()
         self.player.stop()
         if self._side_dragged:

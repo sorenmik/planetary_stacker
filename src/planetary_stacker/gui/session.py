@@ -94,7 +94,7 @@ class Piece:
 
     def bytes(self) -> int:
         s = self.stack
-        return 0 if s is None else sum(getattr(s, a).nbytes for a in s.ARRAYS)
+        return 0 if s is None else sum(getattr(s, a).nbytes for a in s.ARRAYS) + (s.singles.bytes() if s.singles else 0)
 
 
 @dataclass
@@ -150,6 +150,8 @@ class Session(QObject):
         self._saved: dict[str, tuple] = {}  # what was written of a piece the last time: (what was asked for, the files)
         self.made_files: list[dict] = []  # backend.made_from_several: what lies in the folders of results
         self.film: backend.Film | None = None
+        self._opening: Path | None = None  # the saved film that is being opened
+        self._unreadable: set[Path] = set()
         self.cut: backend.CutUp | None = None  # the pieces of the recording a film was made of
         self._soon.connect(self._call, Qt.ConnectionType.QueuedConnection)
 
@@ -174,8 +176,9 @@ class Session(QObject):
         self.night, self.opened = night, list(opened)
         if not same:
             self.pieces, self.extras, self.chosen, self.current_key, self.tries = {}, [], [], "", {}
-            self.film = self.plan = None
-            self._keep_cut(None)
+            self.close_film()
+            self.plan = self._opening = None
+            self._unreadable.clear()
             self._undo.clear()
             self._redo.clear()
             timed = [k for k, n in enumerate(night.nights) if getattr(n, "start", None) is not None]
@@ -245,7 +248,7 @@ class Session(QObject):
             cut = d["kind"] == "film" and len(names) == 1 and count > 1
             if str(file) in here and str(file) not in self.pieces:
                 continue  # (it is one of those made here)
-            if thing := _thing(str(file), d["kind"], some, some[0].object if some else None, file, count, cut):
+            if thing := _thing(str(file), d["kind"], some, some[0].object if some else None, file, count, cut, d["made"]):
                 out.setdefault(_same(d["kind"], some), thing)
                 if str(file) in self.pieces:  # (opened: that one is worked on)
                     out[_same(d["kind"], some)] = thing
@@ -848,7 +851,7 @@ class Session(QObject):
         obj, recipe_name = backend.body_name(body), self._lead(pieces).recipe_name
 
         def run(job: Job):
-            stacks = self._stacks_of(pieces, job.part(0.0, 0.8))
+            stacks = self._stacks_of(pieces, job.part(0.0, 0.8), named=True)
             if len(stacks) < 2:
                 raise PlainError("Fewer than two of the recordings could be stacked, so there is nothing to add up")
             stack, notes = backend.derotate(stacks, time_, job.part(0.8, 0.95), body, **how)
@@ -998,24 +1001,66 @@ class Session(QObject):
         if old is not None and old is not cut:
             old.close()
 
-    def _took_film(self, film: backend.Film) -> None:
+    def _took_film(self, film: backend.Film, tell: bool = True) -> None:
         old, self.film = self.film, film
-        for n in film.notes:
+        for n in film.notes if tell else ():
             self.told.emit(n)
         self.film_changed.emit()
         if old is not None:
-            old.of.close()
+            old.close()
 
     def close_film(self) -> None:
         """Let go of the film's pictures, and of the pieces it was made from (they are kept in temporary files)."""
         film, self.film = self.film, None
         if film is not None:
-            film.of.close()
+            film.close()
         self._keep_cut(None)
+
+    @property
+    def opening_film(self) -> bool:
+        return self._opening is not None
+
+    def look_for_film(self) -> None:
+        """For the Animate tab: when none was put together here, the newest saved one of what is in the picture is opened.
+        So what the batch has made can be played at once."""
+        film, p = self.film, self.current
+        if film is not None and film.opened is None or p is None:
+            return
+        here = {p.key, *(str(s) for s in p.sources)}
+        some = [t for t in self.made_things() if t.kind == "film" and t.file is not None and here & set(t.keys)]
+        if film is not None and any(t.file == film.opened for t in some):
+            return
+        if some:
+            self.open_film(max(some, key=lambda t: t.made).file)
+        elif film is not None:
+            self.film = None
+            film.close()
+            self.film_changed.emit()
+
+    def open_film(self, file: Path) -> None:
+        """Play a saved animation here."""
+        if file == self._opening or file in self._unreadable or self.film is not None and self.film.opened == file:
+            return
+        self._opening = file
+
+        def done(film: backend.Film) -> None:
+            if self._opening != file or self.film is not None and self.film.opened is None:  # (one was put together meanwhile)
+                film.close()
+                return
+            self._opening = None
+            self._took_film(film, tell=False)
+
+        def failed(text: str) -> None:
+            self._opening = None
+            self._unreadable.add(file)
+            self.told.emit("⚠ " + text)
+            self.film_changed.emit()
+
+        self.work.preview("film", lambda job: backend.open_film(file, job), done, failed, title=f"Opening {file.name}")
 
     def save_animation(self, kind: str) -> None:
         film = self.film
-        if film is None or self.work.busy("save film"):
+        if film is None or film.opened is not None or self.work.busy("save film"):
             return
         folder, settings = backend.results_folder(film.sources[0], self.settings, self.night), replace(self.settings)
 
@@ -1219,6 +1264,8 @@ class MadeThing:
     title: str
     lines: tuple[str, ...]
     file: Path | None = None
+    keys: tuple[str, ...] = ()  # of the recordings
+    made: float = 0.0  # when the file was written
 
 
 def _same(kind: str, some: Sequence[Piece]) -> tuple:
@@ -1229,7 +1276,7 @@ def _same(kind: str, some: Sequence[Piece]) -> tuple:
 
 
 def _thing(key: str, kind: str, some: Sequence[Piece], object_key: str | None, file: Path | None,
-           count: int, cut: bool = False) -> MadeThing | None:
+           count: int, cut: bool = False, made: float = 0.0) -> MadeThing | None:
     """cut: a film made from `count` pieces of one recording."""
     times = [p.time for p in some if p.time is not None]
     if not times:
@@ -1244,8 +1291,9 @@ def _thing(key: str, kind: str, some: Sequence[Piece], object_key: str | None, f
         lines = [f"From one recording, cut into {count} pieces, {backend.hm(first)} UTC"]
     if file is not None:
         lines.append(file.name)
-    lines.append("Click to play it in the computer's own player" if kind == "film" else "Click to see it")
-    return MadeThing(key, kind, first, last, f"{name}: {what}" if name else what.capitalize(), tuple(lines), file)
+    lines.append("Click to play it" if kind == "film" else "Click to see it")
+    return MadeThing(key, kind, first, last, f"{name}: {what}" if name else what.capitalize(), tuple(lines), file,
+                     tuple(p.key for p in some), made)
 
 
 def _at_times(pieces: Sequence[Piece], names: Sequence[str]) -> list[Piece]:

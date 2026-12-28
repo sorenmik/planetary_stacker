@@ -134,8 +134,12 @@ def test_a_long_recording_is_sharper_in_pieces_than_in_one_go(twenty_minutes):
     assert st.first < twenty_minutes.times[10] and st.last > twenty_minutes.times[-10]
     assert st.meta.get_value("start") == twenty_minutes.meta.get_value("start") and st.settings.derotate == "auto"
     assert st.outline is not None and st.has_halves
+    # its pieces can be looked at one by one
+    heads = st.singles.heads
+    assert len(heads) == st.info["pieces"] and st.singles.what == "piece" and abs(sum(h["share"] for h in heads) - 1) < 1e-6
+    assert [st.singles.load(k).time for k in range(len(heads))] == sorted(st.singles.load(k).time for k in range(len(heads)))
     assert "lasts 20 min" in notes[0] and f"{st.info['pieces']} pieces" in notes[0] and "Turning helped" in notes[1]
-    assert any("switched off" in n for n in why) and "pieces" not in plain.info
+    assert any("switched off" in n for n in why) and "pieces" not in plain.info and plain.singles is None
 
 
 def test_a_short_recording_is_stacked_exactly_as_before(monkeypatch):

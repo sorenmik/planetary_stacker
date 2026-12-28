@@ -6,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 
@@ -373,22 +374,46 @@ def test_the_batch_tab_says_what_the_night_has_no_recordings_for(app, window):
     assert pump(app, 1, lambda: not tab.nothing["make_long_animation"].isHidden())
 
 
-def test_a_finished_animation_stands_among_the_finished_pictures(app, window, tmp_path, monkeypatch):
+def test_a_click_on_what_is_finished_shows_it_in_a_window_of_its_own(app, window, tmp_path, monkeypatch):
     from planetary_stacker.animate.save import save_animation
-    from planetary_stacker.gui import main_window
+    from planetary_stacker.gui import viewer
     w = window
     w.show_tab(w.batch)
     assert pump(app, 1, lambda: w.session.plan is not None and w.work.idle())
     film = save_animation(tmp_path / "film.webp", [np.full((40, 60, 3), 90 * k, np.uint8) for k in range(1, 3)], [(0, 1), (1, 1)])
-    p = w.session.plan.rows[0].pieces[-1]
-    p.what, p.state, p.files = "animation", "done", {"animation": film}
+    photo = tmp_path / "photo.png"
+    cv2.imwrite(str(photo), np.full((40, 60, 3), 30000, np.uint16))
+    row = w.session.plan.rows[0].pieces
+    row[0].state, row[0].files = "done", {"picture": photo}
+    row[-1].what, row[-1].state, row[-1].files = "animation", "done", {"animation": film}
     w.batch_view.refresh()
     file, text, small = w.batch_view.finished.items[-1]
     assert file == str(film) and text == "▶ animation" and small is not None and not small.isNull()
-    opened = []
-    monkeypatch.setattr(main_window.QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile())))
+    elsewhere = []
+    monkeypatch.setattr(viewer.QDesktopServices, "openUrl", lambda url: elsewhere.append(Path(url.toLocalFile())))
     w.show_finished(file)
-    assert opened == [film] and w.tab is w.batch  # (in the computer's own player)
+    v = w._viewer
+    assert v.isVisible() and pump(app, 1, lambda: v.film is not None) and w.tab is w.batch
+    assert v.player.isVisibleTo(v.view) and len(v.player.pictures) == 2 and v.view.has_picture() and "film.webp" in v.windowTitle()
+    assert pump(app, 1, lambda: v.player.i == 1)  # (it plays by itself)
+    v.player.toggle()
+    # on to the others that are finished
+    assert not v.next_b.isEnabled() and v.back_b.isEnabled()
+    v.back_b.click()
+    assert v.film is None and pump(app, 1, v.view.has_picture) and v.file() == photo and not v.player.isVisibleTo(v.view)
+    assert not v.work_b.isEnabled() and not v.back_b.isEnabled()  # (no stack lies beside it)
+    QTest.keyClick(v, Qt.Key.Key_Right)
+    assert pump(app, 1, lambda: v.film is not None)
+    assert not elsewhere
+    v.other_b.click()
+    assert elsewhere == [film]  # (another program: only when it is asked for)
+    v.close()
+    assert v.film is None and not v.isVisible()
+    # a file that is gone, or that is none: said in the window
+    film.write_bytes(b"nothing")
+    w.show_finished(file)
+    assert pump(app, 1, lambda: "cannot be read" in v.view.empty_text) and v.film is None
+    v.close()
 
 
 @pytest.mark.slow
@@ -401,6 +426,24 @@ def test_several_recordings_derotated_and_animated(app, window, night):
     assert ready(app, w)
     assert s.current.stack.frames_used > max(s.pieces[k].stack.frames_used for k in s.order[:3])
     assert list((night / "stacked").glob("*-derotated.stacker"))
+    # what it was added up from, one by one
+    bar, tab, whole = w.singles.bar, w.derotate, w.view.title
+    assert bar.isVisibleTo(w.view) and bar.resting and "<b>3 recordings</b>" in tab.singles.text() and tab.single.isHidden()
+    w.step_frame(1)  # (key F)
+    assert pump(app, 1, lambda: w.singles.shown is not None) and bar.text.text().startswith("recording 1 of 3")
+    assert ready(app, w) and len(w.singles._made) == 3  # (the others are made ready meanwhile)
+    assert "Recording 1 of 3" in w.view.title and "Recording 1" in tab.single.text() and "of the sum" in tab.single.text()
+    w.step_frame(1)
+    assert pump(app, 1, lambda: "Recording 2 of 3" in w.view.title)
+    assert w.singles.shown.time == s.pieces[s.order[1]].stack.time
+    bar.slider.setValue(2)
+    assert pump(app, 1, lambda: "Recording 3 of 3" in w.view.title) and not bar.close_b.isHidden()
+    w.escape()
+    assert w.singles.at is None and w.view.title == whole and bar.resting and tab.single.isHidden()
+    w.step_frame(-1)
+    assert pump(app, 1, lambda: w.singles.shown is not None)
+    w.show_tab(w.sharpen)
+    assert w.singles.at is None and not bar.isVisibleTo(w.view)
     w.show_tab(w.animate)
     w.settings.anim_between = 1
     w.settings.anim_end = "again"
@@ -531,13 +574,13 @@ def test_frames_can_be_looked_at_one_by_one(app, window):
     assert w.frame is None and ready(app, w)
 
 
-def test_the_slider_through_the_frames_is_there_by_itself(app, window):
+def test_the_slider_through_the_frames_is_there_by_itself(app, window, monkeypatch):
     w, s, bar = window, window.session, window.frames
     n = s.current.info.frames
-    for tab in (w.quality, w.align, w.stacking, w.sharpen, w.colour, w.animate):
+    for tab in (w.quality, w.align, w.stacking):
         w.show_tab(tab)
         assert bar.isVisibleTo(w.view) and bar.resting and bar.text.text() == f"{n:,} frames", tab.title
-    for tab in (w.derotate, w.mosaic, w.save_tab):
+    for tab in (w.derotate, w.mosaic, w.sharpen, w.colour, w.animate, w.save_tab):
         w.show_tab(tab)
         assert not bar.isVisibleTo(w.view), tab.title
     # the first touch brings a frame, and the slider keeps its length and its place under the pointer
@@ -556,38 +599,34 @@ def test_the_slider_through_the_frames_is_there_by_itself(app, window):
     assert w.frame is None and bar.resting and bar.isVisibleTo(w.view) and bar.slider.value() == 5
     w.show_frame(None)
     assert pump(app, 1, lambda: w._frame_picture is not None) and w.frame == 5
-    # on a tab without it the keys still work, and then it goes again
-    w.show_tab(w.save_tab)
-    assert w.frame is None and not bar.isVisibleTo(w.view)
-    w.step_frame(1)
-    assert pump(app, 1, lambda: w._frame_picture is not None) and bar.isVisibleTo(w.view)
-    w.escape()
-    assert not bar.isVisibleTo(w.view)
+    # on a tab without it the frame goes, and the keys say where the frames are
+    said = []
+    monkeypatch.setattr(w, "say", said.append)
+    for tab in (w.sharpen, w.animate, w.save_tab):
+        w.show_tab(tab)
+        assert w.frame is None and not bar.isVisibleTo(w.view)
+        w.step_frame(1)
+        assert w.frame is None and "Quality, Align and Stack" in said.pop()
     # another recording begins in its own middle
     s.show(s.order[1])
     w.show_tab(w.quality)
     assert bar.slider.value() == s.current.info.frames // 2 and bar.resting and ready(app, w)
 
 
-def test_a_change_of_the_look_leaves_the_single_frame(app, window):
+def test_a_change_of_what_is_stacked_keeps_the_single_frame(app, window):
     w, s = window, window.session
     stacked(app, w)
-    w.show_tab(w.colour)
-    w.show_frame(None)
-    assert pump(app, 1, lambda: w._frame_picture is not None)
-    s.change("Strength of the colours", finish={"saturation": 1.5})
-    assert w.frame is None and w.frames.resting and ready(app, w)
     w.show_tab(w.quality)  # (which frames are used is something to look at frames for)
     w.show_frame(None)
     assert pump(app, 1, lambda: w._frame_picture is not None)
     s.change("How many frames", stack={"percent": 30.0})
     assert w.frame is not None
     w.escape()
-    assert ready(app, w)
+    assert w.frame is None and w.frames.resting and ready(app, w)
 
 
 def test_the_slider_is_not_there_without_frames(app, window):
-    """A finished picture that was opened has none, and the film has a slider of its own."""
+    """A finished picture that was opened has none."""
     w = window
     p, w.session.current.info.frames = w.session.current, 1
     w.redraw()
@@ -599,11 +638,45 @@ def test_the_slider_is_not_there_without_frames(app, window):
     w.redraw()
     assert not w.frames.isVisibleTo(w.view)
     p.path = path
+
+
+def test_the_animate_tab_always_has_its_player_and_plays_what_was_saved(app, window, night, monkeypatch):
+    """After a batch the animation is a file: it is opened by itself, and one can go through it."""
+    from planetary_stacker.gui import main_window
+    w, s = window, window.session
     w.show_tab(w.animate)
-    assert w.frames.isVisibleTo(w.view)
-    w.session.film = object()
-    assert not w.animate.frames
-    w.session.film = None
+    assert w.player.isVisibleTo(w.view) and not w.player.play_b.isEnabled() and w.player.text.text() == "No animation yet"
+    s.choose(s.order[:3])
+    w.settings.anim_between, w.settings.anim_end = 1, "back"
+    w.animate.make()
+    assert pump(app, 1, lambda: s.film is not None), w.log.toPlainText()
+    made = [np.array(x) for x in s.film.pictures]
+    w.animate.save("webp")
+    assert ready(app, w)
+    file = s.film.saved[0]
+    # as after a batch: only the file is there
+    s.close_film()
+    w.show_tab(w.batch)
+    w.show_tab(w.animate)
+    assert pump(app, 1, lambda: s.film is not None) and s.film.opened == file and ready(app, w)
+    bar = w.player
+    assert bar.isVisibleTo(w.view) and bar.play_b.isEnabled() and len(bar.pictures) == len(made) == 5 and bar.end == "back"
+    assert max(np.abs(np.asarray(a, float) - b).mean() for a, b in zip(bar.pictures, made)) < 3
+    bar.slider.setValue(3)
+    assert bar.i == 3 and "UTC" in w.view.title
+    bar.toggle()
+    assert pump(app, 1, lambda: bar.i != 3)
+    bar.toggle()
+    assert not w.animate.save_b.isEnabled() and file.name in w.animate.saved.text()
+    # its bar in the timeline brings it here too, not into another program
+    monkeypatch.setattr(main_window.QDesktopServices, "openUrl", lambda url: pytest.fail("another program"))
+    w.show_tab(w.sharpen)
+    w.show_made(next(t.key for t in s.made_things() if t.kind == "film"))
+    assert w.tab is w.animate and ready(app, w) and s.film.opened == file
+    # one that is put together here takes its place
+    w.animate.make()
+    assert pump(app, 1, lambda: s.film is not None and s.film.opened is None and w.work.idle()), w.log.toPlainText()
+    assert w.animate.save_b.isEnabled()
 
 
 @pytest.mark.slow

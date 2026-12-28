@@ -88,11 +88,15 @@ class FrameBar(Bar):
 
     frame_wanted = Signal(int)
     closed = Signal()
+    ONE = ("frame", "Drag to look through the recording, frame by frame.")  # what is stepped through, and the slider's tooltip
+    TIME = "00:00:00.00"  # the longest that stands behind its number
 
     def __init__(self, view: QWidget) -> None:
-        super().__init__(view, ("◀", "Frame before", "The frame before.\nKey: Shift + F"),
-                         ("▶", "Next frame", "The next frame.\nKey: F"))
-        tip(self.slider, "Drag to look through the recording, frame by frame.")
+        one, drag = self.ONE
+        super().__init__(view, ("◀", f"{one.capitalize()} before", f"The {one} before.\nKey: Shift + F"),
+                         ("▶", f"Next {one}", f"The next {one}.\nKey: F"))
+        tip(self.slider, drag)
+        self.one = one
         self.close_b = self._button("✕", "Back to the picture", "Back to the picture.\nKey: Esc")
         stay = self.close_b.sizePolicy()
         stay.setRetainSizeWhenHidden(True)  # (the slider must not change its length under the pointer that drags it)
@@ -111,15 +115,18 @@ class FrameBar(Bar):
 
     def begin(self, key: str, n: int) -> None:
         """For this recording. It begins in its middle; when one comes back to it, where it was left."""
+        self._begin(key, n, n // 2)
+
+    def _begin(self, key: str, n: int, at: int) -> None:
         if self._of == (key, n):
             return
         self._of = key, n
         self.slider.blockSignals(True)
         self.slider.setRange(0, max(0, n - 1))
         self.slider.setPageStep(max(1, n // 50))
-        self.slider.setValue(n // 2)
+        self.slider.setValue(at)
         self.slider.blockSignals(False)
-        self.text.setMinimumWidth(self.text.fontMetrics().horizontalAdvance(f"frame {n:,} of {n:,} · 00:00:00.00"))
+        self.text.setMinimumWidth(self.text.fontMetrics().horizontalAdvance(f"{self.one} {n:,} of {n:,} · {self.TIME}"))
         self.resting = False
         self.rest()
 
@@ -129,7 +136,7 @@ class FrameBar(Bar):
             self.resting = True
             self.slider.setStyleSheet(RESTING)
             self.close_b.hide()
-        self.text.setText(f"{self._of[1]:,} frames")
+        self.text.setText(f"{self._of[1]:,} {self.one}s")
 
     def set_frame(self, i: int, text: str) -> None:
         """This one is in the picture."""
@@ -152,6 +159,23 @@ class FrameBar(Bar):
     def _touched(self) -> None:
         if self.resting:
             self.frame_wanted.emit(self.slider.value())
+
+
+class SinglesBar(FrameBar):
+    """The same for what a picture was turned and added up from: the pieces of a long recording, or the recordings."""
+
+    ONE = ("piece", "Drag to look at the pieces one by one.")
+    TIME = "00:00:00"
+
+    def begin(self, key: str, n: int, one: str = "piece") -> None:
+        if one != self.one:
+            self.one = one
+            tip(self.slider, f"Drag to look at the {one}s one by one.")
+            for b, name, text in ((self.first_b, f"{one.capitalize()} before", f"The {one} before.\nKey: Shift + F"),
+                                  (self.last_b, f"Next {one}", f"The next {one}.\nKey: F")):
+                b.setAccessibleName(name)
+                tip(b, text)
+        self._begin(key, n, 0)
 
 
 class Player(Bar):
@@ -180,13 +204,26 @@ class Player(Bar):
 
     def set_pictures(self, pictures: Sequence[np.ndarray]) -> None:
         self.stop()
-        self.pictures = pictures
+        self.pictures, self._step = pictures, 1
+        self._able(True)
         self.slider.blockSignals(True)
         self.slider.setRange(0, max(0, len(pictures) - 1))
         self.slider.blockSignals(False)
         self.i = 0
         if len(pictures):
             self.go(0)
+
+    def nothing(self, text: str) -> None:
+        """There is no animation yet: the player is there, but rests. text: what it says."""
+        self.stop()
+        self.pictures, self.i = (), 0
+        self._able(False)
+        self.text.setText(text)
+
+    def _able(self, on: bool) -> None:
+        for w in (self.play_b, self.first_b, self.last_b, self.slider):
+            w.setEnabled(on)
+        self.slider.setStyleSheet("" if on else RESTING)
 
     def set_speed(self, fps: float) -> None:
         self.fps = max(1.0, fps)

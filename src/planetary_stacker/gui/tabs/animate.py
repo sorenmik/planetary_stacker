@@ -192,23 +192,23 @@ class AnimateTab(Tab):
 
     # -- what is shown -----------------------------------------------------------------------------
     def shown(self) -> None:
+        self.session.look_for_film()
         self._play_state()
 
     def hidden(self) -> None:
         self.win.player.stop()
         self.win.player.show_up(False)
 
-    @property
-    def frames(self) -> bool:
-        """Until there is a film: that has its own slider."""
-        return self.session.film is None
-
     def _play_state(self) -> None:
+        """The player is always there, also before there is something to play."""
         film = self.session.film
         player = self.win.player
-        if film is None or self.win.live.on or self.win.frame is not None:
+        if self.win.live.on or self.session.current is None:
             player.stop()
             player.show_up(False)
+        elif film is None:
+            player.nothing("Opening it …" if self.session.opening_film else "No animation yet")
+            player.show_up(True)
         elif player.pictures is not film.pictures:
             player.set_pictures(film.pictures)
             player.show_up(True)
@@ -260,19 +260,21 @@ class AnimateTab(Tab):
         self.make_note.setText("" if not todo or n < 2 or busy else f"{n} pieces are stacked first" if one is not None else
                                f"{todo} of {n} are stacked first")
         for b in (self.save_b, self.pictures_b):
-            b.setEnabled(film is not None and not busy and not self.session.work.busy("save film"))
+            b.setEnabled(film is not None and film.opened is None and not busy and not self.session.work.busy("save film"))
         notes = list(film.notes) if film is not None else []
         if film is not None and not busy and self._other_pictures(film):
+            count_at_once = "Speed and At the end" if film.opened is not None else "Speed, At the end and File"
             notes.insert(0, "<b>Some settings have changed since it was put together.</b> Press “Put it together again” to use "
-                            "them: only Speed, At the end and File count at once.")
+                            f"them: only {count_at_once} count at once.")
         self.result.setText("<br>".join(notes))
         self.result.setVisible(bool(self.result.text()))
         folder = self._folder()
         self.open_b.setEnabled(folder is not None and folder.is_dir())
         files = film.saved if film is not None else []
         earlier = f" (and {len(files) - 1} before it)" if len(files) > 1 else ""
+        again = "<br>To save it as another kind of file, put it together again." if film is not None and film.opened else ""
         self.saved.setText(f'<span style="color:#7ccf80">✓</span> Saved: {html.escape(files[-1].name)}{earlier}'
-                           f"<br>in {html.escape(str(files[-1].parent))}" if files else
+                           f"<br>in {html.escape(str(files[-1].parent))}{again}" if files else
                            "Not saved yet." if film is not None else "")
         self.saved.setVisible(bool(self.saved.text()))
         if self.win.tab is self:
@@ -287,7 +289,7 @@ class AnimateTab(Tab):
 
     def _other_pictures(self, film) -> bool:
         """The tab asks for other pictures than the film has: what is saved would not be what the tab says."""
-        old = getattr(film.of, "settings", None)
+        old = getattr(getattr(film, "of", None), "settings", None)
         if old is None:
             return False
         try:

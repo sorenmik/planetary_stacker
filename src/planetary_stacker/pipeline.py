@@ -236,6 +236,8 @@ def save_project(path: Path, stack: Stack, recipe, sources: Sequence[Path], pict
     stack.save(part)
     with zipfile.ZipFile(part, "a") as z:
         z.writestr("project.json", json.dumps(head, default=str, indent=1))
+        if stack.singles is not None:
+            stack.singles.write(z)
     part.replace(path)
     return path
 
@@ -249,8 +251,11 @@ def read_project_head(path: Path) -> dict:
 def open_project(path: Path):
     """(stack, recipe, head) of a picture made earlier."""
     from .finish.recipe import Recipe
+    from .io.singles import Singles
     head = read_project_head(path)
-    return Stack.load(path), Recipe.from_json(head["recipe"]), head
+    stack = Stack.load(path)
+    stack.singles = Singles.in_file(path)
+    return stack, Recipe.from_json(head["recipe"]), head
 
 
 def open_stack(path: str | Path, store=None):

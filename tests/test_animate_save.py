@@ -54,6 +54,30 @@ def test_the_first_picture_of_a_saved_one(tmp_path, kind):
     assert save.first_picture(tmp_path / "broken.webp") is None and save.first_picture(tmp_path / "gone.gif") is None
 
 
+@pytest.mark.parametrize("end", ["back", "again", "pause"])
+@pytest.mark.parametrize("kind", list(save.FORMATS))
+def test_a_saved_one_can_be_played_here_again(tmp_path, kind, end):
+    from planetary_stacker.animate.make import AnimationSettings, play_order
+    from planetary_stacker.animate.opened import CannotOpenError, open_animation
+    if kind in ("mp4", "webm") and not save.can_write_video():
+        pytest.skip("no video on this computer")
+    pics, s = [p[:, :120] for p in pictures()], AnimationSettings(fps=12, end=end)
+    times = [f"2026-12-26T22:0{k}:00+00:00" for k in range(5)]
+    path = save.save_animation(tmp_path / "a", pics, play_order(5, s), kind, info={
+        "object": "jupiter", "settings": s.to_json(), "pictures": [{"time": t} for t in times]})
+    film = open_animation(path)
+    assert (len(film), film.end, film.fps, film.object) == (5, end, 12, "jupiter")  # (each once, however it is played)
+    assert film.times[1] - film.times[0] == 60 and all(cv2.PSNR(a, b) > 28 for a, b in zip(film, pics))
+    film.close()
+    # without the file beside it: just what is in it
+    path.with_name(path.name + ".json").unlink()
+    film = open_animation(path)
+    assert len(film) >= 5 and not film.times and cv2.PSNR(film[0], pics[0]) > 28
+    film.close()
+    with pytest.raises(CannotOpenError, match="not there any more"):
+        open_animation(tmp_path / "gone.webp")
+
+
 def test_every_picture_is_packed_once(tmp_path):
     asked = []
 

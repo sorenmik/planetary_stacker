@@ -324,16 +324,19 @@ class _Run:
 
     def _derotated(self, p: Piece, job: Job, state: State, key: str) -> None:
         from ..geometry.derotate import derotate_if_it_helps
-        stacks, notes = [], []
+        from ..io import singles
+        stacks, names, notes = [], [], []
         for q, s in self._stacks(p, job.part(0.0, 0.2)):
             if s.outline is None or s.time is None:
                 notes.append(f"{q.title} is not in it: the planet's outline was not found")
             else:
                 stacks.append(s)
+                names.append(q.stem)
         if len(stacks) < 2:
             raise CannotError("The planet's outline was found on fewer than two of the pictures, so they cannot be turned")
         notes += _which_way(stacks, job.part(0.2, 0.3))
         joined, measured = derotate_if_it_helps(stacks, job=job.part(0.3, 0.8))
+        singles.keep(joined, stacks, singles.RECORDING, names)
         if measured is not None:
             notes.insert(0, measured.sentence)
         self._finish(p, job.part(0.8, 1.0), state, key, joined, self._recipe(p, state), notes)

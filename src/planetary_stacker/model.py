@@ -147,6 +147,7 @@ class Stack:
     meta: Meta = field(default_factory=Meta)
     settings: StackSettings = field(default_factory=StackSettings)
     info: dict = field(default_factory=dict)  # numbers and notes for the user and the log; JSON only
+    singles: Any = None  # io.singles.Singles: the stacks it was turned and added up from; None: it was not, or they were not kept
 
     ARRAYS = ("image", "half_a", "half_b", "weight")
 
@@ -159,15 +160,25 @@ class Stack:
         """Not a stack from another program: both halves are the picture itself then, and nothing says what in it is real."""
         return not (self.half_a is self.half_b or np.array_equal(self.half_a, self.half_b))
 
+    def head(self) -> dict:
+        """All that is not a picture, for a file."""
+        names = ("time", "first", "last", "frames_used", "frames_total", "black", "scale", "surface", "info")
+        return {k: getattr(self, k) for k in names} | {
+            "outline": asdict(self.outline) if self.outline else None, "meta": self.meta.to_json(),
+            "settings": self.settings.to_json()}
+
+    @classmethod
+    def from_head(cls, head: dict, **arrays: np.ndarray) -> Stack:
+        head = dict(head)
+        o = head.pop("outline")
+        return cls(**arrays, outline=Outline(**o) if o else None, meta=Meta.from_json(head.pop("meta")),
+                   settings=StackSettings.from_json(head.pop("settings")), **head)
+
     def save(self, path: str | Path) -> Path:
         path = Path(path)
-        names = ("time", "first", "last", "frames_used", "frames_total", "black", "scale", "surface", "info")
-        head = {k: getattr(self, k) for k in names}
-        head |= {"outline": asdict(self.outline) if self.outline else None, "meta": self.meta.to_json(),
-                 "settings": self.settings.to_json()}
         part = path.with_name(path.name + ".part")
         with open(part, "wb") as f:
-            np.savez(f, head=np.array(json.dumps(head)), **{k: getattr(self, k) for k in self.ARRAYS})
+            np.savez(f, head=np.array(json.dumps(self.head())), **{k: getattr(self, k) for k in self.ARRAYS})
         part.replace(path)
         return path
 
@@ -176,9 +187,7 @@ class Stack:
         with np.load(path, allow_pickle=False) as z:
             head = json.loads(str(z["head"]))
             arrays = {k: z[k] for k in cls.ARRAYS}
-        o = head.pop("outline")
-        return cls(**arrays, outline=Outline(**o) if o else None, meta=Meta.from_json(head.pop("meta")),
-                   settings=StackSettings.from_json(head.pop("settings")), **head)
+        return cls.from_head(head, **arrays)
 
 
 @dataclass
