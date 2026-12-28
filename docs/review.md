@@ -1,0 +1,74 @@
+# Review of the whole program
+
+Made in the night of 28 to 29 December 2026. This page lists what was found, and what has been done about it.
+
+**How it was done.** The program was used in a real window as a new user would, with recordings of Jupiter, Saturn and the Sun
+from other programs, damaged files, an empty folder, four window sizes and night mode. A script looked at every tab for texts that
+are cut off, controls without a tooltip and things that cover each other. Six reviewers read the code, each a part of it, and
+proved what they could with small scripts. The parts for tests on simulated planets (`bench/`) were not reviewed.
+
+**How to read it.** *High*: a wrong picture, lost work or a crash in ordinary use. *Medium*: the same in unusual use, or clearly
+misleading. *Low*: the rest. Every finding is put right in its own commit, which names it (`git log --grep "Review W1:"`).
+
+| Part | Findings | Done |
+|---|---|---|
+| W: using the window | 26 | 0 |
+| B: batch, command line, release | 17 | 0 |
+| C: measuring and stacking | *being read* | |
+| F: sharpening, colour, the Sun | *being read* | |
+| A: animations and mosaics | *being read* | |
+| G: geometry, recordings and files | *being read* | |
+| V: the window's code | *being read* | |
+
+## W: using the window
+
+| | | What is wrong | State |
+|---|---|---|---|
+| W1 | High | After **Stack recording** on the Quality or Align tab the picture is still the blurry reference. "Done" is written below it, but the result is not to be seen until one finds the right tab | open |
+| W2 | High | In a low window (1280 × 720) the slider through the frames lies over the texts of the Object view, and the Object view over the zoom | open |
+| W3 | Medium | The Object view covers a part of the planet although there is room beside it | open |
+| W4 | Medium | In a window 1024 px wide, **Run batch**, **Undo** and **Help** are outside the window | open |
+| W5 | Medium | When the planet is not known, the folder's name is taken for it. Nothing says so, nor why there is no derotation and no Object view | open |
+| W6 | Medium | On the Batch tab a small planet on a large picture is a dot in its tile | open |
+| W7 | Medium | Opening the saved picture of the whole Sun (2100 × 2100 px) takes 14 seconds | open |
+| W8 | Low | The same moment is 18:09 in the title and 18:10 in the Object view | open |
+| W9 | Low | The Derotate tab draws N as if it were certain, while the Object view says that north is not known | open |
+| W10 | Low | "An animation of 2 or more recordings": "it needs 10 or more recordings of one object that does not turn" | open |
+| W11 | Low | "Finished in a minute" after 6 seconds of work, in the log and in the night report | open |
+| W12 | Low | "Jupiter: finished so far" when everything is finished | open |
+| W13 | Low | The recipe of a batch is called "The night's look", which says nothing | open |
+| W14 | Low | The graph on the Quality tab explains "before Record" for recordings that have no such frames | open |
+| W15 | Low | Damaged recordings are named on the Batch tab only, with their name twice ("a.ser: a.ser is not a SER file"). An empty file is "not a SER file" too | open |
+| W16 | Low | The red line about a folder that could not be opened stays when the next folder is opened and holds only recordings that are still being made | open |
+| W17 | Low | The timeline and the batch's table show the raw, bluish frame also when the picture is finished | open |
+| W18 | Low | Texts that are cut off: "measured on the limb a…" on the Sharpen tab, "1 recordin" in the list of nights | open |
+| W19 | Low | The Animate tab looks usable when nothing can be animated. The Mosaic tab turns grey in that case | open |
+| W20 | Low | "The phase shows where the Sun is, so either north is as found and the picture is not mirrored, or …" is hard to understand | open |
+| W21 | Low | **Change it …** in the viewer does not say what happens, and the timeline's row **Made of them** does not say what is in it | open |
+| W22 | Low | The Stack tab says that flats and darks "are looked for when the recording is stacked" also after it has been stacked without one | open |
+| W23 | Low | The picture changes its size between tabs with and without the slider below it, which makes comparing hard | open |
+| W24 | Low | For recordings of other programs the recording's details are mostly a list of "not known" | open |
+| W25 | Low | Two different switches have the same name, **Align red and blue to green**: one for the frames, one for the finished stack | open |
+| W26 | Low | The button that shows what does not fit on the toolbar has no tooltip | open |
+
+## B: batch, command line, release
+
+| | | What is wrong | State |
+|---|---|---|---|
+| B1 | High | After a crash or Ctrl + C, the next batch deletes pictures that the user made in the meantime from the same recording | open |
+| B2 | Medium | With "Finished pictures only", recordings are stacked twice when the batch watches the folder or gets one more recording, and every picture is there twice | open |
+| B3 | Medium | `derotate stacked/` takes every stack twice, and the old derotated result as well | open |
+| B4 | Medium | The command line never uses the user's own recipes | open |
+| B5 | Medium | A finished picture that was deleted is never made again: "Everything is made already" | open |
+| B6 | Medium | A damaged `.stacker` file or recipe ends the command line with a Python traceback | open |
+| B7 | Medium | The guide's commands show nothing in the Windows download, where they are in `planetary-stacker-cli.exe` | open |
+| B8 | Medium | With one folder for all results, the report of one night replaces that of another planet from the same date | open |
+| B9 | Low | Changing what is kept stacks the whole night again, though the stacks are there | open |
+| B10 | Low | The hidden folder `stacked/.work` can stay for good, with large files in it | open |
+| B11 | Low | `night` says nothing when a folder holds no recordings | open |
+| B12 | Low | One damaged file ends `info FOLDER` | open |
+| B13 | Low | A mosaic of which only one tile was recorded gives no picture and no reason | open |
+| B14 | Low | Two nights that began on the same UTC date share the settings that were found on the first | open |
+| B15 | Low | `night -o FOLDER` does not look at what is in that folder already | open |
+| B16 | Low | `mosaic FOLDER` takes flats and darks for tiles | open |
+| B17 | Low | The release script cannot undo its changes when the commit fails, and the release guide leaves out a sentence of the README | open |
