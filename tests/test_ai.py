@@ -77,6 +77,16 @@ def test_the_picture_is_made_from_the_controls_alone(stack, advice, tmp_path):
     assert by_hand == typed and np.array_equal(picture.image, pipeline.finish_stack(stack, by_hand).image)
 
 
+@pytest.mark.parametrize("obj", ["jupiter", "venus", "uranus", "moon", "sun-halpha"])
+def test_the_words_for_the_command_line_go_on_the_recipe(obj):
+    """There they are put on the object's recipe: what stands at the program's usual value must be said too."""
+    recipe = built_in(obj).finish
+    for s in (FinishSettings(), FinishSettings(strength=0.2, gamma=1.7), recipe):
+        words = numbers.as_options(s, recipe).split()
+        assert cli._changed(recipe, words[1::2]) == s
+    assert "clean_moons" not in numbers.as_options(FinishSettings(), recipe)
+
+
 def test_what_it_leaves_alone(stack):
     look = replace(built_in("jupiter").finish, even_limb=0.4, clean_limb=False, balance=[1.1, 1.0, 0.9], linked=True)
     s = ai.suggest(stack, look).settings

@@ -229,7 +229,9 @@ def save_picture(path: str | Path, image: np.ndarray, bits: int = 16, meta: Meta
     end, about, settings = path.suffix.lower(), describe(meta), ""
     if made is not None:
         from ..finish.numbers import as_options
-        settings = "Settings: " + (as_options(made).replace("--set ", "") or "as usual")
+        from ..finish.recipe import built_in
+        usual = built_in(meta.get_value("object") if meta else None).finish
+        settings = "Settings: " + (as_options(made, usual).replace("--set ", "") or "as usual")
         if made.trained_noise:
             about += f"{', ' if about else ''}noise taken out by a trained network"
     if end == ".png":

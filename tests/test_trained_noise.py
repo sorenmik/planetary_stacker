@@ -9,7 +9,7 @@ from planetary_stacker.finish.finish import Finisher
 from planetary_stacker.finish.recipe import built_in
 from planetary_stacker.finish.trial import Blur, inside, observed, planet
 from planetary_stacker.io.save import save_picture
-from planetary_stacker.model import FinishSettings
+from planetary_stacker.model import FinishSettings, Meta
 
 
 class Says:
@@ -79,3 +79,6 @@ def test_the_file_says_so(tmp_path):
     assert b"trained network" in save_picture(tmp_path / "a.tif", img, made=s).read_bytes()
     plain = save_picture(tmp_path / "b.png", img, made=FinishSettings(strength=0.2)).read_bytes()
     assert b"trained" not in plain and b"Settings: strength=0.2" in plain
+    meta = Meta()
+    meta.put("object", "jupiter", "file")  # (its recipe has more colour than usual: that this picture has not is said too)
+    assert b"saturation=1.0" in save_picture(tmp_path / "c.png", img, meta=meta, made=FinishSettings()).read_bytes()

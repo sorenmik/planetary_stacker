@@ -88,11 +88,12 @@ def as_text(asked: FinishSettings, used: FinishSettings | None = None, stack: St
     return "\n".join(out)
 
 
-def as_options(s: FinishSettings) -> str:
-    """The same for the command line, "--set strength=0.16 --set ..."; what is as usual is left out."""
+def as_options(s: FinishSettings, recipe: FinishSettings | None = None) -> str:
+    """The same for the command line, "--set strength=0.16 --set ..."; what is as usual is left out. recipe: what the command
+    line begins with. Where that says something else than usual, the setting is written also when it is as usual."""
     usual, out = FinishSettings(), []
     for name, v in s.to_json().items():
-        if v != getattr(usual, name):
+        if v != getattr(usual, name) or v != getattr(recipe or usual, name):
             v = _tidy(v) if isinstance(v, float) else v
             word = str(v).lower() if isinstance(v, bool) else json.dumps(v).replace(" ", "") if isinstance(v, list) else str(v)
             out.append(f"--set {name}={word}")

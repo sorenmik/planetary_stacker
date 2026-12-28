@@ -266,7 +266,7 @@ def finished(stack: Stack, recipe, ai: bool = False, job: Job | None = None):
         return picture, recipe, [f"{e} Finished as the recipe says.", *picture.info.get("notes", [])]
     return (picture, replace(recipe, name=advisor.NAME, finish=advice.settings),
             [*([advice.note] if advice.note else []),
-             f"The AI has set the controls. The same picture again: {numbers.as_options(advice.settings)}",
+             f"The AI has set the controls. The same picture again: {numbers.as_options(advice.settings, recipe.finish)}",
              *picture.info.get("notes", [])])
 
 
