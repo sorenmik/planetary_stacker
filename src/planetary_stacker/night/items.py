@@ -20,6 +20,7 @@ FEW = "few frames"
 DROPPED = "dropped frames"
 FOCUS = "out of focus"
 TIMES = "times"
+SMEARED = "smeared"
 OTHER = "other"
 
 NO_TIME = "Without a time"  # the name of the "night" of recordings whose time nobody knows

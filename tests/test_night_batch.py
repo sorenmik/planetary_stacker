@@ -1,5 +1,6 @@
 """The plan of a night, and the plan carried out: with quick stand-ins for the real stacking, so that only the order of things
 is tested."""
+import html
 import json
 import os
 import re
@@ -321,6 +322,26 @@ def test_the_page_counts_what_there_is_to_see(folder, fakes, tmp_path):
     # 4 of Jupiter, their derotated one and the mosaic; the three tiles are no pictures. Four were made before the stop
     assert sum("picture" in p.files for p in plan.pieces if p.files) == 6 and len(report.made) < 9
     assert "6 pictures, " in text and "of them made in this run" in text and "9 pictures" not in text
+
+
+def test_a_long_recording_is_told_about(folder, fakes, monkeypatch):
+    """Stacked in pieces, or smeared because it could not be turned: said when it is done, and on the page."""
+    from planetary_stacker import long
+    cut = f"{long.smeared(1800, 112)}{long.MADE}17 pieces, which were turned to its middle and added up"
+    smeared = f"{long.smeared(1800, 112)}. Its pieces could not be turned"
+    for name, notes, info in (("Pieces", [cut], {}), ("Smeared", [], {"smeared": smeared})):
+        sequence(folder / name, 1, frames=30)
+
+        def stack_file(path, *_a, notes=notes, info=info, **_k):
+            stack = fakes.stack(T0)
+            stack.info.update(info)
+            return stack, list(notes)
+
+        monkeypatch.setattr(pipeline, "stack_file", stack_file)
+        report, events = run(folder / name, Options())
+        want = [*notes, *info.values()][0]
+        assert any(want in e.text for e in events if e.kind == "done")
+        assert want in html.unescape(report.page.read_text(encoding="utf-8"))
 
 
 def test_the_progress_is_never_at_its_end_while_something_runs(folder, fakes):

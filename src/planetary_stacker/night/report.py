@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 from .. import __version__
+from ..long import told as in_pieces
 from .items import SERIOUS, Item, Night, plural, utc_date, utc_hm
 from .judge import rank, score
 from .plan import Piece, Plan, Row, size_text, time_text
@@ -185,7 +186,7 @@ def _pictures(r: Row) -> str:
     # how the joined ones were made; of the single ones the table tells
     told = [t for p in [*films, *(still[:1] if first and still[0].what != "picture" else [])] for t in p.notes]
     if first and still[0].what == "picture":
-        told += [t for t in still[0].notes if t.startswith("The AI ")]
+        told += in_pieces(still[0].notes) + [t for t in still[0].notes if t.startswith("The AI ")]
     lines = "".join(f"<p class=muted>{_t(t)}</p>" for t in told)
     small = [shown[id(p)] for p in sorted(still, key=lambda p: (order[p.what], p.sources[0].start or 0.0)) if id(p) in shown]
     text = f"<div class=pics>{''.join(out)}</div>{lines}" if out else ""

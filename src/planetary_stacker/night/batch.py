@@ -25,6 +25,7 @@ from pathlib import Path
 
 from ..io.save import below, full_text, is_full
 from ..jobs import Job, Stopped
+from ..long import told
 from ..model import FinishSettings, Stack
 from ..finish import ai
 from . import judge
@@ -267,7 +268,7 @@ class _Run:
         self.report.made.append(p)
         if not self.pacer.slowed:
             self.speeds.learn(p.what, p.units, p.took)
-        said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else [])
+        said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else told(p.notes))
         self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({p.took:.0f} s)", *said]), p)
 
     def _takes(self, p: Piece) -> float:

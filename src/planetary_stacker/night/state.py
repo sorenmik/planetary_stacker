@@ -15,6 +15,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
+from ..model import StackSettings
 from .items import DARK, FLAT
 from .plan import WORK, Piece, Plan, recipe_of, stacking_of
 
@@ -38,7 +39,7 @@ def key_of(p: Piece, options, store=None) -> str:
     files = [i.path for i in p.sources if not p.needs or i.path.exists()]
     use = [k for k, on in ((FLAT, stacking.use_flat), (DARK, stacking.use_dark)) if on]
     files += {i.uses[k] for i in p.sources for k in use if k in i.uses and i.uses[k].exists()}
-    settings = {"what": p.what, "stack": stacking.to_json(), "finish": r.finish.to_json(), "keep": sorted(p.keep),
+    settings = {"what": p.what, "stack": _settled(p, stacking).to_json(), "finish": r.finish.to_json(), "keep": sorted(p.keep),
                 "same look": options.same_look if p.look else "each"}
     if options.ai:
         settings["ai"] = True
@@ -49,8 +50,15 @@ def key_of(p: Piece, options, store=None) -> str:
     return work_key(files, {**settings, "said": said} if said else settings)
 
 
+def _settled(p: Piece, stacking):
+    """How its recordings are stacked, with "auto" said plainly: a short recording is the same work as with "off"."""
+    from ..long import pieces_for, settled
+    return settled(stacking, max(pieces_for(i.meta, i.object, i.seconds, i.mid) for i in p.sources))
+
+
 def recipe_mark(recipe) -> str:
-    return hashlib.sha256(json.dumps([recipe.stack.to_json(), recipe.finish.to_json()],
+    from ..long import settled  # (how long recordings are stacked changes nothing about the look)
+    return hashlib.sha256(json.dumps([settled(recipe.stack, 1).to_json(), recipe.finish.to_json()],
                                      sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -241,6 +249,7 @@ def by_hand(p: Piece, results, store=None) -> bool:
         return False
 
     def stacking(d: dict) -> dict:  # (which processor did it, and what a tile is stacked as, changes nothing to see)
+        d = _settled(p, StackSettings.from_json(d)).to_json()
         return {k: v for k, v in d.items() if k not in ("device", "surface")}
 
     names = sorted(i.path.name for i in p.sources)

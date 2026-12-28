@@ -12,7 +12,7 @@ from statistics import median
 import numpy as np
 
 from ..model import Picture, Stack
-from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, SERIOUS, Item, Night, Problem, plural
+from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, SERIOUS, SMEARED, Item, Night, Problem, plural
 
 NEAR_S = 45 * 60.0  # recordings this near in time are compared
 FEWEST = {"moon": 50, "sun": 50}  # frames
@@ -172,7 +172,7 @@ def peek(path: Path, frames: int = 24) -> float | None:
 
 
 def look_at_stack(stack: Stack) -> list[Problem]:
-    """What the finished stack shows: over-exposed, too dark, cut off."""
+    """What the finished stack shows: over-exposed, too dark, cut off, smeared by the planet's rotation."""
     img = stack.image if stack.image.ndim == 3 else stack.image[..., None]
     seen = stack.weight > 0
     if not seen.any():
@@ -200,6 +200,8 @@ def look_at_stack(stack: Stack) -> list[Problem]:
                                          ("bottom", o.cy + up > h - 1)) if over]
         if sides:
             out.append(Problem(f"The planet is cut off at the {' and '.join(sides)} edge of the picture", CUT))
+    if stack.info.get("smeared"):  # (long.py: it lasted too long, and could not be turned back)
+        out.append(Problem(stack.info["smeared"], SMEARED))
     return out
 
 

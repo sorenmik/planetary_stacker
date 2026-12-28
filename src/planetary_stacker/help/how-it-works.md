@@ -163,6 +163,14 @@ each stack and put back once, where they were at that moment.
 **Did it help?** The result is compared with the best single stack, again by the two halves: is the detail still there, and is
 it further out of the noise? If not, the best single stack is kept, and you are told.
 
+A recording of many minutes is cut into pieces no longer than the planet's rotation allows. Each is stacked for itself, and
+the stacks are turned to the middle and added up as above. This begins at twice the time the rotation allows. Below that, one
+stack of everything was as good or better. Turning every single frame before it is added (`--stack-set derotate=frames`) is as
+sharp in the middle, but tears the planet's edge after many minutes.
+
+Measured, a simulated Jupiter of 20 minutes, points of 100 for the finished picture: 72.7 in pieces, 71.7 with every frame
+turned, 61.7 in one go. A real Jupiter of 30 minutes came out sharp with a clean edge from 17 pieces.
+
 Measured, simulated: the middle of Jupiter is found within 0.03 pixels, its size within 0.08 %, its axis within 0.06°. Real:
 eight stacks of Jupiter turned to one moment kept 98 % of the fine detail of the best one, with 0.42 times its noise. Two real
 stacks 34 minutes apart fitted with the measured winds. Turned as a solid ball they were half a pixel apart.
@@ -281,6 +289,8 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
   slider to **Softer**, or type in the **Blur** of another recording of the same evening.
 * A moon or its shadow that is just crossing the planet's edge is a little smeared in a derotated picture. A few minutes later
   it is right.
+* One recording of many minutes: beside a strong spot close to the planet's edge, faint arcs can stay where the pieces were added
+  up. The size of a piece was tried on Jupiter only, not on Saturn or Mars.
 * Mars: its size is found less exactly, 0.4 to 1.2 % off, because its edge is bright and hazy. The same goes for very small
   disks.
 * A larger picture (**1.5×** and more) is never chosen by itself. The **Stack** tab only tells when it is worth a try.

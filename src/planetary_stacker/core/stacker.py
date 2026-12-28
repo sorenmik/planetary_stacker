@@ -803,7 +803,7 @@ class _Made:
                  geometry, quick: bool, workers: int | None = None) -> None:
         self.rec, self.settings, self.percents, self.analysis = rec, replace(settings), list(percents), analysis
         self.began = time.perf_counter()
-        self.geometry = None if settings.derotate == "off" else geometry
+        self.geometry = geometry if settings.derotate == "frames" else None
         run = self.run = _Run(rec, self.settings, analysis, calibration, self.geometry, quick)
         run.workers = workers
         gpu.wake(run)

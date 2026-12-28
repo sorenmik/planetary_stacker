@@ -111,6 +111,16 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
         from .io.calibrate import find_calibration
         calibration, why = find_calibration(path, flat=settings.use_flat, dark=settings.use_dark)
         notes += why
+    smeared = ""
+    if settings.derotate != "frames":
+        stack, why = _in_pieces(rec, settings, job.part(0.02, 0.97), calibration)
+        if stack is not None:
+            job.step(1.0)
+            return stack, notes + why
+        if settings.derotate == "off":  # (as it was asked for)
+            notes += why
+        else:  # (told by `look_at`, with what else is wrong with the stack)
+            smeared = ". ".join(why)
     if analysis is None:
         analysis = analyse(rec, settings, job.part(0.02, 0.25), calibration=calibration)
     if settings.derotate == "frames":
@@ -124,10 +134,30 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
                                 geometry=geometry)
     else:
         stack = stack_recording(rec, settings, job.part(0.25, 0.97), analysis=analysis, calibration=calibration)
+    if smeared:
+        stack.info["smeared"] = smeared
     notes += [n for n in stack.info.get("notes", []) if n not in notes]  # (frames of another place, two objects ...)
     notes += place(stack)
     job.step(1.0)
     return stack, notes
+
+
+def _in_pieces(rec, settings: StackSettings, job: Job, calibration) -> tuple[Stack | None, list[str]]:
+    """A recording that is longer than its planet's rotation allows (long.py). (None, []) when it is not."""
+    from . import long
+    if rec.times is None or rec.n < 2 or settings.surface:
+        return None, []
+    body, seconds = rec.meta.get_value("object"), float(rec.times[-1] - rec.times[0])
+    mid = rec.meta.get_value("mid")
+    if (count := long.pieces_for(rec.meta, body, seconds, mid)) < 2:
+        return None, []
+    limit = long.limit_s(rec.meta, body, mid)
+    if settings.derotate == "off":
+        return None, [f"{long.smeared(seconds, limit)}. Turning long recordings is switched off"]
+    if rec.meta.get_value("time_from") == "file's date":
+        return None, [f"{long.smeared(seconds, limit)}. It could not be turned, as its date is not known: type in when it was "
+                      f"recorded"]
+    return long.stack_pieces(rec, settings, count, limit, job, calibration)
 
 
 def place(stack: Stack) -> list[str]:
@@ -270,8 +300,8 @@ def object_key(meta, name: str = "") -> str | None:
 
 
 def look_at(stack: Stack) -> list[str]:
-    """What is wrong with a finished stack, in plain sentences: over-exposed, too dark, cut off. (The night looks by itself: it
-    knows more about its recordings.)"""
+    """What is wrong with a finished stack, in plain sentences: over-exposed, too dark, cut off, smeared. (The night looks by
+    itself: it knows more about its recordings.)"""
     from .night.judge import look_at_stack
     return [str(p) for p in look_at_stack(stack)]
 

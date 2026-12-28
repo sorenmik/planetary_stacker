@@ -112,7 +112,9 @@ class StackSettings:
     rounds: int = 2  # how often the reference is made anew from the stack
     colour: str = "auto"  # "auto" | "debayer" | "raw" (each raw pixel put where it belongs, "Bayer drizzle")
     align_colours: bool = True  # red and blue shifted onto green
-    derotate: str = "off"  # "off" | "frames" (each frame turned to the stack's time while stacking)
+    # "auto" (longer than the planet's rotation allows: stacked in pieces, which are turned and added up; see long.py) | "off"
+    # | "frames" (each frame turned to the stack's time while stacking: good for some minutes, tears the edge after many)
+    derotate: str = "auto"
     use_flat: bool = True
     use_dark: bool = True
 

@@ -15,6 +15,9 @@ from typing import Any
 from ..model import FinishSettings, StackSettings
 
 
+VERSION = 2  # of the user's recipe files. 2: long recordings are stacked in pieces ("auto")
+
+
 @dataclass
 class Recipe:
     name: str
@@ -103,7 +106,10 @@ class Store:
         if self.folder.is_dir():
             for p in sorted(self.folder.glob("*.json")):
                 try:
-                    out.append(Recipe.from_json(json.loads(p.read_text(encoding="utf-8"))))
+                    d = json.loads(p.read_text(encoding="utf-8"))
+                    if d.get("version", 1) < VERSION and (d.get("stack") or {}).get("derotate") == "off":
+                        d["stack"]["derotate"] = "auto"  # (there was no "auto" when it was saved, and "off" was the usual)
+                    out.append(Recipe.from_json(d))
                 except (OSError, ValueError, TypeError):
                     continue
         return sorted(out, key=lambda r: r.name.lower())
@@ -113,7 +119,7 @@ class Store:
         self.folder.mkdir(parents=True, exist_ok=True)
         path = self._path(recipe.name)
         part = path.with_name(path.name + ".part")
-        part.write_text(json.dumps(recipe.to_json(), indent=1), encoding="utf-8")
+        part.write_text(json.dumps({"version": VERSION, **recipe.to_json()}, indent=1), encoding="utf-8")
         part.replace(path)
         return path
 

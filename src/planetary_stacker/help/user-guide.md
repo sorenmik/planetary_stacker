@@ -166,8 +166,10 @@ The air bends the picture, each place differently. So the picture is aligned in 
   camera's pixels were too large for the telescope. The line below tells whether that is so for your recording.
 * **Colour**: **Made** says how a colour camera's pixels become a picture. **From the raw pixels** invents nothing between the
   pixels, but needs many frames. **From full colour frames** is for few frames. **Find out by itself** chooses between them.
-* **Long recordings**: **Turn every frame to the middle of the recording** takes the planet's rotation out frame by frame. Use
-  it when the recording is longer than the rotation limit on the **Quality** tab.
+* **Long recordings**: with **Turn the planet back in long recordings**, a recording of Jupiter, Saturn or Mars that lasts more
+  than twice as long as the rotation limit on the **Quality** tab is stacked in short pieces. They are turned to the middle of
+  the recording and added up. This happens by itself, here and in **Whole night**. The line below says how many pieces it will
+  be. The program must know when the recording was made: without a date it is stacked in one go, and you are told.
 * **Flats and darks**: **Use a flat when one fits** and **Use a dark when one fits**. They are looked for beside the recording,
   in a folder called `flats`, `darks` or `calibration` there, and in the folders of the days before and after. They are used
   only when they fit: the same camera, gain, binning and place on the sensor, and for a dark the same exposure. The card says
@@ -291,6 +293,9 @@ warns when a version shows more than the frames contain.
   **Save animation** writes the film, **Save the pictures** every single picture as a 16-bit PNG. The line below names the
   files and their folder, and **Open the folder** shows them.
 
+One long recording can become an animation too, for now only with a [command](#10-the-command-line):
+`planetary-stacker animate video.ser` cuts it into pieces and makes a picture of each.
+
 **Speed**, **At the end** and **File** count at once. Everything else is part of the pictures: after a change the tab says so,
 and **▶ Put it together again** uses it.
 
@@ -372,8 +377,8 @@ Even steps in the smooth parts of the planet, like the skins of an onion, or a n
 * Look at the seeing. In bad air no program finds fine detail. Try the recording where the orange line is lowest.
 * Move the slider on the **Sharpen** tab to the right. When the graph's line has already fallen there, you sharpen noise.
 * Use fewer frames: a lower number at **Use**.
-* The recording was longer than the rotation limit: switch on **Turn every frame to the middle of the recording** (**Stack**
-  tab).
+* The recording was much longer than the rotation limit: see that **Turn the planet back in long recordings** is on (**Stack**
+  tab), and that the time of the recording is right.
 * Out of focus: all recordings of the night are then equally soft. That cannot be put right afterwards.
 * **Show the patches on the picture**: many red patches mean that few frames were sharp there.
 
@@ -436,7 +441,8 @@ the finest detail that the telescope shows. These are the lengths with the plane
 The Moon has no such limit: one minute is plenty. Planetary Imager works the length out for tonight and sets it by itself.
 
 * **Many short ones are better than one long one.** Record again and again at the limit. Add the good ones up on the
-  **Derotate** tab. For an animation record every three to five minutes, for as long as you can.
+  **Derotate** tab. For an animation record every three to five minutes, for as long as you can. (One long recording works as
+  well: it is cut into pieces. But you cannot leave out the bad minutes.)
 * **Enough frames.** Below 300 frames of a planet, or 50 of the Moon, the program warns you. Several thousand are better.
 * **Bright enough, not too bright.** The brightest part of the planet at 70 to 80 % of full scale ("Peak" in Planetary Imager).
   What is white in the recording has no detail.
@@ -577,25 +583,28 @@ Everything important works without the window too, for scripts and for computers
 | `planetary-stacker derotate a.stacker b.stacker c.stacker` | Turn several to one moment and add them up |
 | `planetary-stacker night FOLDER` | Everything in the folder |
 | `planetary-stacker animate a.stacker b.stacker c.stacker` | An animation |
+| `planetary-stacker animate video.ser` | An animation of one long recording, cut into pieces |
 | `planetary-stacker mosaic FOLDER` | The tiles of a mosaic to one picture |
 | `planetary-stacker try FOLDER` | Make the simulated night in this folder |
 
 Some examples:
 
     planetary-stacker stack video.ser --percent 25 --out D:/results
-    planetary-stacker stack long.ser --derotate --enlarge 1.5
+    planetary-stacker stack video.ser --enlarge 1.5 --graphics-card
     planetary-stacker finish picture.stacker --set strength=0.3 --set saturation=1.2
     planetary-stacker finish picture.stacker --ai
     planetary-stacker night D:/captures/Jupiter/2026-12-26 --dry-run
     planetary-stacker night D:/captures --watch
     planetary-stacker night D:/captures --set anim_text=none --set make_mosaic=false
     planetary-stacker animate stacked/ --set seconds=5 --set format=gif
+    planetary-stacker animate long.ser --set piece=60 --set every=60
 
 * `--dry-run` shows what would be made of a night, and stops there.
 * `--watch` keeps looking for new recordings. Ctrl + C ends it.
 * `--only-picture` keeps only the finished picture.
 * `--ai` lets the AI set the controls (`stack`, `finish`, `derotate`, `mosaic` and `night`). For a single picture it prints
   the settings. With `finish` and these settings instead of `--ai` you get the same picture again.
+* `piece=60` and `every=60` are seconds: a long recording is cut into pieces of one minute, and a new one begins every minute.
 * `--json` prints the result for other programs (`info` and `stack`).
 * `planetary-stacker stack --help` lists all settings of a command. `anim_text=none` writes no date and time in a night's
   animations.

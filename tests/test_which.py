@@ -167,7 +167,7 @@ def test_what_stacking_noticed_is_told(monkeypatch, tmp_path):
     monkeypatch.setattr(analyse, "analyse", lambda *_, **__: None)
     monkeypatch.setattr(stacker, "stack_recording", lambda *_, **__: SimpleNamespace(info={"notes": ["two objects", "short"]}))
     monkeypatch.setattr(pipeline, "place", lambda _: ["no outline"])
-    _, notes = pipeline._stack(tmp_path / "a.ser", SimpleNamespace(notes=["short"]), StackSettings(use_flat=False, use_dark=False),
+    _, notes = pipeline._stack(tmp_path / "a.ser", SimpleNamespace(notes=["short"], times=None), StackSettings(use_flat=False, use_dark=False),
                                Job(), None)
     assert notes == ["short", "two objects", "no outline"]
 

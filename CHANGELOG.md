@@ -21,7 +21,8 @@ The first version. In development; not yet compared with other programs on the s
 * An option that is off: a trained noise remover, which can only take away.
 * Can stack on the graphics card, when you switch it on in the settings: about four times as fast on the computer it was measured on, with
   the same picture.
-* Derotates Jupiter, Saturn, Mars, Uranus and Neptune, single long recordings too, and joins red, green and blue recordings.
+* Derotates Jupiter, Saturn, Mars, Uranus and Neptune, and joins red, green and blue recordings. A recording that lasts too long for
+  the planet's rotation is cut into pieces by itself, which are turned and added up.
 * Mosaics of the Moon and the Sun; crater names; white light and H-alpha.
 * Animations as GIF, WebP, APNG, MP4, WebM or single pictures.
 * A whole night in one go, with a page about it; live stacking while recording; recipes; a command line; a simulated night to try it.

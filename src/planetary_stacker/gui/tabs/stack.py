@@ -35,10 +35,11 @@ class StackTab(Tab):
         c.field("Made", self.colour)
 
         c = self.card("Long recordings")
-        self.turn = check("Turn every frame to the middle of the recording",
-                          "The planet rotates while it is recorded. Each frame is turned back a little before it is added, so "
-                          "that a long recording stays sharp.", False,
-                          lambda on: self.session.change("Turn every frame", stack={"derotate": "frames" if on else "off"}))
+        self.turn = check("Turn the planet back in long recordings",
+                          "The planet rotates while it is recorded. A recording that lasts too long for that is stacked in "
+                          "several short pieces, which are turned to its middle and added up. Shorter recordings are stacked "
+                          "in one go, with or without this.", True,
+                          lambda on: self.session.change("Long recordings", stack={"derotate": "auto" if on else "off"}))
         c.add(self.turn)
         self.turn_note = note()
         c.add(self.turn_note)
@@ -72,17 +73,20 @@ class StackTab(Tab):
         self.size.set(s.enlarge)
         self.size_note.setText(self._size_text())
         pick(self.colour, s.colour)
-        tick(self.turn, s.derotate == "frames")
+        tick(self.turn, s.derotate != "off")
         tick(self.flat, s.use_flat)
         tick(self.dark, s.use_dark)
         limit = backend.rotation_limit_s(p.meta, p.object, p.time) if p is not None else None
         length = getattr(p.info, "seconds", None) if p is not None else None
         if limit and length:
+            count = backend.pieces_of(p.meta, p.object, length, p.time)
             self.turn_note.setText(f"This recording lasts {fmt_duration(length)}. The rotation smears its finest detail after "
                                    f"{fmt_duration(limit)}, so "
-                                   + ("turning helps." if length > limit else "it is not needed here."))
+                                   + ("it is stacked in one go." if count < 2 else "it will be smeared." if s.derotate == "off"
+                                      else f"it is stacked in about {count} pieces."))
         else:
-            self.turn_note.setText("It helps when the recording lasts longer than the rotation limit (Quality tab).")
+            self.turn_note.setText("It is used when a recording lasts more than twice as long as the rotation allows (Quality "
+                                   "tab).")
         st = p.stack if p is not None else None
         info = st.info if st is not None else {}
         cal = info.get("calibration") or info.get("flat") or ""

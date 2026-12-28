@@ -246,7 +246,8 @@ def add_commands(sub) -> None:
                            help="how many of the frames are used (else: found by itself)")
             p.add_argument("--enlarge", type=float, choices=(1, 1.5, 2, 3), help="a larger picture")
             p.add_argument("--derotate", action="store_true",
-                           help="turn each frame to the middle of the recording (long recordings)")
+                           help="turn the planet back in long recordings. This is so from the start: only for a "
+                                "recipe that switches it off")
             p.add_argument("--stack-set", dest="stack_set", action="append", default=[], metavar="NAME=VALUE",
                            help=_names(StackSettings))
         p.add_argument("--set", dest="finish", action="append", default=[], metavar="NAME=VALUE", help=_names(FinishSettings))
@@ -277,7 +278,8 @@ def add_commands(sub) -> None:
     p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                    help="what to make and how, for example anim_text=none (no date and time in the animations). One setting: "
                         + ", ".join(NIGHT_SETTINGS))
-    p = command("animate", "pictures made earlier (.stacker), or stacks of other programs (.tif, .png, .fits), of one object")
+    p = command("animate", "pictures made earlier (.stacker), or stacks of other programs (.tif, .png, .fits), of one object; "
+                           "or one long recording (.ser, .avi), which is cut into pieces")
     results(p, more=False)
     p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                    help="settings of the animation, for example seconds=5")
@@ -311,7 +313,7 @@ NIGHT_SETTINGS = ("make_pictures", "make_derotated", "make_animation", "make_col
                   "anim_same", "anim_even", "anim_fill", "anim_hold")
 
 # the words a setting can be, where it is one of a few (model.py)
-WORDS = {("StackSettings", "colour"): ("auto", "debayer", "raw"), ("StackSettings", "derotate"): ("off", "frames"),
+WORDS = {("StackSettings", "colour"): ("auto", "debayer", "raw"), ("StackSettings", "derotate"): ("auto", "off", "frames"),
          ("FinishSettings", "method"): ("wiener", "richardson-lucy", "none"),
          ("Options", "same_look"): ("object", "each"),
          ("FinishSettings", "sun_light"): ("halpha", "white"),
@@ -384,7 +386,7 @@ def _recipe(a: argparse.Namespace, path: Path):
     if a.enlarge:
         s = replace(s, enlarge=float(a.enlarge))
     if a.derotate:
-        s = replace(s, derotate="frames")
+        s = replace(s, derotate="auto")
     return replace(recipe, stack=_changed(s, a.stack_set), finish=_changed(recipe.finish, a.finish))
 
 

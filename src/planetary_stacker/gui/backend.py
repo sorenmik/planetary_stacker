@@ -269,16 +269,12 @@ def facing(object_key: str | None, time: float | None) -> str:
 
 def rotation_limit_s(meta, object_key: str | None, time: float | None) -> float | None:
     """How long one recording may be before the planet's rotation smears its finest detail."""
-    from planetary_imager.bodies.ephemeris import view
-    from planetary_imager.bodies.info import blur_allowed, rotation_limit_s as limit
+    return part("long", "Long recordings").limit_s(meta, object_key, time)
 
-    if not object_key or object_key in ("moon", "sun"):
-        return None
-    try:
-        bv = view(object_key, datetime.fromtimestamp(time, timezone.utc) if time else None)
-        return limit(bv, blur_allowed(meta.get_value("aperture_mm") or 250.0, meta.get_value("scale")))
-    except (KeyError, ValueError, OverflowError):
-        return None
+
+def pieces_of(meta, object_key: str | None, seconds: float | None, time: float | None) -> int:
+    """Into how many pieces a recording is cut before it is stacked, because its planet turns too far; 1: it is not cut."""
+    return part("long", "Long recordings").pieces_for(meta, object_key, seconds, time)
 
 
 def meridians(object_key: str | None, time: float | None) -> str:
@@ -1097,6 +1093,7 @@ def make_plan(night, settings, span=None, said: dict[Path, dict] | None = None, 
 
 def _made_by_hand(plan) -> None:
     """Recordings that were stacked and saved in the window with the settings the batch would use are not stacked again."""
+    from ..long import same_work
     from ..night.plan import recipe_of
     from ..pipeline import read_project_head
 
@@ -1107,7 +1104,8 @@ def _made_by_hand(plan) -> None:
             kinds = [k for k, on in (("flat", want.use_flat), ("dark", want.use_dark)) if on and k in i.uses]
             if project.stat().st_mtime < max(f.stat().st_mtime for f in (i.path, *(i.uses[k] for k in kinds))):
                 continue
-            if StackSettings.from_json(read_project_head(project)["recipe"]["stack"]) != want:
+            if not same_work(read_project_head(project)["recipe"]["stack"], want,
+                             pieces_of(i.meta, i.object, i.seconds, i.mid)):
                 continue
         except (IndexError, KeyError, OSError, ValueError, zipfile.BadZipFile):
             continue
