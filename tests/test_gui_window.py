@@ -658,8 +658,13 @@ def test_the_pieces_can_be_chosen_on_every_tab_that_works_on_the_picture(app, wi
 
 def test_the_lines_over_the_planet_are_a_setting(app, window):
     w, tab = window, window.derotate
-    stacked(app, w)
+    info = stacked(app, w).stack.info
     w.show_tab(tab)
+    for known in (False, True):  # (N is not drawn as certain when it may be the other end)
+        info["outline"] = {**info["outline"], "north_known": known, "mirrored_known": known}
+        w.redraw()
+        assert w.view.marks.north == ("N" if known else "N?") and (w.view.marks.east is not None) == known
+        assert any("may be the other end" in text for _what, _colour, text in w.view.marks.legend) != known
     assert w.settings.planet_lines and tab.lines.isChecked() and w.view.marks.lines and w.view.marks.axis
     tab.lines.click()
     m = w.view.marks

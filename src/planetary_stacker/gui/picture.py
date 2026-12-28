@@ -48,6 +48,7 @@ class Marks:
     outline: Outline | None = None
     lines: list[np.ndarray] = field(default_factory=list)  # latitude and longitude: each (n, 2)
     axis: bool = False
+    north: str = "N"  # the letter at the end of the axis: "N?" when it may be the other one
     east: tuple[float, float] | None = None  # where the letter E stands
     tiles: list[Tile] = field(default_factory=list)
     moon: Written | None = None  # names of craters, latitude and longitude
@@ -738,7 +739,7 @@ class PictureView(QWidget):
 
         d = n1 - n0
         k = max(1.0, math.hypot(d.x(), d.y()))
-        letter(n1 + QPointF(d.x() / k * 12, d.y() / k * 12), "N", AXIS)
+        letter(n1 + QPointF(d.x() / k * 12, d.y() / k * 12), m.north, AXIS)
         if m.east is not None:
             letter(self.to_widget(*m.east), "E", theme.MUTED)
         p.setFont(self.font())

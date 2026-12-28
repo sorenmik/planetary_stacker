@@ -317,8 +317,12 @@ class DerotateTab(Tab):
         if o is None:
             return Marks()
         lines, east = backend.lines_on(o, p.object, time) if self.win.settings.planet_lines else ([], None)
+        found = p.stack.info.get("outline") or {}
+        sure = bool(found.get("north_known", True)) and bool(found.get("mirrored_known", True))
         legend = [("ring", FOUND, "The planet's outline")]
         if lines:
-            legend += [("ring", LINES, "Latitude and longitude, every 20°"), ("dash", AXIS, "Axis of rotation")]
-        return Marks(outline=o, lines=lines, axis=bool(lines), east=east, legend=legend)
+            legend += [("ring", LINES, "Latitude and longitude, every 20°"),
+                       ("dash", AXIS, "Axis of rotation" if sure else "Axis of rotation. N?: north may be the other end")]
+        return Marks(outline=o, lines=lines, axis=bool(lines), north="N" if sure else "N?", east=east if sure else None,
+                     legend=legend)
 
