@@ -273,7 +273,11 @@ def test_graphs_draw_with_and_without_something(app):
     d.set_curve({"period_px": list(1 / f), "agreement": list(np.exp(-f * 8)), "agreement_halves": list(np.exp(-f * 3)),
                  "limit_from": "halves"}, 0.1, 4.0)
     assert not d.from_blur and not len(d._shared)
-    h.set_image(np.random.default_rng(1).random((50, 60, 3)).astype(np.float32))
+    large = np.random.default_rng(1).random((900, 1800, 3)).astype(np.float32)
+    h.set_image(large)
+    bins, every = h._bins, h.every(large.shape)
+    h.set_image(large[::every, ::every])
+    assert every == 2 and np.array_equal(h._bins, bins)
     h.set_ends(0.1, 0.9)
     for g in (t, d, h):
         assert not g.grab().isNull()

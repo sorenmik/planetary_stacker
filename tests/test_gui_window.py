@@ -442,7 +442,7 @@ def test_many_finished_pictures_stand_in_rows(app, window, size):
 
 def test_a_click_on_what_is_finished_shows_it_in_a_window_of_its_own(app, window, tmp_path, monkeypatch):
     from planetary_stacker.animate.save import save_animation
-    from planetary_stacker.gui import viewer
+    from planetary_stacker.gui import batch_view, viewer
     w = window
     w.show_tab(w.batch)
     assert pump(app, 1, lambda: w.session.plan is not None and w.work.idle())
@@ -452,7 +452,10 @@ def test_a_click_on_what_is_finished_shows_it_in_a_window_of_its_own(app, window
     row = w.session.plan.rows[0].pieces
     row[0].state, row[0].files = "done", {"picture": photo}
     row[-1].what, row[-1].state, row[-1].files = "animation", "done", {"animation": film}
+    read, by = batch_view.read_small, set()
+    monkeypatch.setattr(batch_view, "read_small", lambda *a: by.add(threading.current_thread().name) or read(*a))
     w.batch_view.refresh()
+    assert w.batch_view.finished.items[-1].file == str(film) and ready(app, w) and by == {"ahead"}, "the window does not wait"
     file, text, small, kind = w.batch_view.finished.items[-1][:4]
     assert file == str(film) and text == kind == "animation" and small is not None and not small.isNull()
     elsewhere = []
@@ -504,6 +507,7 @@ def test_the_pieces_of_a_long_recording_among_what_is_finished(app, window, tmp_
     one.derotated = True
     pieces.what, pieces.sources, pieces.state, pieces.files = "pieces", one.sources, "done", files
     w.batch_view.refresh()
+    assert ready(app, w)
     items = w.batch_view.finished.items
     assert [i[1] for i in items[:3]] == ["piece 1 · 23:11", "piece 2 · 23:12", "piece 3 · 23:13"]
     assert items[3][1].endswith(" derotated") and len(items) == 4 and all(i[2] is not None for i in items)

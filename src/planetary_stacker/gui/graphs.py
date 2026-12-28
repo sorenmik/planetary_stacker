@@ -451,12 +451,17 @@ class Histogram(Graph):
         self.black, self.white = 0.0, 1.0
         self._drag = 0  # 1: black, 2: white
 
+    @staticmethod
+    def every(shape: tuple[int, ...]) -> int:
+        """Of a picture of this size one pixel out of so many each way is enough."""
+        return max(1, int(math.sqrt(shape[0] * shape[1] / 400_000)))
+
     def set_image(self, image: np.ndarray | None) -> None:
-        """A linear picture, (h, w) or (h, w, 3)."""
+        """A linear picture, (h, w) or (h, w, 3), or only the pixels that are needed (`every`)."""
         if image is None:
             self._bins = np.zeros((0, 0))
         else:
-            step = max(1, int(math.sqrt(image.shape[0] * image.shape[1] / 400_000)))
+            step = self.every(image.shape)
             a = image[::step, ::step]
             a = a.reshape(-1, 1) if a.ndim == 2 else a.reshape(-1, a.shape[2])
             self.top = max(1e-6, float(a.max()) * 1.08)

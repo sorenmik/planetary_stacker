@@ -2,6 +2,7 @@
 picture is while the Batch tab is up."""
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Callable
 from itertools import groupby
@@ -11,7 +12,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 from planetary_imager.gui import theme
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem,
@@ -22,10 +23,14 @@ from PySide6.QtWidgets import (
 from .backend import piece_number
 from .widgets import BAD_RED, OK_GREEN, note, style, tip
 
+log = logging.getLogger(__name__)
+
 HEADS = ("", "", "Object", "Time (UTC)", "Recorded", "Size", "Becomes", "Takes about", "Progress")
 ON, THUMB, OBJECT, TIME, RECORDED, SIZE, BECOMES, TAKES, PROGRESS = range(9)
 SMALL, GAP = 112, 7  # px: a finished picture, and between two of them
 MOST = 60  # so many of them are shown, the last ones
+AT_ONCE = 6  # so many of them are read, then they are shown
+SOON_MS = 300  # ... and when everything beside is busy, it is tried again after this
 BADGE = 22  # px: the small icon in the corner of each, which says what it is
 KINDS = {"single": "A single stack", "derotated": "Derotated: several stacks, derotated to one moment and stacked",
          "animation": "An animation", "colour": "A colour picture, joined from recordings through different filters",
@@ -151,15 +156,34 @@ def draw_badge(p: QPainter, kind: str, corner: QPointF) -> None:
 
 def pixmap(img: np.ndarray, side: int, dpr: float = 1.0) -> QPixmap:
     """A uint8 picture (grey or red, green, blue), made to fit a black square."""
+    p = QPixmap.fromImage(made_small(img, side, dpr))
+    p.setDevicePixelRatio(dpr)
+    return p
+
+
+def made_small(img: np.ndarray, side: int, dpr: float) -> QImage:
+    """The same on any thread."""
     px = max(8, round(side * dpr))
     h, w = img.shape[:2]
     k = px / max(h, w)
     small = np.ascontiguousarray(cv2.resize(img, (max(1, round(w * k)), max(1, round(h * k))),
                                             interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR))
     kind = QImage.Format.Format_Grayscale8 if small.ndim == 2 else QImage.Format.Format_RGB888
-    p = QPixmap.fromImage(QImage(small.data, small.shape[1], small.shape[0], small.strides[0], kind).copy())
-    p.setDevicePixelRatio(dpr)
-    return p
+    return QImage(small.data, small.shape[1], small.shape[0], small.strides[0], kind).copy()
+
+
+def read_small(path: Path, film: bool, near: bool, dpr: float) -> tuple[QImage | None, QImage | None]:
+    """A finished picture, or the first one of a film, and with `near` only its planet. On a thread."""
+    from ..animate.save import first_picture
+    try:
+        img = first_picture(path) if film else cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return None, None
+        img = img if film else cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        return made_small(for_a_tile(img), SMALL, dpr), made_small(around_planet(img), SMALL, dpr) if near else None
+    except Exception as e:  # noqa: BLE001  (a damaged file has no picture here; a click on it says why)
+        log.info("%s: %s", path, e)
+        return None, None
 
 
 class Progress(QWidget):
@@ -339,6 +363,10 @@ class BatchView(QWidget):
         self.session, self.thumb_of = session, thumb_of
         self.pictures: dict[str, QPixmap | None] = {}  # finished ones, by file
         self.near: dict[str, QPixmap | None] = {}  # the same of the pieces, only the planet
+        self._loading = False
+        self._soon = QTimer(self)
+        self._soon.setSingleShot(True)
+        self._soon.timeout.connect(self._show_finished)
         self._row_id = ""
         self._filling = False
         self._follow = True
@@ -543,35 +571,46 @@ class BatchView(QWidget):
                               f"{utc_hm(p.sources[0].mid)}{' derotated' if p.derotated else ''}", kind_of(p),
                               str(f.parent) if n is not None else ""))
             there += [(f, "possible impact", "impact", "") for f in p.flashes]
-        items = []
-        for path, text, kind, pile in there[-MOST:]:
-            f = str(path)
-            if f not in self.pictures:
-                self.pictures[f] = self._load_film(path) if kind in ("animation", "impact") else self._load(path, bool(pile))
-            items.append(Output(f, text, self.pictures[f], kind, pile, self.near.get(f)))
+        there = there[-MOST:]
+        items = [Output(str(f), text, self.pictures.get(str(f)), kind, pile, self.near.get(str(f))) for f, text, kind, pile in there]
         if items != self.finished.items:
+            others = [i.file for i in items] != [i.file for i in self.finished.items]
             self.finished.set_items(items)
             self.scroll.arrange()
-            bar = self.scroll.verticalScrollBar()
-            bar.setValue(bar.maximum())
+            if others:
+                bar = self.scroll.verticalScrollBar()
+                bar.setValue(bar.maximum())
+        self._load([(f, kind in ("animation", "impact"), bool(pile)) for f, _text, kind, pile in reversed(there)
+                    if str(f) not in self.pictures][:AT_ONCE])
 
-    def _load(self, path: Path, near: bool = False) -> QPixmap | None:
-        try:
-            img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
-        except (OSError, cv2.error):
-            return None
-        if img is None:
-            return None
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        if near:
-            self.near[str(path)] = pixmap(around_planet(img), SMALL, self.devicePixelRatioF())
-        return pixmap(for_a_tile(img), SMALL, self.devicePixelRatioF())
+    def _load(self, todo: list[tuple[Path, bool, bool]]) -> None:
+        """The small pictures of these files (a film? only the planet too?), read beside everything else: a large one takes
+        half a second."""
+        if not todo or self._loading:
+            return
+        dpr = self.devicePixelRatioF()
 
-    def _load_film(self, path: Path) -> QPixmap | None:
-        from ..animate.save import first_picture
+        def run(job) -> dict:
+            out = {}
+            for k, (path, film, near) in enumerate(todo):
+                job.step(k / len(todo))
+                out[str(path)] = read_small(path, film, near, dpr)
+            return out
 
-        img = first_picture(path)
-        return None if img is None else pixmap(for_a_tile(img), SMALL, self.devicePixelRatioF())
+        def done(out: dict) -> None:
+            for f, both in out.items():
+                for where, img in zip((self.pictures, self.near), both):
+                    where[f] = None if img is None else QPixmap.fromImage(img)
+                    if img is not None:
+                        where[f].setDevicePixelRatio(dpr)
+
+        def ended() -> None:
+            self._loading = False
+            self._show_finished()  # (and on with the next ones)
+
+        self._loading = self.session.work.ahead("finished pictures", run, done, ended=ended)
+        if not self._loading:
+            self._soon.start(SOON_MS)
 
     # -- what the user does ----------------------------------------------------------------------
     def _switch(self, id_: str, on: bool) -> None:

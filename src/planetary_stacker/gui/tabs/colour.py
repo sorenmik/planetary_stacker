@@ -196,7 +196,7 @@ class ColourTab(Tab):
         tick(self.smear, s.smear)
         self._show_smear(pic, stack)
         self.saturation.set(s.saturation)
-        self.hist.set_image(None if stack is None else backend.in_balance(stack, pic))
+        self.hist.set_image(None if stack is None else backend.in_balance(stack, pic, self.hist.every(stack.image.shape)))
         black = self._black_now()
         white = black + (used.white if used.white is not None else 1.0)
         self.hist.set_ends(black, white)

@@ -764,9 +764,10 @@ def clean(st: Stack) -> float | None:
     return float(np.median(light[on])) / noise if noise > 0 else None
 
 
-def in_balance(stack: Stack, picture: Picture | None) -> np.ndarray:
-    """The stack in the levels of the camera, its colours in balance: what `black` and `white` are applied to."""
-    img = np.asarray(stack.image, np.float32)
+def in_balance(stack: Stack, picture: Picture | None, every: int = 1) -> np.ndarray:
+    """The stack in the levels of the camera, its colours in balance: what `black` and `white` are applied to. every: of so
+    many pixels each way only one, for a graph."""
+    img = np.asarray(stack.image[::every, ::every], np.float32)
     balance = picture.settings.balance if picture is not None else None
     if balance is None or img.ndim == 2:
         return img
