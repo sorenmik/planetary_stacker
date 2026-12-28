@@ -12,7 +12,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | Part | Findings | Done |
 |---|---|---|
-| W: using the window | 26 | 16 |
+| W: using the window | 26 | 17 |
 | B: batch, command line, release | 17 | 4 |
 | C: measuring and stacking | 15 | 0 |
 | F: sharpening, colour, the Sun | 16 | 0 |
@@ -49,7 +49,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W23 | Low | The picture changes its size between tabs with and without the slider below it, which makes comparing hard | open |
 | W24 | Low | For recordings of other programs the recording's details are mostly a list of "not known" | done |
 | W25 | Low | Two different switches have the same name, **Align red and blue to green**: one for the frames, one for the finished stack | open |
-| W26 | Low | The button that shows what does not fit on the toolbar has no tooltip | open |
+| W26 | Low | The button that shows what does not fit on the toolbar has no tooltip | done |
 
 ## B: batch, command line, release
 

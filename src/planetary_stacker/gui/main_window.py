@@ -238,6 +238,8 @@ class MainWindow(QMainWindow):
             tb.addWidget(w)
         self._redo_action = next(a for a in tb.actions() if tb.widgetForAction(a) is self.redo_b)
         self._stop_action.setVisible(False)
+        if (more := tb.findChild(QToolButton, "qt_toolbar_ext_button")) is not None:  # (Qt's own » in a very narrow window)
+            tip(more, "Show the buttons that do not fit in the window.")
         for c in (self.object_box, self.night_box):
             wide_list(c)
         self.object_box.activated.connect(self._object_picked)
