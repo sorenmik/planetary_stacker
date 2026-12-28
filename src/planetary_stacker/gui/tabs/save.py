@@ -67,7 +67,6 @@ class SaveTab(Tab):
         self.state = note()
         c.add(self.state)
         self._for = ""  # the piece whose name stands in the field
-        self.done: dict[str, list] = {}  # what was saved here, by piece
 
     def _formats(self) -> None:
         self.settings.formats = [k for k, w in self.formats.items() if w.isChecked()]
@@ -118,13 +117,7 @@ class SaveTab(Tab):
         if not keep:
             self.win.say("Choose what to save first")
             return
-        key = p.key
-
-        def done(files) -> None:
-            self.done[key] = files
-            self.refresh()
-
-        self.session.save(p, None, self.name.text().strip(), keep, done)
+        self.session.save(p, None, self.name.text().strip(), keep, lambda _files: self.refresh())
 
     def refresh(self) -> None:
         p, s = self.piece, self.settings
@@ -136,7 +129,8 @@ class SaveTab(Tab):
             self.name.clear()
         moon = p is not None and p.object == "moon"
         self.named.setVisible(moon)
-        tick(self.named, s.save_named)
+        for w, on in ((self.named, s.save_named), (self.at_once, s.save_at_once), (self.keep_stack, "stack" in self.session.keep())):
+            tick(w, on)  # (it can be said on the Batch tab and in the settings too)
         if moon and s.save_named:
             self.session.find_on_moon()
         pick(self.where, s.results)
@@ -146,13 +140,13 @@ class SaveTab(Tab):
         self.save_b.setEnabled(ready and not self.session.work.busy("save"))
         self.open_b.setEnabled(folder is not None and folder.is_dir())
         self.winjupos_b.setEnabled(p is not None and p.time is not None)
-        files = self.done.get(p.key, []) if p is not None else []
-        if files:
+        files = self.session.written(p) if p is not None else []
+        if ready and p.unsaved:
+            self.state.setText("Not saved yet with these settings.")
+        elif files:
             self.state.setText('<span style="color:#7ccf80">✓</span> Saved: ' + "<br>".join(html.escape(f.name) for f in files))
         elif not ready:
             self.state.setText("Stack the recording first.")
-        elif p.unsaved:
-            self.state.setText("Not saved yet with these settings.")
         elif p.project is not None or p.finished_files:
             self.state.setText("Saved. A changed picture gets a new name; the older one stays.")
         else:

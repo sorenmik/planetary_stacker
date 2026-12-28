@@ -808,6 +808,7 @@ class MainWindow(QMainWindow):
             backend.use_graphics_card(self.settings.graphics_card)
             backend.look_for_impacts(self.settings.look_for_impacts)
             self.object_view.show_for(self._sky())
+            self._refresh_tab()
             if self.session.opened:
                 self.refresh_night()
 

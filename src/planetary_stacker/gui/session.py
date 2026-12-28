@@ -795,6 +795,10 @@ class Session(QObject):
         ticked = {"project": True, "stack": self.settings.keep == "stacks", **self.beside}
         return *(k for k, on in ticked.items() if on), *self.settings.formats
 
+    def written(self, p: Piece) -> list[Path]:
+        """The files that were written of it here the last time."""
+        return self._saved.get(p.key, ("", []))[1]
+
     def _forget_old(self) -> None:
         """Stacks that were not looked at for long leave the memory, when there are too many. What is kept for the sliders goes
         first: it takes a dozen times the room of the stack."""

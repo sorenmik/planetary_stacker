@@ -136,6 +136,21 @@ def test_saving_automatically_writes_what_is_ticked(app, window, night):
     assert ready(app, w) and "saved already" in log(w), "the button writes the same"
 
 
+def test_the_save_tab_follows_what_is_said_elsewhere(app, window):
+    w, tab = window, window.save_tab
+    w.show_tab(tab)
+    assert tab.at_once.isChecked() and tab.keep_stack.isChecked()
+    w.settings.save_at_once = False  # (the window with the settings)
+    w.show_tab(w.batch)
+    w.batch._set("keep", "pictures")
+    w.show_tab(tab)
+    assert not tab.at_once.isChecked() and not tab.keep_stack.isChecked()
+    tab.keep_stack.click()
+    w.show_tab(w.batch)
+    w.show_tab(tab)
+    assert tab.keep_stack.isChecked() and w.settings.keep == "pictures", "said here for the recordings stacked by hand"
+
+
 def test_save_pressed_twice_writes_once(app, window, night):
     w = window
     p = stacked(app, w)
@@ -146,9 +161,9 @@ def test_save_pressed_twice_writes_once(app, window, night):
         w.save_tab.save()
         assert ready(app, w)
     assert sorted(f.name for f in (night / "stacked").iterdir()) == files, "nothing has changed: nothing new is written"
-    assert "saved already" in log(w) and "Saved" in w.save_tab.state.text()
+    assert "saved already" in log(w) and "Saved" in w.save_tab.state.text() and files[0] in w.save_tab.state.text()
     w.sharpen.step(0.3)  # a changed picture is another picture
-    assert ready(app, w) and p.unsaved
+    assert ready(app, w) and p.unsaved and w.save_tab.state.text() == "Not saved yet with these settings."
     w.save_tab.save()
     assert pump(app, 1, lambda: not p.unsaved) and ready(app, w)
     assert len(list((night / "stacked").glob("*.png"))) == 2
