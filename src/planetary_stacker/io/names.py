@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -86,10 +87,25 @@ _LUNAR = frozenset("copernicus clavius tycho plato ptolemaeus alphonsus arzachel
                    "maginus kopernikus terminator mare imbrium apenninus montes rupes sinus iridum vallis".split())
 
 
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_WEEKDAY = re.compile(r"(?<![a-z])(sat|sun)(?=[\W_]+(?:(\d\d?)[\W_]*([a-z]{3})[a-z]*|([a-z]{3})[a-z]*[\W_]*(\d\d?))"
+                      r"[\W_]+(\d{4})(?!\d))")
+
+
+def _not_a_weekday(m: re.Match) -> str:
+    """"Sat 26 Dec 2026" is a Saturday; when the date was another day of the week, it means Saturn."""
+    short, day, month, month_first, day_after, year = m.groups()
+    try:
+        weekday = date(int(year), _MONTHS.index(month or month_first) + 1, int(day or day_after)).weekday()
+    except ValueError:  # (no month, no such day)
+        return short
+    return "" if weekday == {"sat": 5, "sun": 6}[short] else short
+
+
 def object_of(text: str | None) -> str | None:
     """The object a text or a file name means ("Jup_052514", "2024-10-29-0621_6-Saturn", "Måne"), as the imager's
     bodies.catalog calls it; None when it says nothing about it."""
-    words = re.findall(r"[^\W\d_]+", (text or "").lower())
+    words = re.findall(r"[^\W\d_]+", _WEEKDAY.sub(_not_a_weekday, (text or "").lower()))
     for w in words:
         if w in _OBJECT:
             return _OBJECT[w]

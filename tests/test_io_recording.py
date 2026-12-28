@@ -358,6 +358,7 @@ def test_names_of_cameras_objects_and_filters():
     assert sensor_of("Webcam 123") is None and sensor_of(None) is None and sensor_of("") is None
     for text, key in {"Jup_052514_201023": "jupiter", "2024-10-29-0621_6-Saturn-R": "saturn", "Måne": "moon",
                       "Mond Copernicus": "moon", "Venere": "venus",
+                      "Sat 26 Dec 2026": None, "Sun, December 27, 2026": None, "Sun 26 Dec 2026": "sun", "Sat_26-12-2026": "saturn",
                       "Solen": "sun", "copernicus": "moon", "j2021-06-14": None, "Capture": None, "": None, None: None}.items():
         assert object_of(text) == key, text
     for text, short in {"IR685": "IR", "Red": "R", "CH4": "CH4", "H-alpha": "Ha", "UV/IR cut": "L", "L": "L", "Grün": "G",
