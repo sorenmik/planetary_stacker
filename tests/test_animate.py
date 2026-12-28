@@ -485,6 +485,14 @@ def test_settings_of_the_window():
     assert AnimationSettings.from_window(w).up == "north"
 
 
+def test_a_long_recording_is_cut_alike_everywhere():
+    """On the command line, in the window and by the batch, when nothing else is asked for."""
+    from planetary_stacker.gui.settings import Settings
+    from planetary_stacker.night.plan import Options
+    s = AnimationSettings()
+    assert (s.piece, s.every) == (Settings().anim_piece, Settings().anim_every) == (Options().anim_piece, Options().anim_every)
+
+
 def test_settings_travel_and_are_checked():
     s = AnimationSettings(seconds=4.0, text=["time"], crop=1.5)
     assert AnimationSettings.from_json(json.loads(json.dumps(s.to_json())) | {"new": 1}) == s

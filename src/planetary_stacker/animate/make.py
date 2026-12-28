@@ -76,7 +76,7 @@ class AnimationSettings:
     loops: int = 0  # how often it plays; 0: for ever
     # one long recording cut into pieces
     piece: float = 60.0  # seconds of each piece
-    every: float = 15.0  # a new piece starts this many seconds after the last: they overlap
+    every: float = 60.0  # a new piece starts this many seconds after the last; less than `piece`: they overlap
 
     def __post_init__(self) -> None:
         if isinstance(self.text, str):  # "time, scale": as it comes from the command line
