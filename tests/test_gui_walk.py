@@ -186,10 +186,12 @@ def test_the_recording_in_the_picture_is_shown_when_the_whole_night_has_made_it(
     w.settings.make_animation = w.settings.make_derotated = False
     p = w.session.current
     assert p.stack is None
+    w.session.change("Sharpness", finish={"strength": 0.7})  # (the night has its own look, and is newer)
     w.run_night()
     assert pump(app, 1, lambda: not w.session.running and w.work.idle(), patience=100), log(w)
     assert pump(app, 1, lambda: p.after is not None), "its block is green, so its picture must be there"
     assert "Opening" not in w.line.line.text
+    assert p.finish_settings == p.saved_finish and p.finish_settings.strength != 0.7 and not w.unsaved()
 
 
 def test_a_failed_opening_is_forgotten_with_the_next_folder(app, window, tmp_path, monkeypatch):

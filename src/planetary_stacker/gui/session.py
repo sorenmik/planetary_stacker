@@ -906,6 +906,7 @@ class Session(QObject):
         p = Piece(key, None, None, title, kind, object_key or stack.meta.get_value("object"), list(sources),
                   replace(stack.settings),
                   replace(finish) if finish is not None else FinishSettings(), stack=stack, made_with=replace(stack.settings),
+                  unread=frozenset(),
                   recipe_name=recipe_name, tiles=list(tiles or []), last_used=time.monotonic(), stem=stem)
         r = self.recipe_of(p)
         p.given = r.finish if r is not None else None
@@ -1257,7 +1258,8 @@ class Session(QObject):
                 self.working.discard(one.key)
             if e.kind == "done" and p.project is not None and p.keep:
                 one.info.finished = [*one.info.finished, p.project]
-                one.unread = BOTH if one.stack is None else one.unread  # (what the night has made is newer than any change)
+                if one.stack is None:  # (what the night has made is newer than any change)
+                    one.unread, one.unsaved = BOTH, False
                 if one is self.current and one.stack is None:
                     self.load_project(one, p.project)
             if e.kind == "failed":
