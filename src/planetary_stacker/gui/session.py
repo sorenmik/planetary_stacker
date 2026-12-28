@@ -664,6 +664,7 @@ class Session(QObject):
         """(what makes the stack and its picture, on a thread; what takes them over, on the window's thread). look_first: a
         quick stack is shown until the real one is there."""
         settings, finish, name, known = replace(p.stack_settings), replace(p.finish_settings), p.recipe_name, _known(p)
+        night = self.night  # (another folder may be open at the end)
 
         def make(job: Job) -> tuple:
             self.working.add(p.key)
@@ -677,7 +678,7 @@ class Session(QObject):
             job.step(0.92, "Sharpening")
             look = backend.Look(stack)
             picture = look.finish(finish, job.part(0.92, 0.97))
-            files, not_saved, where, stem = [], "", backend.results_folder(p.path, self.settings, self.night), p.file_name
+            files, not_saved, where, stem = [], "", backend.results_folder(p.path, self.settings, night), p.file_name
             if save:
                 job.step(0.97, "Saving")
                 try:
@@ -891,8 +892,9 @@ class Session(QObject):
 
     def add_extra(self, key: str, title: str, stack: Stack, kind: str, sources: Sequence[Path], object_key: str | None = None,
                   finish: FinishSettings | None = None, tiles: list | None = None, recipe_name: str = "",
-                  stem: str = "") -> Piece:
-        """A picture made from several recordings (or a stack opened from a file): it is worked on like any other."""
+                  stem: str = "", keep: bool = True) -> Piece:
+        """A picture made from several recordings (or a stack opened from a file): it is worked on like any other. keep False:
+        it is of a folder that is not open any more."""
         p = Piece(key, None, None, title, kind, object_key or stack.meta.get_value("object"), list(sources),
                   replace(stack.settings),
                   replace(finish) if finish is not None else FinishSettings(), stack=stack, made_with=replace(stack.settings),
@@ -901,9 +903,10 @@ class Session(QObject):
         p.given = r.finish if r is not None else None
         if finish is None and r is not None:  # (a stack without its settings beside it)
             p.finish_settings, p.recipe_name = replace(r.finish), getattr(r, "name", "")
-        self.pieces[key] = p
-        if key not in self.extras:
-            self.extras.append(key)
+        if keep:
+            self.pieces[key] = p
+            if key not in self.extras:
+                self.extras.append(key)
         return p
 
     # -- several recordings ---------------------------------------------------------------------------------
@@ -913,6 +916,7 @@ class Session(QObject):
             return
         body, finish, sources = pieces[0].object, replace(self._lead(pieces).finish_settings), [p.path for p in pieces]
         obj, recipe_name = backend.body_name(body), self._lead(pieces).recipe_name
+        opened, night = self.opened, self.night
 
         def run(job: Job):
             stacks = self._stacks_of(pieces, job.part(0.0, 0.8), named=True)
@@ -929,12 +933,12 @@ class Session(QObject):
             title = f"{obj} {backend.hm(stack.time)} derotated"
             p = self.add_extra(f"derotated {stack.time:.0f} {len(sources)}", title, stack, "derotated", sources, body, finish,
                                None, recipe_name,
-                               backend.winjupos_name(body, stack.time, "derotated"))
+                               backend.winjupos_name(body, stack.time, "derotated"), self.opened == opened)
             p.unsaved = True
             self.took(p, stack, look, picture, before, after, p.made_with, notes)
             for n in notes:
                 self.told.emit(n)
-            self._show_extra(p)
+            self._show_extra(p, night)
 
         self.work.start(f"Derotating {len(pieces)} recordings", run, done, lambda text: self.told.emit("⚠ " + text),
                         self.states_changed.emit,
@@ -944,12 +948,13 @@ class Session(QObject):
         """Whose look is taken for what is made from several: the one in the picture when it is among them, else the first."""
         return self.current if self.current in pieces else pieces[0]
 
-    def _show_extra(self, p: Piece) -> None:
+    def _show_extra(self, p: Piece, night) -> None:
+        """night: what was open when it was begun. When that is closed now, the picture is only saved."""
         if self.current_key == p.key:  # (made again: the same name)
             self.current_key = ""
         self.show(p.key)
         if self.settings.save_at_once:
-            self.save(p)
+            self.save(p, backend.results_folder(p.sources[0], self.settings, night))
 
     def make_mosaic(self, m, pieces: Sequence[Piece] = (), **how) -> None:
         """Join tiles. m: night.items.Mosaic, or None and the recordings themselves."""
@@ -959,6 +964,7 @@ class Session(QObject):
             return
         body, finish, sources = pieces[0].object, replace(self._lead(pieces).finish_settings), [p.path for p in pieces]
         list_file, recipe_name = m.file if m is not None else None, self._lead(pieces).recipe_name
+        opened, night = self.opened, self.night
 
         def run(job: Job):
             stacks = self._stacks_of(pieces, job.part(0.0, 0.75))
@@ -974,15 +980,20 @@ class Session(QObject):
                      k in made.tiles]
             p = self.add_extra(f"mosaic {sources[0]}", f"{backend.body_name(body) or 'Mosaic'} mosaic", made.stack, "mosaic",
                                sources, body, finish, tiles,
-                               recipe_name, backend.winjupos_name(body, made.stack.time, "mosaic"))
+                               recipe_name, backend.winjupos_name(body, made.stack.time, "mosaic"), self.opened == opened)
             p.unsaved = True
             self.took(p, made.stack, look, picture, before, after, p.made_with, made.notes)
             for n in made.notes:
                 self.told.emit(n)
-            self._show_extra(p)
+            self._show_extra(p, night)
 
         self.work.start(f"Mosaic of {len(pieces)} tiles", run, done, lambda text: self.told.emit("⚠ " + text),
                         self.states_changed.emit, key="mosaic")
+
+    def lost_when_closed(self) -> list[Task]:
+        """Work whose result would be in no file when another folder is opened now."""
+        never = ("animate", "save film") + (() if self.settings.save_at_once else ("derotate", "mosaic", "stack"))
+        return [t for t in self.work.long_tasks() if t.key.startswith(never)]
 
     def try_of(self, t) -> int:
         """Which recording of a tile is used, by its place in t.items; -1: it is missing. The best one, or the user's choice."""

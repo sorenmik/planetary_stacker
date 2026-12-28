@@ -406,8 +406,14 @@ class MainWindow(QMainWindow):
         folders = [p for p in rest if Path(p).is_dir()]
         if folders:
             rest = folders[:1]  # (one night at a time)
-        if rest and rest != self.session.opened and not self._settle_unsaved(lambda: self.open_paths(paths)):
-            return
+        if rest and rest != self.session.opened:
+            if lost := self.session.lost_when_closed():
+                if not self.ask_open(lost[0].title):
+                    return
+                for t in lost:
+                    self.work.stop(t.key)
+            if not self._settle_unsaved(lambda: self.open_paths(paths)):
+                return
         self.live.stop()
         self._failed = ""  # (what was opened before is no longer what the line is about)
         self._show_line()
@@ -1781,10 +1787,17 @@ class MainWindow(QMainWindow):
         super().closeEvent(e)
 
     def ask_close(self, what: str) -> bool:
-        box = QMessageBox(QMessageBox.Icon.Question, "Close the program?", f"“{what}” is still running.", parent=self)
-        box.setInformativeText("Closing the program stops it. What is finished stays, and the next time the batch goes "
-                               "on from there.")
-        yes = box.addButton("Stop and close", QMessageBox.ButtonRole.AcceptRole)
+        return self._ask_stop("Close the program?", what, "Closing the program stops it. What is finished stays, and the next "
+                              "time the batch goes on from there.", "Stop and close")
+
+    def ask_open(self, what: str) -> bool:
+        return self._ask_stop("Open another folder?", what, "Opening another folder stops it, and what it has made is not "
+                              "saved.", "Stop and open")
+
+    def _ask_stop(self, title: str, what: str, then: str, button_text: str) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Question, title, f"“{what}” is still running.", parent=self)
+        box.setInformativeText(then)
+        yes = box.addButton(button_text, QMessageBox.ButtonRole.AcceptRole)
         no = box.addButton("Go on", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(no)
         box.setEscapeButton(no)

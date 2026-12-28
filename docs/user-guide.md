@@ -55,8 +55,10 @@ opened. Delete the folder when you no longer want it.
 * On the right: ten tabs, in the order of the work.
 
 **Undo** and **Redo** go back and forth through your changes. When you close the window or open another night while pictures
-have changes that are not saved, the program asks first: **Save**, **Don't save** or **Cancel**. **Night mode** turns
-everything red, for your eyes at the telescope. The keyboard shortcuts are on their own page of this Help window (key F1).
+have changes that are not saved, the program asks first: **Save**, **Don't save** or **Cancel**. Work that still runs goes on
+when another night is opened, and saves its files. Work that would save nothing, an animation for example, is asked about.
+**Night mode** turns everything red, for your eyes at the telescope.
+The keyboard shortcuts are on their own page of this Help window (key F1).
 
 ### The Object view
 

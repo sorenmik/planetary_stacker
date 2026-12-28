@@ -895,3 +895,30 @@ def test_the_picture_is_always_that_of_the_stack_and_the_settings_of_now(app, wi
     assert ready(app, w) and a.picture.settings.strength == 0.2 and a.behind
     s.show(a.key)
     assert ready(app, w) and a.picture.settings.strength == 0.9 and not a.behind
+
+
+def test_a_derotation_that_ends_after_another_folder_was_opened(app, window, night, tmp_path, monkeypatch):
+    w, s, other = window, window.session, tmp_path / "another night"
+    shutil.copytree(night, other)
+    some = [s.pieces[k] for k in s.order[:2]]
+    s.stack_these(some)
+    assert ready(app, w)
+    go = held_back(monkeypatch, "derotate")
+    s.derotate(some, None)
+    w.open_paths([str(other)])
+    assert pump(app, 1, lambda: s.opened == [str(other)] and s.current is not None)
+    s.show(s.order[1])
+    go.set()
+    assert ready(app, w) and s.current_key == s.order[1] and not s.extras, "it is not of this folder"
+    assert list(night.glob("stacked/*derotated.stacker")) and not list(other.glob("stacked/*derotated*"))
+
+    # what would be in no file is asked about
+    w.settings.save_at_once, asked, answer = False, [], [False, True]
+    w.ask_open = lambda what: asked.append(what) or answer.pop(0)
+    go = held_back(monkeypatch, "stack")
+    s.stack_these([s.pieces[k] for k in s.order[:2]])
+    w.open_paths([str(night)])
+    assert len(asked) == 1 and "Stacking" in asked[0] and len(s.work.long_tasks()) == 2, "Go on"
+    w.open_paths([str(night)])
+    go.set()
+    assert ready(app, w) and s.opened == [str(night)] and not list(other.glob("stacked/*"))
