@@ -31,7 +31,7 @@ def info(a: argparse.Namespace) -> int:
             with open_recording(path) as rec:
                 notes = list(rec.notes)
         except (ValueError, OSError) as e:  # (one that cannot be read does not hide the others)
-            print(f"{path.name}: failed: {e}", file=sys.stderr, flush=True)
+            print(f"{path.name}: failed. {_why(path, e)}", file=sys.stderr, flush=True)
             out.append({"file": str(path), "error": str(e)})
             failed += 1
             continue
@@ -60,9 +60,9 @@ def stack(a: argparse.Namespace) -> int:
             m = pipeline.process_recording(path, _recipe(a, path), a.out, Job(progress), keep=_keep(a), ai=a.ai)
         except (ValueError, OSError) as e:  # (one recording that cannot be used does not stop the others)
             if progress.quiet:  # (that is told all the same)
-                print(f"{path.name}: failed: {e}", file=sys.stderr, flush=True)
+                print(f"{path.name}: failed. {_why(path, e)}", file=sys.stderr, flush=True)
             else:
-                progress.end(f"failed: {e}")
+                progress.end(f"failed. {_why(path, e)}")
             made.append({"source": str(path), "error": str(e)})
             failed += 1
             continue
@@ -93,7 +93,7 @@ def finish(a: argparse.Namespace) -> int:
         try:
             st, recipe, head = pipeline.open_stack(path, _store())
         except (ValueError, OSError) as e:  # (as for `stack`)
-            print(f"{path.name}: failed: {e}", file=sys.stderr, flush=True)
+            print(f"{path.name}: failed. {_why(path, e)}", file=sys.stderr, flush=True)
             failed += 1
             continue
         pic, _, notes = pipeline.finished(st, replace(recipe, finish=_changed(recipe.finish, a.finish)), a.ai)
@@ -445,6 +445,12 @@ def _recipe(a: argparse.Namespace, path: Path):
     if a.derotate:
         s = replace(s, derotate="auto")
     return replace(recipe, stack=_changed(s, a.stack_set), finish=_changed(recipe.finish, a.finish))
+
+
+def _why(path: Path, e: Exception) -> str:
+    """What is wrong with a file, to stand behind its name."""
+    from .io.recording import without_name
+    return without_name(str(e), path.name)
 
 
 def _keep(a: argparse.Namespace) -> tuple[str, ...]:

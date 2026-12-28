@@ -12,7 +12,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | Part | Findings | Done |
 |---|---|---|
-| W: using the window | 26 | 24 |
+| W: using the window | 26 | 25 |
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 2 |
 | F: sharpening, colour, the Sun | 16 | 16 |
@@ -38,7 +38,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W12 | Low | "Jupiter: finished so far" when everything is finished | done |
 | W13 | Low | The recipe of a batch is called "The night's look", which says nothing | done |
 | W14 | Low | The graph on the Quality tab explains "before Record" for recordings that have no such frames | done |
-| W15 | Low | Damaged recordings are named on the Batch tab only, with their name twice ("a.ser: a.ser is not a SER file"). An empty file is "not a SER file" too | open |
+| W15 | Low | Damaged recordings are named on the Batch tab only, with their name twice ("a.ser: a.ser is not a SER file"). An empty file is "not a SER file" too | done |
 | W16 | Low | The red line about a folder that could not be opened stays when the next folder is opened and holds only recordings that are still being made | done |
 | W17 | Low | The timeline and the batch's table show the raw, bluish frame also when the picture is finished | done |
 | W18 | Low | Texts that are cut off: "measured on the limb a…" on the Sharpen tab, "1 recordin" in the list of nights | done |

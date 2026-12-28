@@ -227,12 +227,26 @@ def _seconds(ticks: int) -> float | None:
     return t if plausible(t) else None
 
 
+def not_empty(path: Path) -> None:
+    if path.stat().st_size == 0:
+        raise RecordingError(f"{path.name} is empty: nothing was recorded, or the file was not copied")
+
+
+def without_name(text: str, name: str) -> str:
+    """What is wrong with a file, for a place where its name stands already: "It is not a SER file"."""
+    if not text.startswith(name):
+        return text
+    rest = text[len(name):]
+    return rest[2:3].upper() + rest[3:] if rest.startswith(": ") else f"It{rest}"
+
+
 class SerRecording(Recording):
     """SER, version 2 and 3. The header is checked against the file's size and the data, and the file is believed."""
 
     def __init__(self, path: str | Path, camera: str | None = None) -> None:
         super().__init__(path)
         name = self.path.name
+        not_empty(self.path)
         size = self.path.stat().st_size
         with open(self.path, "rb") as f:
             h = f.read(SER_HEADER)

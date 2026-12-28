@@ -455,6 +455,12 @@ class MainWindow(QMainWindow):
                 if unknown := sum(not i.object and not i.meta.get_value("target") for i in night.recordings):
                     of_them = f" for {unknown} of them" if 1 < n != unknown else ""
                     self.log_line(f"What was recorded is not known{of_them}: choose it in the menu behind ⚙, “This is …”")
+                bad = [(i.path.name, p) for i in night.recordings for p in i.problems if p.kind == "broken"]
+                if len(bad) == 1:
+                    self.log_line(f"⚠ {bad[0][0]} cannot be used. {bad[0][1]}")
+                elif bad:
+                    names = ", ".join(name for name, _ in bad[:4]) + (" ..." if len(bad) > 4 else "")
+                    self.log_line(f"⚠ {len(bad)} recordings cannot be used: {names}. The Batch tab says why")
             elif n > old:
                 self.log_line(f"{n - old} new")
             for t in night.notes:

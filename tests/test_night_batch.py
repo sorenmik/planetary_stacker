@@ -1351,7 +1351,8 @@ def test_two_nights_and_what_cannot_be_used(folder, fakes):
     report = run_plan(plan, recording_now=lambda: False)
     assert not report.failed and set(fakes.stacked) >= {p.name for p in a} | {"cut.ser"} and len(fakes.stacked) == 5
     text = plan.as_text()
-    assert "empty.ser" in text and "broken.ser" in text and "half a copy.ser" in text and "cut" in text
+    assert "empty.ser: It is empty" in text and "broken.ser: It is not a SER file" in text
+    assert "half a copy.ser" in text and "cut" in text
 
 
 def test_many_recordings(folder, fakes):

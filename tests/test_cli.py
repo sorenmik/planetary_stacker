@@ -93,10 +93,10 @@ def test_one_damaged_recording_is_told_and_does_not_stop_the_others(how, monkeyp
     assert main.main(["stack", str(tmp_path), how]) == 1
     said = capsys.readouterr()
     assert done == [good]
-    assert "a-damaged.ser: failed: a-damaged.ser is not a SER file" in said.err
+    assert "a-damaged.ser: failed. It is empty: nothing was recorded" in said.err
     if how == "--json":
         first, second = json.loads(said.out)
-        assert "not a SER file" in first["error"] and second["frames_used"] == 3
+        assert "a-damaged.ser is empty" in first["error"] and second["frames_used"] == 3
 
 
 def test_one_damaged_recording_does_not_hide_the_others(capsys, tmp_path):
@@ -121,7 +121,7 @@ def test_a_damaged_stack_or_recipe_is_told_plainly(capsys, tmp_path):
     bad.write_bytes(b"")
     pipeline.save_project(tmp_path / "b.stacker", Stack(a, a, a, np.ones_like(a), surface=True), Recipe("Mine"), [])
     assert main.main(["finish", str(tmp_path), "-o", str(tmp_path / "out")]) == 1
-    assert "a.stacker is damaged" in capsys.readouterr().err and (tmp_path / "out" / "b.png").exists()
+    assert "a.stacker: failed. It is damaged" in capsys.readouterr().err and (tmp_path / "out" / "b.png").exists()
     assert main.main(["derotate", str(bad), str(bad)]) == 1 and "a.stacker is damaged" in capsys.readouterr().err
     video, recipe = _small_recording(tmp_path / "a.ser"), tmp_path / "recipe.json"
     for text in ("[]", "{", '{"stack": null}'):

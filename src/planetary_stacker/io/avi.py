@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .recording import MAX_SIDE, FrameFile, Recording, RecordingError, looks_like_bayer
+from .recording import MAX_SIDE, FrameFile, Recording, RecordingError, looks_like_bayer, not_empty
 
 MOST_CHUNKS = 20_000_000
 MOST_DECODED = 1_500_000_000  # bytes of a compressed video's frames, which are all kept in memory
@@ -66,6 +66,7 @@ class _Video:
 
 
 def _walk(path: Path) -> _Video:
+    not_empty(path)
     size, v = path.stat().st_size, _Video()
     streams, video = 0, None  # so many streams so far; the number of the first one with pictures
     at, count, offsets, sizes = 0, 0, [], []

@@ -75,7 +75,7 @@ def read_item(path: Path, name: str, places: Iterable[str] = ()) -> Item:
     try:
         rec = _open(path)
     except reader.RecordingError as e:
-        found.append(Problem(str(e), BROKEN))
+        found.append(Problem(reader.without_name(str(e), path.name), BROKEN))  # (it is told beside the name)
         if isinstance(e.__cause__, OSError):  # (another program holds it, or the disk hiccups: nothing is wrong with the file)
             item.stamp = ()
     if rec is not None:

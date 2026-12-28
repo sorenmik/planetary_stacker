@@ -566,6 +566,15 @@ def test_a_folder_that_cannot_be_read_is_not_kept_in_the_list(app, tmp_path):
         w.open_paths([str(tmp_path / "broken")])
         assert pump(app, 1, lambda: w.work.idle(), patience=20)
         assert not [r for r in w.settings.recent if "broken" in r], w.settings.recent
+        for p in (tmp_path / "broken" / "2026-12-26-2101_0-Jupiter.ser", tmp_path / "broken" / "empty.ser"):
+            p.touch()
+            os.utime(p, (time.time() - 3600,) * 2)  # (nobody is writing them any more)
+            w.open_paths([str(tmp_path / "broken")])
+            assert pump(app, 1, lambda: w.work.idle(), patience=20)
+        log = w.log.toPlainText()
+        assert "⚠ 2026-12-26-2101_0-Jupiter.ser cannot be used. It is not a SER file" in log
+        assert "⚠ 2 recordings cannot be used: 2026-12-26-2101_0-Jupiter.ser, empty.ser. The Batch tab says why" in log
+        assert not [r for r in w.settings.recent if "broken" in r], w.settings.recent
     finally:
         tools.gone(app, w)
 

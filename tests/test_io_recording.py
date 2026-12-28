@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from planetary_stacker.io import recording as R
-from planetary_stacker.io.recording import RecordingError, SerRecording, look_at_numbers, open_recording
+from planetary_stacker.io.recording import RecordingError, SerRecording, look_at_numbers, open_recording, without_name
 from planetary_stacker.io.save import save_linear, save_picture
 
 T0 = 1_730_182_868.5  # 2024-10-29 06:21:08.5 UTC
@@ -179,7 +179,9 @@ def test_damaged_files_are_refused_with_a_reason(tmp_path, what):
         write_ser(p, a, size=(5000, 5000))
     with pytest.raises(RecordingError) as e:
         open_recording(p)
-    assert "a.ser" in str(e.value) and isinstance(e.value, ValueError)
+    assert "a.ser" in str(e.value) and isinstance(e.value, ValueError) and ("a.ser is empty" in str(e.value)) == (what == "empty")
+    beside = without_name(str(e.value), "a.ser")
+    assert "a.ser" not in beside and beside.startswith(("It ", "Its header")), beside
 
 
 def test_damage_of_any_kind_never_ends_in_another_error(tmp_path):
