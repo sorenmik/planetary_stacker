@@ -737,5 +737,12 @@ def test_by_hand_what_would_change_nothing_is_grey(app, window):
     assert "layers" in w.sharpen.strength.toolTip()
     w.shortcuts.sharper()
     assert p.finish_settings.strength == 0
+    w.sharpen.start_choosing()  # (six pictures of another sharpness would all be the same one)
+    assert pump(app, 1, lambda: len(w.choose_view.versions) == 6), log(w)
+    assert w.sharpen.what.value() == "noise" and not w.sharpen.what.button("sharpness").isEnabled()
+    w.sharpen.stop_choosing()
     w.sharpen._how(True)
     assert ready(app, w) and w.sharpen.strength.isEnabled() and "layers" not in w.sharpen.strength.toolTip()
+    w.sharpen.start_choosing()
+    assert w.sharpen.what.button("sharpness").isEnabled()
+    w.sharpen.stop_choosing()

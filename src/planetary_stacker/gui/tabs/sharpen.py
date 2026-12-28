@@ -246,8 +246,12 @@ class SharpenTab(Tab):
         self.choosing, self._rounds, self._spread, self._around = True, [], 1.0, self.finishing
         colour = p.picture.image.ndim == 3 if p.picture is not None else p.stack.colour
         self.what.button("colour").setVisible(colour)  # a grey picture has none to choose
-        if not colour and self.what.value() == "colour":
-            self.what.set("sharpness")
+        s, sharp = self.finishing, self.what.button("sharpness")
+        sharp.setEnabled(p.object == "sun" or s.auto and s.method != "none")
+        tip(sharp, WHAT[0][2] if sharp.isEnabled() else "The layers do the sharpening: By hand, or with the method Layers only, "
+                                                        "there is nothing to compare here.")
+        if not self.what.button(self.what.value()).isEnabled() or not colour and self.what.value() == "colour":
+            self.what.set("sharpness" if sharp.isEnabled() else "noise")
         self._set_page()
         self._make_six(-1)
 
@@ -436,10 +440,12 @@ class SharpenTab(Tab):
                                  + (f" {p.advice.note}" if p.advice.note else ""))
 
     def _by_what(self, auto: bool) -> None:
-        """By hand the layers do all the sharpening: the slider and the blur would change nothing."""
+        """By hand the layers do the sharpening. The slider and the blur stay as they were for the picture that the layers
+        began with."""
         for w, text in ((self.strength, SOFTER_SHARPER), (self.blur, BLUR)):
             w.setEnabled(auto)
-            tip(w, text if auto else "By hand, the layers below do the sharpening. Press Auto to use this.")
+            tip(w, text if auto else "By hand, the layers below do the sharpening. They began with the picture that Auto made "
+                                     "with this value. Press Auto to change it.")
 
     def _only_what_works(self, p, pic) -> None:
         """The Sun is finished in its own way: without the six layers, and without a graph."""

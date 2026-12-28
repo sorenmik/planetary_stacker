@@ -68,7 +68,8 @@ def _tidy(v: float) -> float:
 
 def as_text(asked: FinishSettings, used: FinishSettings | None = None, stack: Stack | None = None) -> str:
     """All settings that count for this picture, one to a line, tab by tab. used: with what the program found by itself, which
-    is told behind "auto"."""
+    is told behind "auto". By hand too the Sharpness and the Blur count: with them the picture was made that the layers begin
+    with."""
     kind = stack.meta.get_value("object") if stack is not None else None
     sun, moon = kind == "sun", kind == "moon"
     colour = stack is None or stack.colour
@@ -76,7 +77,7 @@ def as_text(asked: FinishSettings, used: FinishSettings | None = None, stack: St
     for name, words, where in CONTROLS:
         if (name in (_NOT_SUN if sun else _SUN) or name == "terminator" and not moon or name == "clean_moons" and moon
                 or name in _COLOUR and not colour and not sun
-                or name in ("strength", "psf_fwhm") and not asked.auto and not sun or name == "layers" and asked.auto):
+                or name == "layers" and asked.auto):
             continue
         if where != tab:
             tab = where

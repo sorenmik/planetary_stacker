@@ -273,8 +273,8 @@ joined without the map.
 
 * **Sharpening**: with **Auto** the program sharpens as far as the frames allow. The slider makes it a little **Softer** or
   **Sharper** than that (keys S and Shift + S). **By hand** lets you set the layers below. It begins with the same picture as
-  **Auto**, and from there the layers alone do the sharpening. **Ask the AI** lets a trained network set the controls, and
-  **Choose by eye…** shows six versions. Both are explained below.
+  **Auto**, made with the slider and the **Blur** as they stand, and from there only the layers change it. **Ask the AI** lets a
+  trained network set the controls, and **Choose by eye…** shows six versions. Both are explained below.
 * **Real detail and noise**: the program always makes two stacks from different frames. Where both show the same, the detail is
   real. The graph shows how well they agree, from coarse detail to fine. Where the line falls, noise begins. Sometimes a second,
   thin line runs above it: both stacks share more there, but finer than the blur lets through. That is the pattern of the
@@ -292,7 +292,8 @@ joined without the map.
   the clouds and look like soft blobs. [How it works](how-it-works.md#moons-beside-the-planet).
 * **Reuse these settings**: **Apply to the whole night** gives all recordings of this object the same sharpening and colours.
   **Save as recipe…** keeps them as a [recipe](#9-recipes-and-settings) for other nights. **Copy the settings** copies every
-  setting of the picture as text, by the names of the controls.
+  setting of the picture as text, by the names of the controls. When it says **By hand**, set **Sharpness** and **Blur** first,
+  with **Auto**, and then the layers.
 
 **Ask the AI** (key A) sets eight controls: **Sharpness**, **Blur** and **Denoise all** here, and **Local contrast**,
 **Saturation**, **Gamma**, **Black point** and **White point** on the **Colour** tab. A small network has learned from

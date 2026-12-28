@@ -141,7 +141,11 @@ def test_the_settings_in_words(stack, advice):
     assert {k for k, *_ in numbers.CONTROLS} == set(FinishSettings.__dataclass_fields__)
     hand = replace(usual, auto=False, layers=[[2.0, 0.5]] * 6)
     text = numbers.as_text(hand, None, stack)
-    assert "Sharpening: By hand" in text and "2.00 (denoise 0.50)" in text and "Sharpness" not in text
+    assert "Sharpening: By hand" in text and "2.00 (denoise 0.50)" in text
+    # the layers begin with Auto's picture, so what made that one belongs to the numbers of this one
+    assert "Sharpness: 0.00" in text and "Blur: auto" in text
+    f = Finisher(stack)
+    assert np.abs(f.finish(replace(hand, psf_fwhm=2 * pic.settings.psf_fwhm)).image - f.finish(hand).image).max() > 0.01
 
 
 def test_numbers_for_files_and_pages(stack, advice):
