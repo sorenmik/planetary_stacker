@@ -1000,6 +1000,9 @@ def test_settings_are_remembered(app, tmp_path):
     gone(app, w)
     s = Settings.load()
     assert s.anim_fps == 31 and s.tab == "Colour" and (tmp_path / "user").is_dir()
+    for damaged in ("null", "[1, 2]", "{"):  # (the program starts all the same)
+        (tmp_path / "user" / "config" / "settings.json").write_text(damaged)
+        assert Settings.load() == Settings()
 
 
 def test_small_screens(app, window):

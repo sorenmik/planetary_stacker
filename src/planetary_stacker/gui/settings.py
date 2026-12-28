@@ -95,6 +95,8 @@ class Settings:
         s = cls()
         try:
             data = json.loads((config_dir() / "settings.json").read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError(f"there is a {type(data).__name__} in the file")
         except FileNotFoundError:
             return s
         except (OSError, ValueError) as e:

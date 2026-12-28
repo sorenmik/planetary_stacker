@@ -18,7 +18,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 14 |
 | G: geometry, recordings and files | 12 | 4 |
-| V: the window's code | 19 | 16 |
+| V: the window's code | 19 | 17 |
 
 ## W: using the window
 
@@ -116,7 +116,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | V16 | Low | Names with a colon or a question mark give an unclear error, or an empty file | done |
 | V17 | Low | Large pictures are worked on in the window's own thread: the window can stand still for seconds | open |
 | V18 | Low | The Object view can report an error of the program when the time of a picture is not known | done |
-| V19 | Low | A damaged settings file can keep the program from starting | open |
+| V19 | Low | A damaged settings file can keep the program from starting | done |
 
 ## A: animations and mosaics
 
