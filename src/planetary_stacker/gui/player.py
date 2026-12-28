@@ -12,9 +12,12 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSlider,
 from .widgets import style, tip
 
 PAUSE_S = 1.0  # at the ends, when that is chosen
+LINE = "#45413c"  # the part of a slider's line that is not filled: theme.FIELD is not seen on the bar
+# (the theme gives every widget the window's black background: the slider lies on a grey bar)
+ON_THE_BAR = f"QSlider {{ background: transparent; }} QSlider::groove:horizontal {{ background: {LINE}; }} "
 # the slider through the frames while none of them is in the picture
-RESTING = (f"QSlider::sub-page:horizontal {{ background: {theme.FIELD}; }} "
-           f"QSlider::handle:horizontal {{ background: {theme.MUTED}; }}")
+RESTING = ON_THE_BAR + (f"QSlider::sub-page:horizontal {{ background: {LINE}; }} "
+                        f"QSlider::handle:horizontal {{ background: {theme.MUTED}; }}")
 
 
 class Strip(QFrame):
@@ -75,6 +78,7 @@ class Bar(Strip):
         self.first_b, self.last_b = (self._button(*b) for b in (first, last))
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.slider.setStyleSheet(ON_THE_BAR)
         self.text = QLabel("")
         self.lay.addWidget(self.first_b)
         self.lay.addWidget(self.last_b)
@@ -142,7 +146,7 @@ class FrameBar(Bar):
         """This one is in the picture."""
         if self.resting:
             self.resting = False
-            self.slider.setStyleSheet("")
+            self.slider.setStyleSheet(ON_THE_BAR)
             self.close_b.show()
         if not self.slider.isSliderDown():  # (a dragged one is further on already)
             self.slider.blockSignals(True)
@@ -223,7 +227,7 @@ class Player(Bar):
     def _able(self, on: bool) -> None:
         for w in (self.play_b, self.first_b, self.last_b, self.slider):
             w.setEnabled(on)
-        self.slider.setStyleSheet("" if on else RESTING)
+        self.slider.setStyleSheet(ON_THE_BAR if on else RESTING)
 
     def set_speed(self, fps: float) -> None:
         self.fps = max(1.0, fps)

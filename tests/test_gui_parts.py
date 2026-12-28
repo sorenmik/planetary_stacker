@@ -412,3 +412,34 @@ def test_six_versions(app):
     QTest.mouseDClick(v, LEFT, NO, QPoint(100, 100))
     assert taken == [0] or v.chosen == 0
     v.close()
+
+
+def test_the_sliders_on_the_picture_have_no_box_of_their_own(app):
+    """The theme gives every widget a black background; on the grey bar that was seen as a black box around the slider."""
+    from PySide6.QtGui import QImage
+
+    from planetary_stacker.gui.picture import PictureView
+    from planetary_stacker.gui.player import FrameBar, Player, SinglesBar
+    view = PictureView()
+    view.resize(700, 300)
+    view.show()
+    frames, resting, pieces, player, empty = FrameBar(view), FrameBar(view), SinglesBar(view), Player(view), Player(view)
+    for bar in (frames, resting, pieces):
+        bar.begin("a", 17)
+    for bar in (frames, pieces):
+        bar.set_frame(8, "9 of 17")
+    player.set_pictures([np.zeros((20, 20, 3), np.uint8)] * 9)
+    player.go(4, stop=True)
+    empty.nothing("No animation yet")
+    for bar in (frames, resting, pieces, player, empty):
+        bar.show_up(True)
+        pump(app, 0.05)
+        img, s = view.grab().toImage().convertToFormat(QImage.Format.Format_RGB32), bar.slider.geometry()
+        k, at = img.width() / view.width(), bar.pos()
+        x, y = at.x() + s.right() - 8, at.y() + s.y() + 2  # (inside the slider, above its line)
+        inside, beside = (img.pixelColor(round(k * x), round(k * j)) for j in (y, at.y() + 3))
+        line = img.pixelColor(round(k * x), round(k * (at.y() + s.y() + s.height() / 2)))
+        assert abs(inside.red() - beside.red()) <= 2 and inside.red() > 15, bar
+        assert line.red() - beside.red() > 20, bar  # (the part of the line that is not filled can be seen)
+        bar.show_up(False)
+    view.close()
