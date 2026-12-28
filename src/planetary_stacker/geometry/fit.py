@@ -28,6 +28,8 @@ from .planet import PlanetView, apparent_ratio, as_body, body_view_at, north_deg
 
 BAND_INSIDE = 0.80  # the fit looks at the picture from this part of the radius outward
 MIN_RADIUS = 12.0  # px: a smaller disk is not fitted
+UNSURE = 1.2  # the imager's scale counts when the fit leaves not even this many times less than it does
+PHASE_SHIFTS = 0.97  # with less of the disk lit than this, its middle is looked for by its horns and its limb
 BANDED = ("jupiter", "saturn")  # belts along the latitudes
 PHASE_TELLS_PX = 0.25  # the dark sliver of the phase must be this wide to say where the Sun is
 
@@ -87,7 +89,7 @@ class _Model:
             far = 1.0 + self.beyond / (start.radius * self.ratio)
             self.use = (light.rho > BAND_INSIDE) & (light.rho < far)
             # the model is only worked out where the blur can carry it into the band
-            reach = (3.0 * max(3.0, 0.06 * start.radius) + 3.0) / (start.radius * self.ratio)
+            reach = (3.0 * _most_blur(start.radius) + 3.0) / (start.radius * self.ratio)
             self.only = (light.rho > BAND_INSIDE - reach) & (light.rho < far + reach)
         self.v = self.sub[self.use]
 
@@ -173,11 +175,19 @@ class _Model:
         self.gain = tuple((c, g / norm) for c, g in tables)
 
 
+def _most_blur(radius: float) -> float:
+    """The widest blur (Gaussian sigma, px) that is tried: bad air hides a third of a small disk."""
+    return max(3.0, 0.06 * radius, min(0.3 * radius, 8.0))
+
+
 def _solve(model: _Model, p: np.ndarray, free: tuple[int, ...], iters: int = 12) -> tuple[np.ndarray, float, np.ndarray]:
     """Levenberg-Marquardt on the chosen parameters: (parameters, mean square of what is left, their covariance)."""
+    if model.v.size < 3 * len(free):  # (it went off the picture)
+        raise ValueError("no round planet fits what is in this picture")
     steps = np.array([0.05, 0.05, 0.05, 0.05, 0.05, 0.02])
-    lo = np.array([-np.inf, -np.inf, MIN_RADIUS / 2, -np.inf, 0.3, 0.3])
-    hi = np.array([np.inf, np.inf, np.inf, np.inf, max(3.0, 0.06 * p[2]), 1.6])
+    far = 0.6 * p[2]  # (no first guess is worse than this: further away the fit has lost the planet)
+    lo = np.array([p[0] - far, p[1] - far, max(MIN_RADIUS / 2, 0.6 * p[2]), -np.inf, 0.3, 0.3])
+    hi = np.array([p[0] + far, p[1] + far, 1.6 * p[2], np.inf, _most_blur(p[2]), 1.6])
     free = list(free)
     r = model.residuals(p)
     cost = float(r @ r)
@@ -257,9 +267,50 @@ def _first_guess(lum: np.ndarray, body, bv, sky: float | None) -> tuple[float, f
         radius = 0.5 * float(np.percentile(along, 99.7) - np.percentile(along, 0.3)) / RING_OUTER
     else:
         radius = math.sqrt(area / (math.pi * apparent_ratio(bv) * max(0.3, min(1.0, bv.illuminated))))
+        if bv.illuminated < PHASE_SHIFTS:
+            cx, cy, radius = _disk_of_phase(lum, (labels == k).astype(np.uint8), (cx, cy, radius), bv, sky)
     if radius < MIN_RADIUS:
         raise ValueError(f"the planet is only {2 * radius:.0f} px across: too small to find its outline")
     return cx, cy, radius, axis, sky
+
+
+def _disk_of_phase(lum: np.ndarray, lit: np.ndarray, middle: tuple, bv, sky: float) -> tuple[float, float, float]:
+    """(cx, cy, radius) of the whole disk of which only a part is lit: the middle of that part is not the middle of the disk.
+    From one horn to the other is the disk's whole width, at every phase, so the smallest circle around the lit part is the
+    disk. The horns of a thin crescent are too faint to see; there a circle through the bright limb is nearer. What is nearest
+    to the picture counts."""
+    edge = np.vstack(cv2.findContours(lit, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0])[:, 0].astype(np.float64)
+    (x, y), radius = cv2.minEnclosingCircle(edge.astype(np.float32))
+    guesses = [middle, (x, y, radius + 0.5)]  # (the contour runs through the middles of the outermost pixels)
+    sun = np.array([middle[0] - x, middle[1] - y])
+    size = float(np.hypot(*sun))
+    if size > 1e-3:
+        out = edge - (x, y)
+        far = np.hypot(*out.T)
+        along = np.degrees(np.arctan2(out @ (-sun[1], sun[0]), out @ sun))  # 0: where the light is
+        limb = [edge[here][np.argmax(far[here])] for a in range(-65, 65, 5) if (here := (along >= a) & (along < a + 5)).any()]
+        limb = np.array(limb).reshape(-1, 2)  # (the outermost in each direction: a crescent has an inner edge as well)
+        if len(limb) >= 8:  # x² + y² = 2ax + 2by + c
+            (a, b, c), *_ = np.linalg.lstsq(np.column_stack([2 * limb, np.ones(len(limb))]), (limb ** 2).sum(axis=1), rcond=None)
+            fitted = math.sqrt(max(c + a * a + b * b, 0.0)) + 0.5
+            if 0.7 * radius < fitted < 2.0 * radius:
+                guesses.append((float(a), float(b), fitted))
+    yy, xx = np.mgrid[:lum.shape[0], :lum.shape[1]].astype(np.float32)
+    light = np.maximum(cv2.GaussianBlur(lum, (0, 0), 1.5) - sky, 0)
+
+    def unlike(g: tuple) -> float:
+        """How much of the light a plain disk of this phase, lit from where the light is, does not explain."""
+        gx, gy, gr = g
+        to = np.array([middle[0] - gx, middle[1] - gy]) if g is not middle else sun
+        to = to / max(float(np.hypot(*to)), 1e-6)
+        u, v = (xx - gx) / gr, (yy - gy) / gr
+        up = np.sqrt(np.clip(1.0 - u * u - v * v, 0.0, None))
+        phase = math.radians(bv.phase_angle)
+        disk = np.clip((u * to[0] + v * to[1]) * math.sin(phase) + up * math.cos(phase), 0.0, None) * (up > 0)
+        disk = cv2.GaussianBlur(np.ascontiguousarray(disk.astype(np.float32)), (0, 0), max(1.5, 0.04 * gr))
+        n = float((disk * light).sum())
+        return 1.0 - n * n / max(float((disk * disk).sum() * (light * light).sum()), 1e-30)
+    return min(guesses, key=unlike)
 
 
 def _from_meta(stack: Stack | None, scale, north_deg, mirrored) -> tuple[float | None, float | None, bool | None]:
@@ -372,6 +423,14 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
             p, cost, _ = _solve(mdl, p, free)
             best.append((cost, p, mdl))
         tried = best
+    held = False
+    if expected is not None and b.key != "saturn":
+        middle = ((cx + 0.5) / f - 0.5, (cy + 0.5) / f - 0.5) if bv.illuminated < PHASE_SHIFTS else None
+        for n, found in enumerate(tried):
+            if (other := _as_written(found, small, expected.radius / f, middle, free)) is not None:
+                tried[n], held = other, True
+        if held:
+            free = tuple(i for i in free if i != 2)
     tried.sort(key=lambda t: t[0])
     cost, p, mdl = tried[0]
     numbers["candidates"] = [{"pole_deg": float(t[1][3]) % 360.0, "left_over": float(t[0])} for t in tried]
@@ -424,10 +483,10 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
     outline = Outline(float(p[0]), float(p[1]), float(p[2]), apparent_ratio(bv), float(p[3]) % 360.0, mir)
     what = "the rings' outer edge and the globe" if b.key == "saturn" else "a model of the blurred, darkened limb"
     how["centre"] = centre_how or f"fitted: {what}"
-    how["radius"] = f"fitted: {what}"
+    how["radius"] = f"fitted: {what}" if not held else "the scale that was written: the picture alone does not tell the size"
     # what the trials on simulated planets show on top of that (surface markings at the limb pull the fit a little)
     sigma["cx"], sigma["cy"] = math.hypot(sigma.get("cx", 0.0), 0.03), math.hypot(sigma.get("cy", 0.0), 0.03)
-    sigma["radius"] = math.hypot(sigma.get("radius", 0.0), 0.07 * blur)
+    sigma["radius"] = math.hypot(sigma.get("radius", 0.02 * outline.radius if held else 0.0), 0.07 * blur)
     if "pole" in sigma:
         sigma["pole"] = math.hypot(sigma["pole"], 0.05 if flat_enough else 2.0)
     pole_sigma = sigma.get("pole", 180.0)
@@ -508,6 +567,27 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
                          f"says ({scale:.4f}″ per pixel written, {found_scale:.4f}″ measured). The measured scale is used.")
         res.agrees = bool(ok)
     return res
+
+
+def _as_written(found: tuple, lum: np.ndarray, radius: float, middle: tuple | None, free: tuple) -> tuple | None:
+    """(cost, parameters, model) with the size that the imager's scale gives, when the fit came to another one (by 4 to 50 %)
+    although the picture does not really tell: in bad air a larger disk with a softer edge looks nearly the same. None: the
+    fit stands. A scale that is wrong (another Barlow lens) is still found, since a sharp edge in the wrong place fits badly."""
+    _, p, mdl = found
+    if not 0.04 < abs(p[2] / radius - 1.0) < 0.5:
+        return None
+    q = np.array([*(middle or p[:2]), radius, p[3], min(p[4], 2.0), 0.8])
+    held = tuple(i for i in free if i != 2)
+    try:
+        other = _refit_band(mdl, lum, q)
+        other.gain = None
+        q, _, _ = _solve(other, q, held)
+        other.learn_gain(q)
+        q, cost, _ = _solve(other, q, held)
+        same = _refit_band(mdl, lum, q)  # (both on the same pixels)
+    except ValueError:
+        return None
+    return (cost, q, other) if same.v.size and cost < UNSURE * float(np.mean(same.residuals(p) ** 2)) else None
 
 
 def _refit_band(mdl: _Model, lum: np.ndarray, p: np.ndarray) -> _Model:

@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 
 from planetary_stacker.geometry import simulate as sim
-from planetary_stacker.geometry.fit import find_orientation, find_outline, pole_from_belts
+from planetary_stacker.geometry.fit import _Model, _solve, find_orientation, find_outline, pole_from_belts
 from planetary_stacker.geometry.limb import shading
-from planetary_stacker.geometry.planet import PlanetView, outline_for
+from planetary_stacker.geometry.planet import PlanetView, as_body, body_view_at, outline_for
 from planetary_stacker.model import Stack
 
 T0 = sim.utc(2024, 10, 29, 6, 25)
@@ -189,3 +189,42 @@ def test_orientation_is_not_looked_for_between_stacks_of_different_years():
     stacks = [sim.stack("jupiter", T0 + k * 400 * 86400.0, o, (150, 160), seed=k) for k in range(2)]
     with pytest.raises(ValueError, match="do not belong together"):
         find_orientation(stacks)
+
+
+@pytest.mark.parametrize("when,lit", [((2025, 1, 12, 17), 0.5), ((2025, 3, 1, 17), 0.17), ((2024, 9, 1, 17), 0.95)])
+@pytest.mark.parametrize("told", [True, False])
+def test_venus_at_every_phase(when, lit, told):
+    """The middle of what is lit is not the middle of the disk: from there the search ran off the picture, and with it went
+    the whole stack."""
+    t = sim.utc(*when, 0)
+    b = as_body("venus")
+    bv = body_view_at(b, t)
+    assert bv.illuminated == pytest.approx(lit, abs=0.06)
+    scale = bv.radius_arcsec / 60.0
+    o = outline_for(b, t, scale, 40.0, False, (95.0, 88.0))
+    img, _ = sim.picture("venus", t, o, (180, 190), 4.0)
+    img = img / img.max() + np.random.default_rng(1).normal(0, 0.003, img.shape).astype(np.float32)
+    f = find_outline(img, "venus", t, **({"scale": scale, "north_deg": 42.0, "mirrored": False} if told else {}))
+    centre, radius, _ = _errors(f, o)
+    assert centre < 6.0 and abs(radius) < 6.0, (centre, radius)  # (of 60 px, in bad air. It was 33 to 58 px)
+
+
+def test_a_search_that_loses_the_planet_says_so():
+    """(It ended in a division by zero.)"""
+    img, o = _case("jupiter", 40.0, 33.0, False, 2.0)
+    m = _Model(img, "jupiter", T0, False, replace(o, cx=-900.0, cy=-900.0))
+    with pytest.raises(ValueError, match="no round planet"):
+        _solve(m, m.params(o), (0, 1, 2))
+
+
+def test_the_written_scale_counts_when_the_picture_does_not_tell():
+    """In bad air a larger disk with a softer edge looks nearly the same. A sharp picture still says when the scale is wrong."""
+    scale = ARCSEC["mars"] / 16.0
+    o = outline_for("mars", T0, scale, 33.0, False, (46.3, 44.2))
+    img, _ = sim.picture("mars", T0, o, (90, 90), 5.0)
+    img = img + np.random.default_rng(3).normal(0, 0.002, img.shape).astype(np.float32)
+    alone, told = find_outline(img, "mars", T0), find_outline(img, "mars", T0, scale=scale, north_deg=33.0, mirrored=False)
+    assert abs(_errors(told, o)[1]) < 5.0 and abs(_errors(told, o)[1]) <= abs(_errors(alone, o)[1])
+    sharp, o = _case("jupiter", 60.0, 33.0, False, 1.5)
+    wrong = find_outline(sharp, "jupiter", T0, scale=1.1 * ARCSEC["jupiter"] / 60.0, north_deg=33.0, mirrored=False)
+    assert abs(_errors(wrong, o)[1]) < 0.5 and "The measured scale is used" in " ".join(wrong.notes)
