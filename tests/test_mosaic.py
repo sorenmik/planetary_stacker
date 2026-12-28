@@ -309,6 +309,19 @@ def test_tile_that_shows_nothing_does_not_darken_the_others():
     assert e.clear[2] < 0.1 and min(e.clear[k] for k in (0, 1, 3)) > 0.9
 
 
+@pytest.mark.parametrize("at, gains", [((0, 250, 1000, 1250), (1.05, 0.95, 0.97, 1.03)),
+                                       ((0, 250, 500, 1150), (1.04, 0.95, 1.0, 1.02))])
+def test_groups_of_tiles_that_do_not_touch_keep_their_light(at, gains):
+    """A row that was not recorded: nothing tells how bright one part is against the other, so neither may be darkened."""
+    rng = np.random.default_rng(2)
+    ground = np.clip(0.5 + 0.1 * cv2.GaussianBlur(rng.standard_normal((400, 1650)).astype(np.float32), (0, 0), 6) * 8, 0.1, 1)
+    places = [Place(np.array([[1.0, 0, x], [0, 1, 0]]), (400, 400)) for x in at]
+    u = np.linspace(-1, 1, 400, dtype=np.float32)
+    pics = [ground[:, x:x + 400] * g * (1 + 0.04 * np.sin(9 * u + k)) for k, (x, g) in enumerate(zip(at, gains))]  # (thin cloud)
+    e = even_out(pics, [0.0] * 4, places, [np.ones((400, 400), np.float32)] * 4)
+    assert all(0.9 < light[0].factor[0] < 1.12 for light in e.lights) and min(e.clear) > 0.9
+
+
 def test_north_up_is_written_down(moon):
     """Turned north up, a mirrored mosaic is mirrored no more, and north is at 0."""
     t = make_trial(moon, 620, 440, turn_deg=0.0)

@@ -109,11 +109,14 @@ def even_out(pictures: Sequence[np.ndarray], blacks: Sequence, places: Sequence[
             continue
         before += [e.apart(None) for e in eqs]
         if enabled:
-            x = _as_usual(_solve(eqs, on, [_sky(seen[k], c, level[k][c], eqs[0].top) for k in on]))
+            groups = _groups(eqs, len(on))
+            x = _solve(eqs, on, [_sky(seen[k], c, level[k][c], eqs[0].top) for k in on], groups)
+            usual = _as_usual(x, groups)
             for a, k in enumerate(on):
-                lights[k][c] = Light(np.r_[1 + x[a, 0], x[a, 1:3], x[-1, :8]], x[a, 8:11] * eqs[0].top, float(level[k][c]))
-                clear[k, c] = 1 / max(0.05, 1 + x[a, 0])
-            after += [e.apart(x) for e in eqs]
+                lights[k][c] = Light(usual[a] * np.r_[1 + x[a, 0], x[a, 1:3], x[-1, :8]], usual[a] * x[a, 8:11] * eqs[0].top,
+                                     float(level[k][c]))
+                clear[k, c] = 1 / max(0.05, usual[a] * (1 + x[a, 0]))
+            after += [usual[e.a] * e.apart(x) for e in eqs]
         else:
             after = before
     job.step(1.0)
@@ -228,7 +231,17 @@ def _sky(s: tuple, c: int, black: float, top: float) -> tuple[np.ndarray, np.nda
     return v[dark].astype(np.float64), s[3][dark].astype(np.float64), s[4][dark].astype(np.float64)
 
 
-def _solve(eqs: list[_Equations], on: list[int], skies: list, rounds: int = 8) -> np.ndarray:
+def _groups(eqs: list[_Equations], n: int) -> list[np.ndarray]:
+    """The tiles that lit ground joins to each other. A row that was not recorded leaves two groups, and nothing tells how bright
+    one is against the other."""
+    of = np.arange(n)
+    for e in eqs:
+        if (np.maximum(e.pa, e.pb) > 0.1 * e.top).sum() >= 6:
+            of[of == of[e.b]] = of[e.a]
+    return [np.flatnonzero(of == g) for g in np.unique(of)]
+
+
+def _solve(eqs: list[_Equations], on: list[int], skies: list, groups: list[np.ndarray], rounds: int = 8) -> np.ndarray:
     """x[a] = (factor - 1, slopes, -, stray, slopes) of each tile; the last row: the shared pattern. skies: what must become
     0."""
     n = len(on)
@@ -243,8 +256,10 @@ def _solve(eqs: list[_Equations], on: list[int], skies: list, rounds: int = 8) -
         hold = prior.copy()
         hold[:6 * n:6] /= (1 + (own / (2.5 * FACTOR)) ** 2) ** 2
         a, b = np.diag(hold), np.zeros(size)
-        # the mean factor of all is 1: else darker tiles would always fit a little better
-        a[np.ix_(range(0, 6 * n, 6), range(0, 6 * n, 6))] += 1e6 / n
+        # the mean factor of each group is 1: else darker tiles would always fit a little better (with one mean for all, one group
+        # became black and the other made up for it)
+        for g in groups:
+            a[np.ix_(6 * g, 6 * g)] += 1e6 / len(g)
         for e, ra, rb, sh in data:
             ia, ib, isx = np.arange(6 * e.a, 6 * e.a + 6), np.arange(6 * e.b, 6 * e.b + 6), np.arange(6 * n, size)
             idx = np.concatenate([ia, ib, isx])
@@ -273,10 +288,10 @@ def _solve(eqs: list[_Equations], on: list[int], skies: list, rounds: int = 8) -
     return out
 
 
-def _as_usual(x: np.ndarray) -> np.ndarray:
-    """All of it times one number, so that the usual tile keeps its brightness (one behind thick clouds has pulled the mean)."""
-    f = 1 / max(0.1, 1 + float(np.median(x[:-1, 0])))
-    x = x.copy()
-    x[:, :] *= f
-    x[:-1, 0] += f - 1
-    return x
+def _as_usual(x: np.ndarray, groups: list[np.ndarray]) -> np.ndarray:
+    """What each tile's light is taken times, so that the usual tile of its group keeps its brightness (one behind thick clouds has
+    pulled the mean)."""
+    out = np.ones(len(x) - 1)
+    for g in groups:
+        out[g] = 1 / max(0.1, 1 + float(np.median(x[g, 0])))
+    return out
