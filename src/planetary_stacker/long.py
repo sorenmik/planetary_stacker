@@ -131,7 +131,7 @@ def derotated_in(project: Path | None) -> bool:
     try:
         with np.load(project, allow_pickle=False) as z:
             return derotated(json.loads(str(z["head"]))["info"])
-    except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile):
+    except (OSError, KeyError, TypeError, ValueError, EOFError, zipfile.BadZipFile):
         return False
 
 

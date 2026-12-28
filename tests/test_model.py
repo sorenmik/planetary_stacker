@@ -33,6 +33,8 @@ def test_a_damaged_project_file_is_one_plain_error(tmp_path):
 
     from planetary_stacker import pipeline
     from planetary_stacker.finish.recipe import Recipe
+    from planetary_stacker.io import singles
+    from planetary_stacker.long import derotated_in
     a, path = np.zeros((8, 8), np.float32), tmp_path / "x.stacker"
     pipeline.save_project(path, Stack(a, a, a, a), Recipe("Mine"), [tmp_path / "x.ser"])
     whole = path.read_bytes()
@@ -45,11 +47,17 @@ def test_a_damaged_project_file_is_one_plain_error(tmp_path):
                 z.writestr("project.json", wrong)
         with pytest.raises(ValueError, match="x.stacker is damaged, or not a file of this program"):
             pipeline.open_project(path)
+        assert not derotated_in(path) and not singles.lost(path)
 
 
 def test_settings_of_a_newer_version_are_read():
     assert FinishSettings.from_json(FinishSettings(strength=0.5).to_json() | {"new": 1}).strength == 0.5
     assert StackSettings.from_json({"percent": 5, "new": 1}).percent == 5
+    a = np.zeros((8, 8), np.float32)
+    head = Stack(a, a, a, a, outline=Outline(3, 4, 2), scale=0.1).head()
+    head = head | {"new": 1, "outline": head["outline"] | {"new": 1}}
+    s = Stack.from_head(head, image=a, half_a=a, half_b=a, weight=a)
+    assert (s.outline, s.scale) == (Outline(3, 4, 2), 0.1)
 
 
 def test_an_outline_on_an_enlarged_picture():

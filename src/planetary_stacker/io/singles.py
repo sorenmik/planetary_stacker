@@ -111,7 +111,7 @@ def lost(path: str | Path) -> bool:
     try:
         with np.load(path, allow_pickle=False) as z:
             return bool(json.loads(str(z["head"]))["info"].get("pieces"))
-    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+    except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile):
         return False
 
 

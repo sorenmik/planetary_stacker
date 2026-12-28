@@ -173,8 +173,9 @@ class Stack:
 
     @classmethod
     def from_head(cls, head: dict, **arrays: np.ndarray) -> Stack:
-        head = dict(head)
-        o = head.pop("outline")
+        """What a newer version has written into it as well is left out."""
+        head = {k: v for k, v in head.items() if k in cls.__dataclass_fields__}
+        o = {k: v for k, v in (head.pop("outline") or {}).items() if k in Outline.__dataclass_fields__}
         return cls(**arrays, outline=Outline(**o) if o else None, meta=Meta.from_json(head.pop("meta")),
                    settings=StackSettings.from_json(head.pop("settings")), **head)
 
