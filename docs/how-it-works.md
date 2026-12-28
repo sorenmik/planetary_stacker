@@ -255,6 +255,9 @@ stacks 34 minutes apart fitted with the measured winds. Turned as a solid ball t
 Between two recordings, the pictures in between are made by turning the planet, from both sides, not by fading one picture into
 the next. Fading makes a spot vanish in one place and appear in another. Turning makes it move.
 
+When north is not known for some of the recordings, each of them is compared with the nearest one for which it is, both ways up: a
+German mount turns the picture over when the planet crosses the meridian. The others stay as they are.
+
 Neighbouring pictures are compared, and small errors of place, size, direction, brightness and colour are taken out together. A
 real change stays: a bright zone that turns into view still makes the planet brighter. All pictures are sharpened with the same
 settings.

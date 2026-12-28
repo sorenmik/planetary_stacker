@@ -773,6 +773,23 @@ def _ways(stacks: list[Stack], key: str, poles: dict[int, float], mirrored: bool
     return ways
 
 
+def alike(a: Stack, b: Stack, va: PlanetView, vb: PlanetView, rotation=None) -> tuple:
+    """How well the detail of two stacks agrees (1: the same) when a is turned to the time of b and each lies as its view says;
+    then the detail of both, and where it was compared."""
+    from .derotate import _along
+    shape = b.image.shape[:2]
+    da, wa = _flat_detail(a, va, vb, shape, rotation)
+    db, _ = _flat_detail(b, vb, vb, shape, rotation)
+    xs, ys = vb.grid(shape)
+    _, _, rho = vb.body_points(xs, ys)
+    m = (rho < 0.8) & (wa > 0.3)
+    # (compared across the turning direction: belts look the same wherever they are turned to)
+    x, y = _along(da, vb)[m].astype(np.float64), _along(db, vb)[m].astype(np.float64)
+    if x.size < 50:
+        return 0.0, da, db, m
+    return float((x * y).mean() / math.sqrt(max((x * x).mean() * (y * y).mean(), 1e-30))), da, db, m
+
+
 def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool = True,
                      mirrored: bool | None = None) -> FoundOrientation:
     """Which way the planet turns on the pictures, from how the detail moves between two stacks of one night (the first and
@@ -785,7 +802,7 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
     is only sure when `mirrored` is given or known from a stack (the imager writes it), or the tilt makes one fit clearly
     better. What is known already stays as it is.
     apply: the outlines of all the stacks given are set to the best, and to the same end of the axis even when none is."""
-    from .derotate import _along, _body_of, belong_together, source_positions
+    from .derotate import _body_of, belong_together, source_positions
     if len(stacks) < 2:
         raise ValueError("Two stacks taken at different times are needed.")
     key = _body_of(stacks, body)
@@ -794,20 +811,12 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
     poles = _same_end(stacks)
     ways = _ways(stacks, key, poles, mirrored)
     scores: dict[str, float] = {}
-    shape = b.image.shape[:2]
     tried = []
     for turn_deg, mir in ways:
         oa = replace(a.outline, pole_deg=(poles[id(a)] + turn_deg) % 360.0, mirrored=mir)
         ob = replace(b.outline, pole_deg=(poles[id(b)] + turn_deg) % 360.0, mirrored=mir)
         va, vb = PlanetView.for_time(key, a.time, oa), PlanetView.for_time(key, b.time, ob)
-        da, wa = _flat_detail(a, va, vb, shape, rotation)
-        db, _ = _flat_detail(b, vb, vb, shape, rotation)
-        xs, ys = vb.grid(shape)
-        _, _, rho = vb.body_points(xs, ys)
-        m = (rho < 0.8) & (wa > 0.3)
-        # (compared across the turning direction: belts look the same wherever they are turned to)
-        x, y = _along(da, vb)[m].astype(np.float64), _along(db, vb)[m].astype(np.float64)
-        score = float((x * y).mean() / math.sqrt(max((x * x).mean() * (y * y).mean(), 1e-30)))
+        score, da, db, m = alike(a, b, va, vb, rotation)
         scores[f"{int(turn_deg)}{'m' if mir else ''}"] = score
         tried.append((score, turn_deg, mir, da, db, m, va, vb))
     tried.sort(key=lambda t: -t[0])

@@ -355,6 +355,27 @@ def test_the_film_is_the_same_way_up_as_the_pictures(mirrored):
     assert apart < 0.05 and np.abs(a - b[::-1, ::-1]).mean() > 3 * apart
 
 
+@pytest.mark.parametrize("known", [(0, 1, 2, 3, 4), (1, 4), (3,), ()])
+def test_north_that_is_not_known_changes_no_other_picture(known):
+    """A German mount turns the picture over at the meridian. The outline of one picture alone can have north at the wrong end."""
+    rng = np.random.default_rng(3)
+    s = [stack_at(T0 + 240 * i, rng, north=15.0 if i < 3 else 195.0, mirrored=True) for i in range(6)]
+    right = [x.outline.pole_deg for x in s]
+    for i, x in enumerate(s):
+        x.info["outline"] = {"north_known": i in known, "mirrored_known": i in known}
+        if i not in known:
+            x.outline = replace(x.outline, pole_deg=(x.outline.pole_deg + 180 * (i % 2)) % 360, mirrored=False)
+    with make_frames([plain(x) for x in s], AnimationSettings(between=0, steady=False)) as f:
+        got, notes = [sh.view.outline for sh in f._painter.shots], " ".join(f.notes)
+    if known:
+        assert all(abs((o.pole_deg - p + 180) % 360 - 180) < 1 and o.mirrored for o, p in zip(got, right))
+        assert f"North is not known for {6 - len(known)} of the 6 recordings" in notes
+    else:  # (north and south may be swapped, but in all of them)
+        turned = [(o.pole_deg - p + 1) % 360 for o, p in zip(got, right)]
+        assert np.ptp(turned) < 2 and len({o.mirrored for o in got}) == 1 and "the planet turns on the picture is known" in notes
+        assert (turned[0] < 2) == got[0].mirrored
+
+
 def test_play_order():
     s = AnimationSettings(fps=10)
     assert [i for i, _ in play_order(4, s)] == [0, 1, 2, 3, 2, 1]

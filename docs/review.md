@@ -16,7 +16,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 2 |
 | F: sharpening, colour, the Sun | 16 | 16 |
-| A: animations and mosaics | 17 | 1 |
+| A: animations and mosaics | 17 | 2 |
 | G: geometry, recordings and files | 12 | 4 |
 | V: the window's code | 19 | 0 |
 
@@ -123,7 +123,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | | | What is wrong | State |
 |---|---|---|---|
 | A1 | High | A mosaic whose tiles fall into two groups that do not touch (a missing row) gets one group nearly black | done |
-| A2 | High | One recording whose north is not known turns the others upside down in an animation, also those whose north is known | open |
+| A2 | High | One recording whose north is not known turns the others upside down in an animation, also those whose north is known | done |
 | A3 | Medium | Two recordings of a planet hours apart, or several with the same long gaps, are filled in with invented rotation, without a word | open |
 | A4 | Medium | An animation of the Moon or the Sun fills the hours between two nights with thousands of pictures | open |
 | A5 | Medium | Two mosaics chosen together lose tiles: the same number is taken for the same tile | open |

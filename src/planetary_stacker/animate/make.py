@@ -504,7 +504,7 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
     try:
         shots, gamma = _finish_all(used, best, body, placed, s, look, shelf, job.part(0.25, 0.65))
         if placed and not all(f.known for f in used):
-            notes += _find_north(shots, shelf)
+            notes += _find_north(shots, [f.known for f in used], shelf)
         if not placed:
             fit, more = hold_still(shots, shelf, body, [f.meta for f in used], job.part(0.65, 0.85))
             notes += more
@@ -672,31 +672,59 @@ def _brighter(st: Stack, by: np.ndarray) -> Stack:
     return replace(st, **{n: (getattr(st, n) - black) * f + black for n in ("image", "half_a", "half_b")})
 
 
-def _find_north(shots: list[Shot], shelf: Shelf) -> list[str]:
-    """From one picture alone the pole may be at either end of the axis, and nobody said whether it is mirrored. The way the
-    detail moves between the first and the last tells both."""
-    from ..geometry.fit import find_orientation
+def _find_north(shots: list[Shot], known: list[bool], shelf: Shelf) -> list[str]:
+    """From one picture alone the pole may be at either end of the axis, and nobody said whether it is mirrored. A shot of which
+    this is known stays as it is. Each of the others is compared with the nearest one that is done, both ways up (a German mount
+    turns the picture over at the meridian). When none is known, the way the detail moves tells how they all lie."""
+    from ..geometry.fit import alike, find_orientation
     from ..model import Meta
-    ref = shots[0].view.outline
-    for sh in shots[1:]:  # first all the same way round
-        o = sh.view.outline
-        if o.mirrored == ref.mirrored and math.cos(math.radians(o.pole_deg - ref.pole_deg)) < 0:
-            sh.view = sh.view.with_outline(replace(o, pole_deg=(o.pole_deg + 180.0) % 360.0))
-    if not shots[0].turns:
-        return []
+    turns = shots[0].turns
 
     def as_stack(sh: Shot) -> Stack:
-        img = shelf.get(sh.key)
+        img, o = shelf.get(sh.key), sh.view.outline
+        f = max(1, round(o.radius / 64))  # (a smaller picture is enough, and its detail is the planet's, not the noise)
+        if f > 1:
+            img = cv2.resize(img, (img.shape[1] // f, img.shape[0] // f), interpolation=cv2.INTER_AREA)
         m = Meta()
         m.put("object", sh.view.body.key, "measured")
-        return Stack(img, img, img, np.ones(sh.shape, np.float32), time=sh.time, outline=sh.view.outline, meta=m)
+        return Stack(img, img, img, np.ones(img.shape[:2], np.float32), time=sh.time, outline=o.scaled(1 / f), meta=m)
+
+    done = [i for i, k in enumerate(known) if k] or [0]
+    rest = [i for i in range(len(shots)) if i not in done]
+    asked, unsure = len(rest), []
+    while rest:
+        i, j = min(((i, j) for i in rest for j in done), key=lambda p: abs(shots[p[0]].time - shots[p[1]].time))
+        sh, o, ref = shots[i], shots[i].view.outline, shots[j].view.outline
+        if math.cos(math.radians(o.pole_deg - ref.pole_deg)) < 0:
+            o = replace(o, pole_deg=(o.pole_deg + 180.0) % 360.0)
+        o = replace(o, mirrored=ref.mirrored)
+        over = replace(o, pole_deg=(o.pole_deg + 180.0) % 360.0)
+        sh.view = sh.view.with_outline(o)
+        if turns:
+            a, b = as_stack(shots[j]), as_stack(sh)
+
+            def fits(pole: float) -> float:  # (which way it turns is open when nothing is known: the better of the two)
+                return max(alike(a, b, shots[j].view.with_outline(replace(a.outline, mirrored=m)),
+                                 sh.view.with_outline(replace(b.outline, pole_deg=pole, mirrored=m)))[0]
+                           for m in ((ref.mirrored,) if any(known) else (False, True)))
+            one, two = fits(o.pole_deg), fits(over.pole_deg)
+            if two > max(0.3, one + 0.1):
+                sh.view = sh.view.with_outline(over)
+            elif one < max(0.3, two + 0.1):
+                unsure.append(sh.name)
+        rest.remove(i)
+        done.append(i)
+    if not turns:
+        return []
+    if any(known):
+        return [f"North is not known for {asked} of the {len(shots)} recordings. It was found by comparing them with the others."
+                + (f" The detail does not show it clearly in {', '.join(unsure)}; look at it." if unsure else "")]
     speed = abs(shots[0].view.bv.rotation_deg_day) / 86400
     # not too far for a good comparison
     last = max((sh for sh in shots if (sh.time - shots[0].time) * speed < 30), key=lambda sh: sh.time)
     if last is shots[0]:
         last = shots[1]
-    pair = [as_stack(shots[0]), as_stack(last)]
-    found = find_orientation(pair, apply=False)
+    found = find_orientation([as_stack(shots[0]), as_stack(last)], apply=False)
     if not found.sure:
         return [found.sentence + " Should the planet turn the wrong way, say in the Derotate tab where north is."]
     for sh in shots:
