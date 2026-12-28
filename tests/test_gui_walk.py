@@ -161,6 +161,20 @@ def test_the_recording_in_the_picture_is_shown_when_the_whole_night_has_made_it(
     assert "Opening" not in w.line.line.text
 
 
+def test_a_failed_opening_is_forgotten_with_the_next_folder(app, window, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from planetary_stacker.gui import backend
+    w = window
+    (tmp_path / "empty").mkdir()
+    w.open_paths([str(tmp_path / "empty")])
+    assert pump(app, 1, lambda: "this did not work" in w.line.line.text) and ready(app, w)
+    monkeypatch.setattr(backend, "scan", lambda *a: SimpleNamespace(recordings=[], now=[tmp_path / "new.ser"]))
+    w.open_paths([str(tmp_path)])  # (only a recording that is being made)
+    assert pump(app, 1, lambda: "new.ser is being recorded now" in log(w)) and ready(app, w)
+    assert "this did not work" not in w.line.line.text
+
+
 def test_a_folder_opens_on_the_night_that_has_a_time(app, night):
     old = time.time() - 3600
     for name in ("broken-a.ser", "broken-b.ser"):

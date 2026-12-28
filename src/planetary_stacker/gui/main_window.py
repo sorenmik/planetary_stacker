@@ -406,6 +406,8 @@ class MainWindow(QMainWindow):
         if rest and rest != self.session.opened and not self._settle_unsaved(lambda: self.open_paths(paths)):
             return
         self.live.stop()
+        self._failed = ""  # (what was opened before is no longer what the line is about)
+        self._show_line()
         if rest:
             self._read_night(rest)
         for p in made:
