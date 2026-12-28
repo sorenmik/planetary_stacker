@@ -14,7 +14,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 |---|---|---|
 | W: using the window | 26 | 25 |
 | B: batch, command line, release | 17 | 17 |
-| C: measuring and stacking | 15 | 4 |
+| C: measuring and stacking | 15 | 5 |
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 14 |
 | G: geometry, recordings and files | 12 | 4 |
@@ -146,7 +146,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 |---|---|---|---|
 | C1 | High | A very small planet in a large frame (less than about 0.5 % of it) is taken for a surface, or is placed wrong and gets blurred | done |
 | C2 | Medium | The time of a possible impact does not follow when the time of the recording is corrected | done |
-| C3 | Medium | In a long recording, a possible impact can get a wrong place on the planet, or none | open |
+| C3 | Medium | In a long recording, a possible impact can get a wrong place on the planet, or none | done |
 | C4 | Medium | A small share of the frames can be refused with "not enough usable frames", which is not true | open |
 | C5 | Medium | Work that is too large for the memory is refused only after all frames were measured | open |
 | C6 | Medium | A results folder that cannot be written is noticed only when all the work is done | open |

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
@@ -172,6 +173,32 @@ def test_pieces_that_cannot_be_used_are_left_out(twenty_minutes, monkeypatch):
     monkeypatch.setattr(stacker, "stack_recording", some_clouds)
     st, notes = stacked(twenty_minutes)
     assert st.info["pieces"] == len(calls) and "(1 of them could not be used)" in notes[0]
+
+
+def test_an_impact_is_placed_on_the_stack_of_all_pieces():
+    """Every piece has its own reference picture. The planet drifted, and the picture turned a little (alt-azimuth mount)."""
+    from types import SimpleNamespace
+
+    from planetary_stacker.core.impact import place_on
+    meta = Meta()
+    meta.put("object", "jupiter", "imager")
+
+    def stack(time, outline):
+        return SimpleNamespace(time=time, outline=outline, settings=StackSettings(enlarge=1.5), meta=meta, info={})
+
+    whole = stack(T0, OUTLINE.moved(100, 20).scaled(1.5))
+    pieces = [stack(T0 - 300, OUTLINE), stack(T0 + 300, replace(OUTLINE, cx=90.0, pole_deg=OUTLINE.pole_deg + 5))]
+    view = PlanetView.for_time("jupiter", T0 + 280, pieces[1].outline, "II")
+    lon, lat = view.central_meridian + 20.0, -25.0
+    x, y, _ = view.pixel(lon, lat)
+    e = {"x": float(x), "y": float(y), "dx": float(x) - 90.0, "dy": float(y) - 55.0, "time": T0 + 280}
+    for o in (pieces[1].outline, None):  # found in the piece; found at a cut
+        whole.info["impacts"] = long._from_middle([e], o)
+        long._place_impacts(whole, pieces)
+        for _ in range(2):  # (and once more: the user typed in where north is)
+            f, = whole.info["impacts"]
+            assert abs((f["lon"] - lon + 180) % 360 - 180) < 0.3 and abs(f["lat"] - lat) < 0.3
+            place_on(whole)
 
 
 def test_it_can_be_stopped_between_and_inside_the_pieces(twenty_minutes):

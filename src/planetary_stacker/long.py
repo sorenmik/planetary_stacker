@@ -25,7 +25,7 @@ import numpy as np
 from .io.parts import Part
 from .io.recording import Recording
 from .jobs import Job
-from .model import Meta, Stack, StackSettings
+from .model import Meta, Outline, Stack, StackSettings
 
 log = logging.getLogger(__name__)
 
@@ -163,7 +163,8 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
             lost += 1
             continue
         why = place(st)
-        seen.append((p.start, st.info.pop("impacts", None) or []))
+        o = st.outline.scaled(1 / (st.settings.enlarge or 1.0)) if st.info.get("outline") else None
+        seen.append((p.start, _from_middle(st.info.pop("impacts", None) or [], o)))
         if st.outline is None or not st.info.get("outline"):
             lost += 1
             notes += [n for n in why if n not in notes]
@@ -180,6 +181,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     singles.keep(result, stacks)
     _tell_all(result, rec, settings, stacks, len(parts))
     result.info["impacts"] = _impacts(rec, parts, seen, one, calibration, job.part(0.99, 1.0))
+    _place_impacts(result, stacks)
     text = f"{said}{MADE}{len(parts)} pieces, "
     text += (TURNED if helped is None or helped.helped else
              "but adding them up did not help. This is the best of them")
@@ -204,8 +206,27 @@ def _impacts(rec: Recording, parts: list[Part], seen: list[tuple[int, list[dict]
         a, b = np.searchsorted(t, (t[p.start] - CUT_S, t[p.start] + CUT_S))
         if b - a >= 50:
             found = analyse(Part(rec, int(a), int(b)), settings, calibration=calibration)
-            seen = [*seen, (int(a), found.info.get("impacts") or [])]
+            seen = [*seen, (int(a), _from_middle(found.info.get("impacts") or [], None))]
     return impact.joined(seen)
+
+
+def _from_middle(found: list[dict], o: Outline | None) -> list[dict]:
+    """The impacts of one piece, with x and y from the planet's middle: every piece has a reference picture of its own.
+    o: the outline that was found on the piece; None: from the middle as the frames were measured (dx, dy)."""
+    return [{**e, "x": e["dx"] if o is None else e["x"] - o.cx, "y": e["dy"] if o is None else e["y"] - o.cy} for e in found]
+
+
+def _place_impacts(result: Stack, stacks: list[Stack]) -> None:
+    """The impacts' places on the finished stack, and with them their latitude and longitude."""
+    from .core.impact import place_on
+    o = result.outline.scaled(1 / (result.settings.enlarge or 1.0))
+    for e in result.info["impacts"]:
+        near = min(stacks, key=lambda s: abs(s.time - e["time"]))
+        t = math.radians(o.pole_deg - near.outline.pole_deg)  # (on an alt-azimuth mount the picture turns meanwhile)
+        x, y = e["x"], e["y"]
+        e["x"] = round(o.cx + x * math.cos(t) - y * math.sin(t), 2)
+        e["y"] = round(o.cy + x * math.sin(t) + y * math.cos(t), 2)
+    place_on(result)
 
 
 def _tell_all(result: Stack, rec: Recording, settings: StackSettings, stacks: list[Stack], count: int) -> None:
