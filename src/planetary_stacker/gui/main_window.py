@@ -80,6 +80,9 @@ class MainWindow(QMainWindow):
         self._keep_live = False  # the night is read again: that alone does not leave the live picture
         self.thumbs: dict[str, np.ndarray | None] = {}
         self.frame: int | None = None  # the frame in the picture, None: not looking at frames
+        self._frame_time = ""  # when it was made
+        self._order = "time"  # how the slider goes through the frames: "time" | "sharp"
+        self._in_order: tuple | None = None  # (what was measured, the order, the frames' numbers in it)
         self._frame_picture: np.ndarray | None = None
         self._frame_stretch = None
         self._rec: tuple[str, object] | None = None  # (key, the open recording), only touched by the preview thread
@@ -312,7 +315,7 @@ class MainWindow(QMainWindow):
         self.view.tile_clicked.connect(self._tile_clicked)
         self.tabs._stack.currentChanged.connect(lambda _: self._tab_changed())
         self.player.shown.connect(self._film_picture)
-        self.frames.frame_wanted.connect(self._want_frame)
+        self.frames.frame_wanted.connect(self._want_place)
         self.frames.closed.connect(self.leave_frames)
         self.batch_view.row_picked.connect(self._batch_object)
         self.batch_view.file_wanted.connect(self.show_finished)
@@ -1036,7 +1039,7 @@ class MainWindow(QMainWindow):
         if self.frame is not None and self._frame_picture is not None:
             view.set_picture(self._frame_picture, scale=p.meta.get_value("scale") if p is not None else None)
             view.set_marks(Marks())
-            view.title = self._title(p)
+            view.title = self._frame_title(p)
             return
         s: Shown = self.tab.picture()
         view.empty_text = s.empty
@@ -1096,19 +1099,47 @@ class MainWindow(QMainWindow):
         p = self.session.current
         return p.times if p is not None else None
 
+    def frame_order(self) -> str:
+        """How the slider goes through the frames of this recording now: by their sharpness only when that is known."""
+        return "time" if self._numbers() is None else self._order
+
+    def _numbers(self) -> np.ndarray | None:
+        """The frames' numbers in the order of the slider. None: one after the other, as they were recorded."""
+        p = self.session.current
+        m = p.measured if p is not None else None
+        if self._order == "time" or m is None or len(m.quality) != (getattr(p.info, "frames", 0) or 0):
+            return None
+        if self._in_order is None or self._in_order[0] is not m or self._in_order[1] != self._order:
+            self._in_order = m, self._order, backend.sharpest_first(m)
+        return self._in_order[2]
+
+    def _place(self, i: int) -> int:
+        """Where on the slider this frame is."""
+        numbers = self._numbers()
+        return i if numbers is None else int(np.flatnonzero(numbers == i)[0])
+
+    def look_through(self, order: str) -> None:
+        """Go through the frames in this order. It begins with the first one, by the time with the one that is in the picture."""
+        self._order = order
+        self.show_frame(self.frame if self.frame_order() == "time" else None)
+
     def show_frame(self, i: int | None) -> None:
-        """Look at one frame of the recording. None: begin with the one in the middle, or leave."""
+        """Look at one frame of the recording. None: the one where the slider stands."""
         p = self.session.current
         if p is None or p.path is None:
             self.say("Choose a recording first")
-            return
-        if i is None:
-            if self.frame is not None:
-                self.leave_frames()
-                return
-            self.frames.begin(p.key, getattr(p.info, "frames", 0) or 0)
-            i = self.frames.slider.value()
-        self._want_frame(i)
+        elif i is None:
+            self._begin_frames(p)
+            self._want_place(self.frames.slider.value())
+        else:
+            self._want_frame(i)
+
+    def _begin_frames(self, p: Piece) -> int:
+        """The slider for the frames of this recording, in their order. How many there are."""
+        numbers = self._numbers()
+        n = (getattr(p.info, "frames", 0) or 0) if numbers is None else len(numbers)
+        self.frames.begin(p.key, n, "" if numbers is None else ", sharpest first")
+        return n
 
     def _show_frame_bar(self) -> None:
         """The slider through the frames: while one is in the picture, and on the tabs that have it as soon as the picture is
@@ -1117,9 +1148,11 @@ class MainWindow(QMainWindow):
         n = (getattr(p.info, "frames", 0) or 0) if p is not None and p.path is not None else 0
         on = n > 1 and not self.live.on and (self.frame is not None or self.tab.frames)
         if on:
-            self.frames.begin(p.key, n)
+            self._begin_frames(p)
             if self.frame is None:
                 self.frames.rest()
+            elif self.frames.resting and self._frame_picture is not None:  # (they were put into another order meanwhile)
+                self._tell_frame()
         if on != self.frames.isVisibleTo(self.view):
             self.frames.show_up(on)
 
@@ -1133,7 +1166,24 @@ class MainWindow(QMainWindow):
         elif self.frame is None:
             self.show_frame(None)
         else:
-            self._want_frame(self.frame + d)
+            self._want_place(self._place(self.frame) + d)
+
+    def _want_place(self, k: int) -> None:
+        """The frame at this place of the slider."""
+        numbers = self._numbers()
+        self._want_frame(k if numbers is None else int(numbers[min(len(numbers) - 1, max(0, int(k)))]))
+
+    def _tell_frame(self) -> None:
+        """Which frame it is, on the slider and in the graphs."""
+        k, n, by_time = self._place(self.frame), self.frames.slider.maximum() + 1, self.frame_order() == "time"
+        self.frames.set_frame(k, f"{'frame' if by_time else 'no.'} {k + 1:,} of {n:,}{self._frame_time}")
+        if self.tab is self.quality:
+            self.quality.show_place(self.frame)
+
+    def _frame_title(self, p: Piece | None) -> str:
+        """ "Frame 53,983 · sharper than 97 % of the frames" """
+        about = backend.about_frame(p.measured if p is not None else None, self.frame)
+        return f"Frame {self.frame + 1:,}" + (f" · {about}" if about else "")
 
     def _want_frame(self, i: int) -> None:
         p = self.session.current
@@ -1165,11 +1215,9 @@ class MainWindow(QMainWindow):
             if self.frame is None or key != self.session.current_key:
                 return
             self._frame_picture, self._frame_stretch = img, used
-            when = f" · {datetime.fromtimestamp(t, timezone.utc):%H:%M:%S.%f}"[:-4] if t else ""
-            self.frames.set_frame(i, f"frame {i + 1:,} of {n:,}{when}")
+            self._frame_time = f" · {datetime.fromtimestamp(t, timezone.utc):%H:%M:%S.%f}"[:-4] if t else ""
+            self._tell_frame()
             self.redraw()
-            if self.tab is self.quality:
-                self.quality.through.set_frame(self.frame)
 
         self.work.preview("frame", run, done, lambda text: self.log_line("⚠ " + text), patience_s=2.0)
 
@@ -1184,7 +1232,7 @@ class MainWindow(QMainWindow):
             return
         self.frame, self._frame_picture = None, None
         self._show_frame_bar()
-        self.quality.through.set_frame(None)
+        self.quality.show_place(None)
         self.work.preview("frame", lambda _job: self._close_recording())
         if self.tab is self.animate:
             self.animate.shown()

@@ -440,6 +440,26 @@ def shares_to_try(m: Measured) -> list[float]:
     return part("core.stacker", "Stacking").shares_to_try(m.percent, int(m.good.sum())) if m.percent else []
 
 
+def sharpest_first(m: Measured) -> np.ndarray:
+    """The numbers of all frames, from the sharpest to the worst. Last come those that are left out (clouds, a torn frame)."""
+    q = np.asarray(m.quality, float)
+    return np.argsort(-np.where(np.isfinite(q), q, -np.inf), kind="stable")
+
+
+def about_frame(m: Measured | None, i: int) -> str:
+    """How sharp this frame is among the others, or why it is left out."""
+    if m is None or not 0 <= i < len(m.quality):
+        return ""
+    if not m.good[i]:
+        return "left out" + (f": {m.why[i]}" if i < len(m.why) and m.why[i] else "")
+    q = m.quality[np.isfinite(m.quality)]
+    if m.quality[i] >= q.max():
+        return "the sharpest of all"
+    if m.quality[i] <= q.min():
+        return "the least sharp of all"
+    return f"sharper than {100 * (q < m.quality[i]).mean():.0f} % of the frames"
+
+
 def used_frames(m: Measured, percent: float | None, patch: int = -1) -> np.ndarray:
     """Which frames the graph shows as used: the best `percent` of the good ones. patch: the best ones there."""
     q = m.quality

@@ -144,9 +144,13 @@ in the order of time, so you see when the air was steady.
 
 **Measure the frames** looks at every frame without stacking. This happens by itself before a stack.
 
-The slider at the bottom of the picture goes through the frames of the recording. It is there on **Quality**, **Align** and
-**Stack**. Drag it, or press ◀ and ▶ (keys Shift + F and F). A click in the lower graph and **Look at the frames** show a frame
-too. ✕ or Esc goes back to the picture.
+**Look through** shows single frames in the picture. **In time** goes through them as they were recorded. **Sharpest first**
+goes from the sharpest to the worst, and those that are left out come last. The title at the top left tells how sharp the frame
+is among the others, or why it is left out. A small ring in the upper graph and a line in the lower one show where it is.
+
+The slider at the bottom of the picture goes from frame to frame. It is there on **Quality**, **Align** and **Stack**. Drag it,
+or press ◀ and ▶ (keys Shift + F and F). A click in the lower graph shows the frame of that moment. ✕ or Esc goes back to the
+picture.
 
 The second card shows what is known about the recording. With files from Planetary Imager it is called **What the imager knew**:
 **Seeing**, **Exposure**, **Rotation** (how long a recording may last before the planet's rotation smears it), **Lost** frames,

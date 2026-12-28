@@ -1086,3 +1086,53 @@ def test_the_stack_tab_says_what_its_choices_mean(app, window, monkeypatch):
         assert words in tab.colour_note.text() and ("Auto chose this" in tab.colour_note.text()) == (done != "as recorded")
     s.change("Debayering", stack={"colour": "debayer"})  # (not what this stack was made with)
     assert "interpolated from its neighbours" in tab.colour_note.text()
+
+
+def test_go_through_the_frames_from_the_sharpest_to_the_worst(app, window):
+    w, s = window, window.session
+    w.show_tab(w.quality)
+    bar, order, n = w.frames, w.quality.order, s.current.info.frames
+
+    def shown(place):
+        return pump(app, 1, lambda: w._frame_picture is not None and not bar.resting and bar.slider.value() == place
+                    and f" {place + 1} of {n}" in bar.text.text())
+
+    # not measured: only in time. The button always shows a frame, a second click does not take it away again
+    assert not order.button("sharp").isEnabled()
+    for _ in range(2):
+        order.button("time").click()
+        assert shown(n // 2) and w.frame == n // 2 and w.view.title == f"Frame {n // 2 + 1}"
+    w.escape()
+    assert w.frame is None and w.quality.sorted.place is None
+    s.measure()
+    assert pump(app, 1, lambda: s.current.measured is not None) and ready(app, w)
+    m = s.current.measured
+    m.good, m.why, m.quality = m.good.copy(), list(m.why), np.array(m.quality, float)
+    m.good[7], m.why[7], m.quality[7] = False, "clouds", np.nan
+    ranked = sorted((i for i in range(n) if np.isfinite(m.quality[i])), key=lambda i: -m.quality[i])
+    order.button("sharp").click()
+    assert shown(0) and w.frame == ranked[0] and "the sharpest of all" in w.view.title and w.quality.sorted.place == 0
+    assert bar.text.text().startswith("no. 1 of")
+    w.step_frame(1)
+    assert shown(1) and w.frame == ranked[1] and "sharper than" in w.view.title and w.quality.through.frame == ranked[1]
+    bar.slider.setValue(n - 1)
+    assert shown(n - 1) and w.frame == 7 and w.view.title == "Frame 8 · left out: clouds" and w.quality.sorted.place is None
+    # a click in the graph of the time finds its place in this order
+    w.quality.through.picked.emit(ranked[5])
+    assert shown(5) and w.frame == ranked[5]
+    # back in time: the same frame, at its own place
+    order.button("time").click()
+    assert shown(ranked[5]) and w.frame == ranked[5] and bar.text.text().startswith("frame ")
+    # without a frame in the picture the slider says how it goes, on the other tabs too
+    order.button("sharp").click()
+    assert pump(app, 1, lambda: w.frame == ranked[0])
+    w.escape()
+    w.show_tab(w.align)
+    assert bar.resting and bar.text.text() == f"{n} frames, sharpest first"
+    # another recording that is not measured: in time, and as soon as it is measured in the order that was chosen
+    s.show(s.order[1])
+    w.show_tab(w.quality)
+    assert w.frame_order() == "time" == order.value() and bar.text.text() == f"{s.current.info.frames} frames"
+    s.measure()
+    assert pump(app, 1, lambda: s.current.measured is not None) and ready(app, w)
+    assert w.frame_order() == "sharp" == order.value()

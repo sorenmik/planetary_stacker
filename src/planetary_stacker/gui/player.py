@@ -107,6 +107,7 @@ class FrameBar(Bar):
         self.close_b.setSizePolicy(stay)
         self.lay.addWidget(self.close_b)
         self._of: tuple[str, int] = ("", 0)  # the recording and how many frames it has
+        self.order = ""  # said behind their number: ", sharpest first"
         self.resting = False
         self.first_b.clicked.connect(lambda: self.step(-1))
         self.last_b.clicked.connect(lambda: self.step(1))
@@ -117,9 +118,11 @@ class FrameBar(Bar):
             b.setAutoRepeat(True)
             b.setAutoRepeatInterval(70)
 
-    def begin(self, key: str, n: int) -> None:
-        """For this recording. It begins in its middle; when one comes back to it, where it was left."""
-        self._begin(key, n, n // 2)
+    def begin(self, key: str, n: int, order: str = "") -> None:
+        """For this recording. It begins in its middle, or with the first one when they are in another order than that of the
+        time; when one comes back to it, where it was left."""
+        self.order = order
+        self._begin(key + order, n, 0 if order else n // 2)
 
     def _begin(self, key: str, n: int, at: int) -> None:
         if self._of == (key, n):
@@ -140,7 +143,7 @@ class FrameBar(Bar):
             self.resting = True
             self.slider.setStyleSheet(RESTING)
             self.close_b.hide()
-        self.text.setText(f"{self._of[1]:,} {self.one}s")
+        self.text.setText(f"{self._of[1]:,} {self.one}s{self.order}")
 
     def set_frame(self, i: int, text: str) -> None:
         """This one is in the picture."""

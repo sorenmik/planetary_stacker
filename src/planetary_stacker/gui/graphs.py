@@ -110,6 +110,7 @@ class SortedGraph(Graph):
         self.setCursor(Qt.CursorShape.SplitHCursor)
         self.percent: float | None = None
         self.auto: float | None = None  # what the program would take
+        self.place: float | None = None  # 0..1: where the frame in the picture is
         self.n = 0
         self._curve = np.zeros(0)
         self._drag = False
@@ -132,6 +133,11 @@ class SortedGraph(Graph):
             self.percent = percent
         self.auto = auto
         self.update()
+
+    def set_place(self, place: float | None) -> None:
+        if place != self.place:
+            self.place = place
+            self.update()
 
     def _at(self, u: float) -> float:
         return float(np.interp(u, np.linspace(0, 1, len(self._curve)), self._curve))
@@ -210,6 +216,10 @@ class SortedGraph(Graph):
             p.fillRect(QRectF(x - 3, a.top(), fm.horizontalAdvance(text) + 6, fm.height()), QColor(theme.BG))
             p.setPen(QColor(theme.TEXT))
             p.drawText(QPointF(x, a.top() + fm.ascent()), text)
+        if self.place is not None:
+            p.setPen(QPen(QColor(theme.TEXT), 2))
+            p.setBrush(QColor(theme.BG))
+            p.drawEllipse(pt(self.place, self._at(self.place)), 4, 4)
 
 
 class TimeGraph(Graph):

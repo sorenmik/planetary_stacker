@@ -71,10 +71,14 @@ class QualityTab(Tab):
         self.measure_b = button("Measure the frames",
                                 "Look at every frame: how sharp it is, and where the planet is in it. This is done by itself "
                                 "before stacking.", lambda: self.session.measure())
-        self.frames_b = button("Look at the frames", "Step through the recording, frame by frame.\nKeys: F next, Shift + F the "
-                                                     "one before",
-                               lambda: self.win.show_frame(None))
-        c.add(self.measure_b, self.frames_b, None)
+        c.add(self.measure_b, None)
+        keys = ("The slider at the bottom of the picture goes on from there.\nKeys: F next, Shift + F the one before, Esc back to "
+                "the picture")
+        self.order = Choice((("In time", "time", f"Show single frames, one after the other as they were recorded. {keys}"),
+                             ("Sharpest first", "sharp", "Show single frames, from the sharpest to the worst. Those that are left "
+                                                         f"out come last. {keys}")))
+        self.order.changed.connect(self.win.look_through)
+        c.field("Look through", self.order)
 
         self.known = self.card("What the imager knew")
         grid = QGridLayout()
@@ -193,7 +197,9 @@ class QualityTab(Tab):
         self._mark(s.percent or found)
         self.measure_b.setVisible(m is None)
         self.measure_b.setEnabled(p is not None and p.path is not None and not self.session.work.busy(f"measure {p.key}"))
-        self.frames_b.setEnabled(p is not None and p.path is not None)
+        self.order.setEnabled(p is not None and p.path is not None)
+        self.order.button("sharp").setEnabled(m is not None)
+        self.order.set(self.win.frame_order())
         self._facts()
         self._fit()  # (the texts may have more or fewer lines now)
 
@@ -207,7 +213,15 @@ class QualityTab(Tab):
         self.sorted.set_percent(percent, m.percent)
         self.through.set_frames(m.quality, backend.used_frames(m, percent, self.win.patch), m.good, self.win.frame_times(),
                                 p.meta.get_value("lookback_s") or 0.0)
-        self.through.set_frame(self.win.frame)
+        self.show_place(self.win.frame)
+
+    def show_place(self, frame: int | None) -> None:
+        """Where the frame in the picture is, in both graphs."""
+        self.through.set_frame(frame)
+        m = self.piece.measured if self.piece is not None else None
+        q = m.quality if m is not None else np.zeros(0)
+        known = frame is not None and frame < len(q) and np.isfinite(q[frame])
+        self.sorted.set_place(float((q > q[frame]).sum() / max(1, np.isfinite(q).sum() - 1)) if known else None)
 
     def _facts(self) -> None:
         p = self.piece
