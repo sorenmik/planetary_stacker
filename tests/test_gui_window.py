@@ -766,6 +766,10 @@ def test_a_recipe_of_ones_own(app, window):
     i = [w.recipe_box.itemText(i) for i in range(w.recipe_box.count())].index("Sun, H-alpha")
     w._recipe_picked(w.recipe_box.itemData(i))
     assert w.recipe_box.currentText() == "Sun, H-alpha" and s.current.finish_settings.even_limb == 0.8
+    w._delete_recipe("Strong colours")
+    assert s.recipes().all() == [] and "“Strong colours” is deleted" in w.log.toPlainText()
+    w._delete_recipe("Strong colours")
+    assert "“Strong colours” was not there any more" in w.log.toPlainText()
     assert ready(app, w)
 
 

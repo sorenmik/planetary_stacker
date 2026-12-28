@@ -15,7 +15,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W: using the window | 26 | 24 |
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 2 |
-| F: sharpening, colour, the Sun | 16 | 13 |
+| F: sharpening, colour, the Sun | 16 | 14 |
 | A: animations and mosaics | 17 | 0 |
 | G: geometry, recordings and files | 12 | 0 |
 | V: the window's code | 19 | 0 |
@@ -90,7 +90,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F11 | Low | **Choose by eye…** can go past the ends of the sliders | done |
 | F12 | Low | `--recipe FILE` reads a recipe of an older version differently from the window | done |
 | F13 | Low | `--set` takes values that make no sense, such as `gamma=-1` | done |
-| F14 | Low | "The recipe is deleted" is written also when it could not be deleted | open |
+| F14 | Low | "The recipe is deleted" is written also when it could not be deleted | done |
 | F15 | Low | For an object without a recipe of its own, one that was saved for another telescope and camera can be chosen | open |
 | F16 | Low | Leftovers: a class that nothing uses, and a reference to a document that is gone | open |
 

@@ -741,8 +741,11 @@ class MainWindow(QMainWindow):
         self.redraw()
 
     def _delete_recipe(self, name: str) -> None:
-        self.session.recipes().delete(name)
-        self.log_line(f"The recipe “{name}” is deleted")
+        try:
+            gone = self.session.recipes().delete(name)
+            self.log_line(f"The recipe “{name}” is deleted" if gone else f"The recipe “{name}” was not there any more")
+        except OSError as e:
+            self.log_line(f"⚠ The recipe “{name}” could not be deleted: {e.strerror or e}")
         self._fill_recipes()
 
     def _recipe_name(self) -> str:
