@@ -1019,6 +1019,27 @@ def test_the_picture_has_the_same_size_on_every_tab(app, window):
     assert p.stack is not None and all(v == sizes["Sharpen"] for k, v in sizes.items() if k != "Animate"), sizes
 
 
+def test_the_timeline_shows_the_finished_picture(app, window, night):
+    w, s = window, window.session
+    key = s.current_key
+    assert pump(app, 1, lambda: len(w.thumbs) == len(s.order))
+    raw = w.thumbs[key].copy()
+    p = stacked(app, w)
+    assert pump(app, 1, lambda: w._thumb_of.get(key) is not None and w._thumb_of[key]() is p.after) and ready(app, w)
+    made = w.thumbs[key]
+    assert made.shape == raw.shape and (made.astype(int) != raw).mean() > 0.2
+    other = next(k for k in s.order if k != key)
+    assert w._thumb_of[other] is None and w.thumbs[other] is not None
+    # another day: it is read from its file
+    again = make(app, measure_at_once=False)
+    try:
+        again.open_paths([str(night)])
+        assert pump(app, 1, lambda: again._thumb_of.get(key) is not None) and ready(app, again)
+        assert again.thumbs[key].shape == made.shape and abs(again.thumbs[key].astype(int) - made).mean() < 12
+    finally:
+        gone(app, again)
+
+
 def test_the_details_show_what_is_known(app, window):
     w, q, p = window, window.quality, window.session.current
     w.show_tab(q)

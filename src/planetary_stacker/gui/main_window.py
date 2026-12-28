@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+import weakref
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -84,6 +85,7 @@ class MainWindow(QMainWindow):
         self.on_moon = OnTheMoon(self)
         self._keep_live = False  # the night is read again: that alone does not leave the live picture
         self.thumbs: dict[str, np.ndarray | None] = {}
+        self._thumb_of: dict[str, object] = {}  # what each was made from: None, a frame; the picture's file; a weak reference to it
         self.frame: int | None = None  # the frame in the picture, None: not looking at frames
         self._frame_time = ""  # when it was made
         self._order = "time"  # how the slider goes through the frames: "time" | "sharp" | "crossed" | "lit"
@@ -255,7 +257,8 @@ class MainWindow(QMainWindow):
                  + (len(every) + 6) * tb.layout().spacing())
         named = sum(w.sizeHint().width() for w in names)
         night = max(170, min(self.night_box.maximumWidth(), self.night_box.sizeHint().width()))
-        for widths, with_names in (((92, night, 130), True), ((92, 170, 130), True), ((84, 110, 115), True), ((84, 110, 115), False), ((70, 80, 80), False)):
+        for widths, with_names in (((92, night, 130), True), ((92, 170, 130), True), ((84, 110, 115), True),
+                                   ((84, 110, 115), False), ((70, 80, 80), False)):
             if fixed + sum(widths) + named * with_names <= self.width():
                 break
         for w, px in zip(lists, widths):
@@ -450,8 +453,8 @@ class MainWindow(QMainWindow):
                 self.log_line(f"{Path(paths[0]).name if len(paths) == 1 else 'Files'}: {n} recording{'s' if n > 1 else ''}, "
                               f"{night.size / 1e9:.1f} GB")
                 if unknown := sum(not i.object and not i.meta.get_value("target") for i in night.recordings):
-                    self.log_line(f"What was recorded is not known{f' for {unknown} of them' if 1 < n != unknown else ''}: choose it "
-                                  "in the menu behind ⚙, “This is …”")
+                    of_them = f" for {unknown} of them" if 1 < n != unknown else ""
+                    self.log_line(f"What was recorded is not known{of_them}: choose it in the menu behind ⚙, “This is …”")
             elif n > old:
                 self.log_line(f"{n - old} new")
             for t in night.notes:
@@ -931,6 +934,7 @@ class MainWindow(QMainWindow):
                 b.thumb = self._thumb(b.key)
         self._show_note()
         self.timeline.refresh()
+        self._load_thumbs()
         self._shown_working = set(s.working)
         self._show_line()
 
@@ -942,9 +946,25 @@ class MainWindow(QMainWindow):
         kind = QImage.Format.Format_Grayscale8 if a.ndim == 2 else QImage.Format.Format_RGB888
         return QImage(a.data, a.shape[1], a.shape[0], a.strides[0], kind).copy()
 
+    def _picture_for_thumb(self, key: str):
+        """The finished picture of a recording: that in the memory, or its file. None: there is none, a frame will do."""
+        p = self.session.pieces[key]
+        if p.after is not None:
+            return p.after
+        return p.finished_files[-1].with_suffix(".png") if p.finished_files else None
+
     def _load_thumbs(self) -> None:
-        """A small picture of each recording: one of its frames. A few at a time, so that other things get their turn."""
-        todo = [k for k in self.session.order if k not in self.thumbs][:THUMBS_AT_ONCE]
+        """A small picture of each recording: the finished one, or one of its frames. A few at a time, so that other things get
+        their turn."""
+        of = {k: self._picture_for_thumb(k) for k in self.session.order}
+
+        def stale(k: str) -> bool:
+            was = self._thumb_of.get(k)
+            was = was() if isinstance(was, weakref.ref) else was
+            return k not in self.thumbs or (of[k] is not was if isinstance(of[k], np.ndarray) or isinstance(was, np.ndarray)
+                                            else of[k] != was)
+
+        todo = [k for k in self.session.order if stale(k)][:THUMBS_AT_ONCE]
         if not todo:
             return
 
@@ -954,6 +974,10 @@ class MainWindow(QMainWindow):
                 job.step(k / len(todo))
                 out[key] = None
                 try:
+                    done = of[key] if isinstance(of[key], np.ndarray) else read_picture(of[key]) if of[key] else None
+                    if done is not None:
+                        out[key] = small_square(done, THUMB_PX)
+                        continue
                     with backend.open_file(key) as rec:
                         img, _ = backend.frame_picture(rec, rec.n // 2)
                     out[key] = small_square(img, THUMB_PX)
@@ -963,6 +987,7 @@ class MainWindow(QMainWindow):
 
         def done(out: dict) -> None:
             self.thumbs.update(out)
+            self._thumb_of.update({k: weakref.ref(of[k]) if isinstance(of[k], np.ndarray) else of[k] for k in out})
             for b in self.timeline.blocks:
                 if b.key in out:
                     b.thumb = self._thumb(b.key)
@@ -1794,6 +1819,15 @@ def clock(s: float) -> str:
     s = max(0, int(s + 0.5))
     h, m = s // 3600, s // 60 % 60
     return f"{h}:{m:02d}:{s % 60:02d}" if h else f"{m}:{s % 60:02d}"
+
+
+def read_picture(path: Path) -> np.ndarray | None:
+    """A finished picture from its file, 8 bits. None: it is not there, or cannot be read."""
+    try:
+        img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+    except (OSError, cv2.error):
+        return None
+    return None if img is None else cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
 
 def small_square(img: np.ndarray, side: int) -> np.ndarray:
