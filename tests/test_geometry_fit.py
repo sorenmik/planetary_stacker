@@ -105,6 +105,14 @@ def test_saturn_by_its_rings():
     assert f.north_known and "rings" in f.how["north"] and not f.mirrored_known
 
 
+def test_the_size_of_the_picture_does_not_move_saturn():
+    """A large Saturn is fitted on a smaller picture: also when its sides cannot be divided evenly."""
+    img, o = _case("saturn", 51.0, 33.0, False, 1.5)
+    assert img.shape[0] % 2 and img.shape[1] % 2
+    centre, radius, _ = _errors(find_outline(img, "saturn", T0, north_deg=33.0, mirrored=False), o)
+    assert centre < 0.25 and abs(radius) < 1.2  # (measured: 0.12 px and -0.9 %; with the odd row squeezed in 0.50 px and -1.6 %)
+
+
 def test_mars_by_its_terminator():
     img, o = _case("mars", 60.0, 33.0, False, 1.5)
     f = find_outline(img, "mars", T0, mirrored=False)

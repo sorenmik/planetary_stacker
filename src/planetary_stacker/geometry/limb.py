@@ -118,7 +118,8 @@ def fit_limb_model(image: np.ndarray, view: PlanetView, black: float | list = 0.
     black = np.broadcast_to(np.asarray(black, np.float32), (img.shape[2],))
     f = int(math.ceil(view.outline.radius / 90.0))
     if f > 1:  # a large disk: fitted on a smaller picture, which is as good for these two numbers and much quicker
-        small = cv2.resize(img, (img.shape[1] // f, img.shape[0] // f), interpolation=cv2.INTER_AREA)
+        sh, sw = img.shape[0] // f, img.shape[1] // f
+        small = cv2.resize(img[:sh * f, :sw * f], (sw, sh), interpolation=cv2.INTER_AREA)
         m = fit_limb_model(small, view.with_outline(view.outline.scaled(1.0 / f)), black, None if blur is None else blur / f)
         return LimbModel(m.k, m.blur * f if blur is None else float(blur), m.level)
     shape = img.shape[:2]

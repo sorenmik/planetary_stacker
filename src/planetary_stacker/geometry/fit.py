@@ -382,7 +382,8 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
     f = max(1, math.ceil(radius / (45.0 if b.key == "saturn" else 70.0)))
     if b.key == "saturn":
         quick = True  # (its rings make the picture five times as wide: the smaller one is exact enough)
-    small = cv2.resize(lum, (lum.shape[1] // f, lum.shape[0] // f), interpolation=cv2.INTER_AREA) if f > 1 else lum
+    sh, sw = lum.shape[0] // f, lum.shape[1] // f  # (whole blocks of f px only, else a place on it is not f times that)
+    small = cv2.resize(lum[:sh * f, :sw * f], (sw, sh), interpolation=cv2.INTER_AREA) if f > 1 else lum
     if f > 1:
         small = np.ascontiguousarray(small)
     free_pole = flat_enough or phase_px > PHASE_TELLS_PX * 2
