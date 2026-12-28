@@ -505,6 +505,11 @@ def test_a_derotated_picture_can_be_shown_again(app, window):
     assert ready(app, w) and w.derotate.back.isVisible()
     w.derotate.back.click()
     assert s.current_key == made and not w.derotate.back.isVisible()
+    s.choose([])  # what is typed now is of the recordings that it was made from, and stays in its field
+    w.derotate._north(33.0)
+    w.derotate._mirrored(True)
+    assert ready(app, w) and s.pieces[s.order[0]].typed == {"north_deg": 33.0, "mirrored": True}
+    assert w.derotate.north.value() == 33.0 and w.derotate.mirror.currentData() is True
 
 
 def test_the_boxes_of_the_mosaic_tab_show_what_they_say(app, window):

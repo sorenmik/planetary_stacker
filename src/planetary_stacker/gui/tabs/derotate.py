@@ -218,7 +218,8 @@ class DerotateTab(Tab):
         else:
             self.found.setText("Found when the recordings are stacked")
         meta = p.meta if p is not None else None
-        typed = p.typed if p is not None else {}
+        of = next(iter(self._pieces()), p)  # (typed for these: a derotated picture's own recordings)
+        typed = of.typed if of is not None else {}
         north = typed.get("north_deg")
         self.north.set(north, meta.get_value("north_deg") if meta is not None else None,
                        "" if north is not None else self._north_from(meta))
