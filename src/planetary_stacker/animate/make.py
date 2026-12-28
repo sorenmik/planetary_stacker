@@ -149,17 +149,27 @@ def make_plan(used: Sequence[float], left: Sequence[float], s: AnimationSettings
         n = max(2, round(span / usual * (s.between + 1)) + 1)
     # evenly in time, so that the planet turns evenly, however uneven the recordings are
     times = used.copy() if n == 0 else np.linspace(used[0], used[-1], n)
-    gaps = [(a, b) for a, b in zip(used, used[1:]) if b - a > 1.6 * usual]
+    wide = {(a, b) for a, b in zip(used, used[1:]) if turns and deg_per_s * (b - a) > FARTHEST}
+    gaps = [(a, b) for a, b in zip(used, used[1:]) if b - a > 1.6 * usual or (a, b) in wide]
     drop = np.zeros(len(times), bool)
-    jumps = []  # the last recording before each gap that is not filled
+    jumps, told = [], []  # the last recording before each gap that is not filled
     for a, b in gaps:
-        wide = turns and deg_per_s * (b - a) > FARTHEST
-        if not s.fill_gaps or wide:
-            jumps.append(float(a))
-            drop |= (times > a + 0.5) & (times < b - 0.5)
+        if s.fill_gaps and (a, b) not in wide:
+            continue
+        jumps.append(float(a))
+        inside = (times > a + 0.5) & (times < b - 0.5)
+        if b - a > 1.6 * usual:
+            drop |= inside
             # (the last picture before and the first after the gap are the recordings themselves)
-            notes.append(f"There is a gap of {_minutes(b - a)} after {_clock(a)}; the animation jumps there"
-                         + (": the planet turned too far to fill it in." if wide and s.fill_gaps else "."))
+        elif n:  # no longer than usual: the recordings stay on as long, else two of them would flicker
+            times[inside] = np.where(times[inside] - a <= b - times[inside], a, b)
+        else:
+            continue
+        told.append(f"There is a gap of {_minutes(b - a)} after {_clock(a)}; the animation jumps there"
+                    + (": the planet turned too far to fill it in." if (a, b) in wide else "."))
+    if len(told) > 3:
+        told = [f"{told[0][:-1]}. It does so at {len(told) - 1} more gaps."]
+    notes += told
     times = times[~drop]
     if len(gaps) and n:
         ends = [t for a, b in gaps for t in (a, b) if drop.any() and np.abs(times - t).min() > 0.25 * usual]

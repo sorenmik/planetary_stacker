@@ -184,6 +184,20 @@ def test_gap_too_wide_or_not_wanted(night):
     assert any("turned too far" in n for n in plan.notes)
 
 
+def test_two_recordings_are_filled_in_only_as_far_as_the_planet_can_be_turned():
+    """Also when there is no shorter distance to compare theirs with."""
+    speed = 870.5 / 86400
+    near = make_plan([0.0, 4800.0], [], AnimationSettings(between=5), True, speed)  # 48 degrees
+    assert not near.notes and len(near.times) == 7 and len(near.parts[3]) == 2
+    far = make_plan([0.0, 10800.0], [], AnimationSettings(between=5), True, speed)  # 109 degrees
+    assert far.times == [0.0] * 4 + [10800.0] * 3 and [p for p in far.parts] == [[(0, 1.0)]] * 4 + [[(1, 1.0)]] * 3
+    assert len(far.notes) == 1 and "gap of 180 minutes" in far.notes[0] and "turned too far" in far.notes[0]
+    even = make_plan([7200.0 * i for i in range(6)], [], AnimationSettings(between=3), True, speed)
+    assert len(even.times) == 21 and set(even.times) == {7200.0 * i for i in range(6)}
+    assert len(even.notes) == 1 and "4 more gaps" in even.notes[0]
+    assert not make_plan([0.0, 10800.0], [], AnimationSettings(between=0), True, speed).notes  # (nothing was to be filled in)
+
+
 def steadied(n: int, minutes: float, wrong: float, mirrored: bool, rng) -> tuple[float, float]:
     """(how far the pole was put right, how far it is off afterwards), degrees, when it is off by `wrong` in all pictures
     alike."""

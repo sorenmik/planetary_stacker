@@ -348,7 +348,8 @@ warns when a version shows more than the frames contain.
   of the animation use them again.
 * **Interpolate** is how many frames are calculated between two recordings or pieces. The planet is derotated to each moment,
   one frame is not faded into the next. **Stack per frame** says how many of them are stacked for every frame: more means less
-  noise.
+  noise. Where a planet turned by more than 50 degrees between two recordings, nothing is calculated: the animation jumps there,
+  and a line says so. Jupiter needs 80 minutes for that, Mars more than three hours.
 * **Playback**: **Speed** in frames per second. **Loop**: **Back and forth**, **Repeat** or **Pause, then repeat**.
 * **Consistency**: **Same sharpening and colours for all frames**, **Match brightness and colour**, **Replace cloudy
   recordings**, **Centre the planet and keep its size**. Leave them on, and nothing flickers or trembles. **North up** is off
