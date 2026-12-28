@@ -308,6 +308,19 @@ def test_best_frames_make_a_sharper_stack_and_percentages_come_in_one_pass():
     assert auto.settings.percent is not None and "percent_tried" in auto.info
 
 
+def test_a_share_that_is_too_small_is_made_larger():
+    rec, _, _ = recording(n=36, bend=0.0, blur=False)
+    for i in set(range(36)) - {12, 13, 14}:  # one short steady moment: all of it is in one half
+        rec.frames[i] = cv2.GaussianBlur(rec.frames[i], (0, 0), 2.0)
+    a = analyse(Memory(rec.frames))
+    assert a.good.all() and len(set(halves(a)[np.argsort(-a.quality)[:3]])) == 1
+    st = stack_recording(Memory(rec.frames), StackSettings(percent=4, rounds=1), analysis=a)
+    assert min(st.info["frames_in_a"], st.info["frames_in_b"]) >= 3 and 4 < st.settings.percent < 60
+    assert st.info["notes"] == ["4 % of the frames is too few for a stack, so more were used"]
+    st = stack_recording(Memory(rec.frames), StackSettings(percent=50, rounds=1), analysis=a)
+    assert st.settings.percent == 50 and not st.info["notes"]
+
+
 def test_halves_are_independent_on_pure_noise():
     rng = np.random.default_rng(7)
     frames = digital(np.full((200, 96, 96), 0.3, np.float32), rng, 0.05)

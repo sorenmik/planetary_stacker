@@ -161,7 +161,8 @@ press **AUTO** to go back.
 * The percent count for each part of the picture, not for the whole frame: every part is made of the frames in which *it* was
   sharpest. So the message "the best 25 % of each part of the picture: 76 of 120 frames in all" means that every part comes
   from its 30 best frames, and that 76 different frames gave at least one part.
-* **By hand** and **Use**: you say how many percent. The keys P and Shift + P change it too.
+* **By hand** and **Use**: you say how many percent. The keys P and Shift + P change it too. A stack needs some frames in each of
+  its two halves: when the percent give fewer, more frames are used, and the log says so.
 
 The upper graph shows all frames, sorted from sharp to blurred. Drag its line to choose. The lower graph shows the same frames
 in the order of time, so you see when the air was steady.

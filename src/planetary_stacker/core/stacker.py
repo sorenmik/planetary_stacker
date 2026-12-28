@@ -27,6 +27,7 @@ from .moons import follow as follow_moons
 BLOCK_SECONDS = 0.5  # the two halves take turns in stretches of this length
 BLOCK_FRAMES = 25  # ... or of this many frames, when the times are not known
 MIN_BLOCKS = 6  # each half gets at least this many stretches
+FEWEST_IN_HALF = 3  # frames: a smaller share than gives this many is made larger
 FIRST_FRAMES = (8, 32)  # the first reference is made of 2 % of a half's frames, within these limits
 ROUND_FRAMES = (30, 200)  # the next ones of 10 %
 BY_DETAIL = True  # frames weigh by the height of their fine detail
@@ -71,6 +72,17 @@ def halves(analysis: Analysis, times: np.ndarray | None = None) -> np.ndarray:
         out[part] = hf
         load[hf] += len(part)
     return out
+
+
+def enough_frames(analysis: Analysis, half: np.ndarray, percent: float, same_frames: bool) -> tuple[float, tuple]:
+    """(the share, its `frame_weights`). It is a larger share when a half of the stack would have less than FEWEST_IN_HALF
+    frames: the best ones of a short recording, or of one short steady moment, can all be in the same half."""
+    need = [min(FEWEST_IN_HALF, int((half == hf).sum())) for hf in (0, 1)]
+    while True:
+        plan = frame_weights(analysis, percent, same_frames)
+        if percent >= 100 or all(int(((plan[0] > 0) & (half == hf)).sum()) >= n for hf, n in enumerate(need)):
+            return percent, plan
+        percent = min(100.0, round(1.2 * max(percent, 100 / analysis.n) + 0.05, 1))
 
 
 def frame_weights(analysis: Analysis, percent: float, same_frames: bool = False) -> tuple[np.ndarray, np.ndarray | None]:
@@ -804,13 +816,15 @@ class _Made:
     def __init__(self, rec: Recording, settings: StackSettings, percents: list[float], job: Job, analysis: Analysis,
                  calibration,
                  geometry, quick: bool, workers: int | None = None) -> None:
-        self.rec, self.settings, self.percents, self.analysis = rec, replace(settings), list(percents), analysis
+        self.rec, self.settings, self.analysis = rec, replace(settings), analysis
         self.began = time.perf_counter()
         self.geometry = geometry if settings.derotate == "frames" else None
         run = self.run = _Run(rec, self.settings, analysis, calibration, self.geometry, quick)
         run.workers = workers
         gpu.wake(run)
-        plans = self.plans = [frame_weights(analysis, p, settings.same_frames) for p in percents]
+        found = [enough_frames(analysis, run.half, p, settings.same_frames) for p in percents]
+        self.asked, percents, plans = percents, [p for p, _ in found], [plan for _, plan in found]
+        self.percents, self.plans = percents, plans
         widest = plans[int(np.argmax(percents))][0]
         refs = run.references(widest, job.part(0, 0.15))
         used_any = np.zeros(analysis.n, bool)
@@ -856,6 +870,8 @@ class _Made:
             left_out["another place"] = run.elsewhere
             notes.append(f"{run.elsewhere} frame{'s show' if run.elsewhere > 1 else ' shows'} another place than the others "
                          f"and {'were' if run.elsewhere > 1 else 'was'} left out")
+        if self.percents[which] > self.asked[which]:
+            notes.append(f"{self.asked[which]:g} % of the frames is too few for a stack, so more were used")
         if run.card_said:
             notes.append(run.card_said)
         info = {
