@@ -860,3 +860,38 @@ def test_only_two_pictures_keep_what_their_sliders_need(app, window):
     s.change("Sharpness", finish={"strength": 0.5})
     assert ready(app, w) and a.picture.settings.strength == 0.5 and ready_to_change() == [a.key, c.key]
     assert a.bytes() > sum(x.nbytes for x in (a.stack.image, a.stack.half_a, a.stack.half_b, a.picture.image))
+
+
+def test_the_picture_is_always_that_of_the_stack_and_the_settings_of_now(app, window, monkeypatch):
+    from planetary_stacker.gui import backend
+    w, s = window, window.session
+    a, b = (s.pieces[k] for k in s.order[:2])
+    s.stack_these([a, b])
+    assert ready(app, w)
+    go, real, begun = threading.Event(), backend.Look.finish, []
+
+    def slow(self, settings, job=None):
+        begun.append(self.stack)
+        assert self.stack is not begun[0] or go.wait(30)
+        return real(self, settings, job)
+
+    monkeypatch.setattr(backend.Look, "finish", slow)
+    s.change("Drizzle", stack={"enlarge": 2.0})
+    s.change("Sharpness", finish={"strength": 0.4})  # (sharpened while it is stacked anew, and ready after that)
+    old = a.stack
+    assert pump(app, 1, lambda: begun)
+    w.run_this()
+    assert pump(app, 1, lambda: a.stack is not old)
+    go.set()
+    assert ready(app, w) and a.picture.image.shape == a.stack.image.shape == a.after.shape
+    begun.clear()
+    go.clear()
+    s.change("Sharpness", finish={"strength": 0.2})
+    assert pump(app, 1, lambda: begun)
+    s.change("Sharpness", finish={"strength": 0.9})  # (this one waits ...)
+    b.picture = None
+    s.show(b.key)  # (... and the other recording takes its turn)
+    go.set()
+    assert ready(app, w) and a.picture.settings.strength == 0.2 and a.behind
+    s.show(a.key)
+    assert ready(app, w) and a.picture.settings.strength == 0.9 and not a.behind

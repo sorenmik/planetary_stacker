@@ -50,6 +50,7 @@ class Piece:
     made_with: StackSettings | None = None  # what the stack was made with
     look: backend.Look | None = None
     picture: Picture | None = None
+    behind: bool = False  # the settings were changed after the picture was made, and the new one is not there yet
     peek: np.ndarray | None = None  # one frame, for the screen
     first: np.ndarray | None = None  # a quick stack, for the screen, until the real one is there
     # what the user said: "mid" (UTC seconds), "object", "north_deg", "mirrored", "scale"
@@ -337,7 +338,7 @@ class Session(QObject):
         self.current_changed.emit()
         if p.stack is None and p.finished_files and not p.error:
             self.load_project(p, p.finished_files[-1])
-        elif p.stack is not None and p.picture is None:
+        elif p.stack is not None and (p.picture is None or p.behind):
             self.refinish()
 
     def choose(self, keys: Sequence[str]) -> None:
@@ -764,7 +765,7 @@ class Session(QObject):
     def took(self, p: Piece, stack: Stack, look, picture, before, after, made_with: StackSettings | None,
              notes: Sequence[str] = ()) -> None:
         """A new stack for this piece, with its picture."""
-        p.stack, p.look, p.picture, p.before, p.after = stack, look, picture, before, after
+        p.stack, p.look, p.picture, p.before, p.after, p.behind = stack, look, picture, before, after, False
         p.made_with, p.notes, p.last_used, p.error = made_with, list(notes), time.monotonic(), ""
         p.moon_tried, p.moon_note, p.first, p.unread = False, "", None, frozenset()
         self._forget_old()
@@ -808,14 +809,17 @@ class Session(QObject):
         if p is None or p.stack is None:
             return
         look, settings = p.look or backend.Look(p.stack), replace(p.finish_settings)
-        p.look = look
+        p.look, p.behind = look, True  # (it stays so when another recording comes first)
 
         def run(job: Job):
             picture = look.finish(settings, job)
             return picture, look.before(picture.settings), backend._as_screen(picture.image)
 
         def done(got) -> None:
+            if p.look is not look:
+                return  # (stacked again meanwhile, or known to be of another object: this one is of before)
             p.picture, p.before, p.after = got
+            p.behind = p.finish_settings != settings
             if p is self.current:
                 self.picture_changed.emit()
 
