@@ -92,6 +92,27 @@ def test_one_damaged_recording_is_told_and_does_not_stop_the_others(how, monkeyp
         assert "not a SER file" in first["error"] and second["frames_used"] == 3
 
 
+def test_a_damaged_stack_or_recipe_is_told_plainly(capsys, tmp_path):
+    import numpy as np
+
+    from planetary_stacker import pipeline
+    from planetary_stacker.finish.recipe import Recipe
+    from planetary_stacker.model import Stack
+    a, bad = np.random.default_rng(1).random((40, 40), np.float32), tmp_path / "a.stacker"
+    bad.write_bytes(b"")
+    pipeline.save_project(tmp_path / "b.stacker", Stack(a, a, a, np.ones_like(a), surface=True), Recipe("Mine"), [])
+    assert main.main(["finish", str(tmp_path), "-o", str(tmp_path / "out")]) == 1
+    assert "a.stacker is damaged" in capsys.readouterr().err and (tmp_path / "out" / "b.png").exists()
+    assert main.main(["derotate", str(bad), str(bad)]) == 1 and "a.stacker is damaged" in capsys.readouterr().err
+    video, recipe = _small_recording(tmp_path / "a.ser"), tmp_path / "recipe.json"
+    for text in ("[]", "{", '{"stack": null}'):
+        recipe.write_text(text, encoding="utf-8")
+        assert main.main(["stack", str(video), "--recipe", str(recipe)]) == 1
+        assert "recipe.json is not a recipe, or damaged" in capsys.readouterr().err
+    assert main.main(["stack", str(video), "--recipe", str(tmp_path / "gone.json")]) == 1
+    assert "gone.json cannot be read" in capsys.readouterr().err
+
+
 def test_a_value_a_setting_cannot_have_is_refused():
     s = cli._changed(FinishSettings(), ["method=none", "sun_colour=none", "sun_light=none", "psf_fwhm=2", "layers=none"])
     assert (s.method, s.sun_colour, s.sun_light, s.psf_fwhm, s.layers) == ("none", "none", None, 2.0, None)

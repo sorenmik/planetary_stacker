@@ -28,6 +28,25 @@ def test_a_stack_comes_back_as_it_was(tmp_path):
     assert t.meta == m and t.settings == s.settings and t.info == s.info and t.colour and not list(tmp_path.glob("*.part"))
 
 
+def test_a_damaged_project_file_is_one_plain_error(tmp_path):
+    import zipfile
+
+    from planetary_stacker import pipeline
+    from planetary_stacker.finish.recipe import Recipe
+    a, path = np.zeros((8, 8), np.float32), tmp_path / "x.stacker"
+    pipeline.save_project(path, Stack(a, a, a, a), Recipe("Mine"), [tmp_path / "x.ser"])
+    whole = path.read_bytes()
+    assert pipeline.open_project(path)[1].name == "Mine"
+    for wrong in (whole[:-300], b"", b"something else", "{}", "[1]", '{"recipe": []}', '{"recipe": {}}'):
+        if isinstance(wrong, bytes):
+            path.write_bytes(wrong)
+        else:
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("project.json", wrong)
+        with pytest.raises(ValueError, match="x.stacker is damaged, or not a file of this program"):
+            pipeline.open_project(path)
+
+
 def test_settings_of_a_newer_version_are_read():
     assert FinishSettings.from_json(FinishSettings(strength=0.5).to_json() | {"new": 1}).strength == 0.5
     assert StackSettings.from_json({"percent": 5, "new": 1}).percent == 5

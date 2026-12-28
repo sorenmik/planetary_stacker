@@ -82,8 +82,14 @@ def finish(a: argparse.Namespace) -> int:
     """Sharpen stacks again with other settings, without stacking."""
     from . import pipeline
     from .io import save
+    failed = 0
     for path in _files(a.files, made=True):
-        st, recipe, head = pipeline.open_stack(path, _store())
+        try:
+            st, recipe, head = pipeline.open_stack(path, _store())
+        except (ValueError, OSError) as e:  # (as for `stack`)
+            print(f"{path.name}: failed: {e}", file=sys.stderr, flush=True)
+            failed += 1
+            continue
         pic, _, notes = pipeline.finished(st, replace(recipe, finish=_changed(recipe.finish, a.finish)), a.ai)
         folder = path.parent
         if path.suffix.lower() != pipeline.PROJECT:  # (a picture of another program: not beside it)
@@ -94,7 +100,7 @@ def finish(a: argparse.Namespace) -> int:
         print(out)
         for n in notes:
             print(f"  ! {n}")
-    return 0
+    return 1 if failed else 0
 
 
 def derotate(a: argparse.Namespace) -> int:
@@ -392,7 +398,12 @@ def _recipe(a: argparse.Namespace, path: Path):
     from . import pipeline
     if getattr(a, "recipe", None):
         from .finish.recipe import Recipe
-        recipe = Recipe.from_json(json.loads(Path(a.recipe).read_text(encoding="utf-8")))
+        try:
+            recipe = Recipe.from_json(json.loads(Path(a.recipe).read_text(encoding="utf-8")))
+        except (AttributeError, TypeError, ValueError) as e:
+            raise Problem(f"{a.recipe} is not a recipe, or damaged") from e
+        except OSError as e:
+            raise Problem(f"{a.recipe} cannot be read: {e.strerror or e}") from e
     else:
         recipe = pipeline.recipe_for(path, _store())
     s = recipe.stack

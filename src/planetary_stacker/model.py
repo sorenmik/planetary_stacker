@@ -10,7 +10,11 @@ use blue first: turn them at the border). Pixel centres are at whole numbers, x 
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import zipfile
+import zlib
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -184,10 +188,20 @@ class Stack:
 
     @classmethod
     def load(cls, path: str | Path) -> Stack:
-        with np.load(path, allow_pickle=False) as z:
-            head = json.loads(str(z["head"]))
-            arrays = {k: z[k] for k in cls.ARRAYS}
-        return cls.from_head(head, **arrays)
+        with readable(path):
+            with np.load(path, allow_pickle=False) as z:
+                head = json.loads(str(z["head"]))
+                arrays = {k: z[k] for k in cls.ARRAYS}
+            return cls.from_head(head, **arrays)
+
+
+@contextlib.contextmanager
+def readable(path: str | Path) -> Iterator[None]:
+    """Whatever is wrong inside a file that this program made (cut off, empty, another program's) is one plain ValueError."""
+    try:
+        yield
+    except (ValueError, KeyError, TypeError, AttributeError, EOFError, zipfile.BadZipFile, zlib.error) as e:
+        raise ValueError(f"{Path(path).name} is damaged, or not a file of this program") from e
 
 
 @dataclass

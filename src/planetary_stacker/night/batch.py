@@ -21,7 +21,6 @@ import math
 import os
 import tempfile
 import time
-import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -351,7 +350,7 @@ class _Run:
         job.step(0.0, "Opening the stack")
         try:
             stack, recipe, head = pipeline.open_project(p.project)
-        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+        except (OSError, ValueError) as e:
             if p.what != "picture":
                 raise CannotError(f"{p.project.name} is damaged. Delete it, and run the batch again") from e
             p.lacks = ()
@@ -461,7 +460,7 @@ class _Run:
         if q is not None and q.finish is not None:
             return q.finish
         if q is not None and q.project is not None:
-            with contextlib.suppress(OSError, ValueError, KeyError, zipfile.BadZipFile):
+            with contextlib.suppress(OSError, ValueError, KeyError):
                 return FinishSettings.from_json(read_project_head(q.project)["recipe"]["finish"])
         return self._recipe(p, state).finish
 

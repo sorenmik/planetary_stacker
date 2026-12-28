@@ -26,7 +26,7 @@ import numpy as np
 
 from . import __version__
 from .jobs import Job
-from .model import FinishSettings, Picture, Stack, StackSettings
+from .model import FinishSettings, Picture, Stack, StackSettings, readable
 
 PROJECT = ".stacker"
 KEEP = ("project", "stack", "picture")
@@ -292,19 +292,21 @@ def save_project(path: Path, stack: Stack, recipe, sources: Sequence[Path], pict
 
 
 def read_project_head(path: Path) -> dict:
-    """The settings only, without loading the pictures."""
-    with zipfile.ZipFile(path) as z:
-        return json.loads(z.read("project.json").decode("utf-8"))
+    """The settings only, without loading the pictures. ValueError: the file is damaged, or another program's."""
+    with readable(path), zipfile.ZipFile(path) as z:
+        return dict(json.loads(z.read("project.json").decode("utf-8")))
 
 
 def open_project(path: Path):
-    """(stack, recipe, head) of a picture made earlier."""
+    """(stack, recipe, head) of a picture made earlier. ValueError: as for `read_project_head`."""
     from .finish.recipe import Recipe
     from .io.singles import Singles
     head = read_project_head(path)
+    with readable(path):
+        recipe = Recipe.from_json(head["recipe"])
     stack = Stack.load(path)
     stack.singles = Singles.in_file(path)
-    return stack, Recipe.from_json(head["recipe"]), head
+    return stack, recipe, head
 
 
 def open_stack(path: str | Path, store=None):
