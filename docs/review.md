@@ -13,7 +13,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 26 | 22 |
-| B: batch, command line, release | 17 | 8 |
+| B: batch, command line, release | 17 | 9 |
 | C: measuring and stacking | 15 | 1 |
 | F: sharpening, colour, the Sun | 16 | 0 |
 | A: animations and mosaics | 17 | 0 |
@@ -62,7 +62,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B5 | Medium | A finished picture that was deleted is never made again: "Everything is made already" | done |
 | B6 | Medium | A damaged `.stacker` file or recipe ends the command line with a Python traceback | done |
 | B7 | Medium | The guide's commands show nothing in the Windows download, where they are in `planetary-stacker-cli.exe` | done |
-| B8 | Medium | With one folder for all results, the report of one night replaces that of another planet from the same date | open |
+| B8 | Medium | With one folder for all results, the report of one night replaces that of another planet from the same date | done |
 | B9 | Low | Changing what is kept stacks the whole night again, though the stacks are there | done |
 | B10 | Low | The hidden folder `stacked/.work` can stay for good, with large files in it | open |
 | B11 | Low | `night` says nothing when a folder holds no recordings | open |

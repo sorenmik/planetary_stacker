@@ -1555,6 +1555,21 @@ def test_the_page_replaces_only_its_own(folder, fakes):
     assert b != a and a.read_text() == "my own notes" and b.name == "night-2026-12-26_2.html"
 
 
+def test_two_planets_of_one_date_in_one_results_folder(tmp_path, fakes):
+    """The reports of both stay, and each night finds its own."""
+    from planetary_stacker.gui.backend import night_page
+    options = Options(results=str(tmp_path / "pictures"), make_derotated=False, make_animation=False)
+    pages = {}
+    for k, name in enumerate(("Jupiter", "Saturn")):
+        record(tmp_path / name, T0 + 900 * k, 60, target=name, frames=30)
+        pages[name] = run_plan(make_plan(scan_folder(tmp_path / name), options)).page
+    assert pages["Jupiter"] != pages["Saturn"]
+    for name, page in pages.items():
+        plan = make_plan(scan_folder(tmp_path / name), options)
+        assert name in page.read_text(encoding="utf-8") and night_page(plan) == page == write_page(plan)
+        assert str(tmp_path) not in page.read_text(encoding="utf-8")
+
+
 # --- what the user said -------------------------------------------------------------------------------------------------------
 
 

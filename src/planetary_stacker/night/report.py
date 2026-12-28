@@ -7,9 +7,11 @@ No scripts, nothing from the internet, and no folder names of this computer. Eve
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
 import itertools
 import math
+import os
 import re
 import time
 from pathlib import Path
@@ -25,6 +27,7 @@ from .judge import rank, score
 from .plan import Piece, Plan, Row, size_text, time_text
 
 MARK = '<meta name="generator" content="Planetary Stacker'
+OF = '<meta name="planetary-stacker-night" content="'  # which folder of recordings it is about
 # px: the longer side of the first picture of an object, of the first one beside an animation, and of the others
 LARGE, BESIDE, SMALL = 760, 520, 170
 FILM_BYTES = 12e6  # a larger animation is not put into the page
@@ -65,8 +68,8 @@ BLOCK = {"done": ("#2e7d32", "Finished"), "problem": ("#a03030", "Finished, or l
 
 
 def write_page(plan: Plan, report=None, path: str | Path | None = None) -> Path:
-    """The page's file. Without `path`: in the results folder of the night, `night-2026-12-26.html`; an older page of ours is
-    replaced, any other file of that name is not."""
+    """The page's file. Without `path`: in the results folder of the night, `night-2026-12-26.html`; an older page about the
+    same folder is replaced, any other file of that name is not."""
     text = page(plan, report)
     path = Path(path) if path is not None else _place(plan)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,7 +87,7 @@ def _place(plan: Plan) -> Path:
     dates = _dates(plan)
     stem = f"night-{dates[0]}" + (f"-to-{dates[-1]}" if len(dates) > 1 else "") if dates else "night"
     k, path = 1, folder / f"{stem}.html"
-    while path.exists() and not _ours(path):
+    while path.exists() and not is_about(path, n.folder):
         k += 1
         path = folder / f"{stem}_{k}.html"
     return path
@@ -94,12 +97,20 @@ def _dates(plan: Plan) -> list[str]:
     return sorted({r.night for r in plan.rows if r.start is not None})
 
 
-def _ours(path: Path) -> bool:
+def is_about(path: Path, folder: Path) -> bool:
+    """Whether it is a page of ours about this folder of recordings: another planet's may lie in the same folder of results.
+    (Pages of the first versions do not say it.)"""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            return MARK in f.read(2000)
+            top = f.read(2000)
     except OSError:
         return False
+    return MARK in top and (OF not in top or f"{OF}{_folder_mark(folder)}" in top)
+
+
+def _folder_mark(folder: Path) -> str:
+    """It says nothing about the folder, only whether it is the same."""
+    return hashlib.sha256(os.path.normcase(os.path.abspath(folder)).encode()).hexdigest()[:12]
 
 
 def page(plan: Plan, report=None) -> str:
@@ -126,7 +137,7 @@ def page(plan: Plan, report=None) -> str:
     out.append(f"<p class=muted style='margin-top:40px'>Made with Planetary "
                f"Stacker {_t(__version__)} on {utc_date(time.time())}. "
                "All times are UTC.</p>")
-    return (f"<!DOCTYPE html>\n<html lang=en><head><meta charset=utf-8>{MARK} {_t(__version__)}\">"
+    return (f"<!DOCTYPE html>\n<html lang=en><head><meta charset=utf-8>{MARK} {_t(__version__)}\">{OF}{_folder_mark(n.folder)}\">"
             f"<meta name=viewport content=\"width=device-width, "
             f"initial-scale=1\"><title>{_t(title)}</title><style>{CSS}</style></head>\n"
             f"<body><main>\n{chr(10).join(out)}\n</main></body></html>\n")

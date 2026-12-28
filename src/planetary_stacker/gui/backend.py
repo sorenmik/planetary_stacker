@@ -1452,10 +1452,12 @@ def _made_by_hand(plan) -> None:
 
 def night_page(plan) -> Path | None:
     """The night report that is there already."""
+    about = part("night.report", "The night report").is_about
     folders = {p.folder for r in plan.rows for p in r.pieces}
     if plan.options.results:
         folders.add(Path(plan.options.results))
-    pages = [f for d in folders if d.is_dir() for r in plan.rows for f in d.glob(f"night-{r.night}*.html")]
+    pages = [f for d in folders if d.is_dir() for r in plan.rows for f in d.glob(f"night-{r.night}*.html")
+             if about(f, plan.night.folder)]
     return max(pages, key=lambda f: f.stat().st_mtime, default=None)
 
 
