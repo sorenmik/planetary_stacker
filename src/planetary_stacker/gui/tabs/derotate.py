@@ -30,6 +30,7 @@ FAR_APART_S = 12 * 3600.0  # (geometry.derotate refuses stacks further apart: th
 
 class DerotateTab(Tab):
     title = "Derotate"
+    one_by_one = True
     tab_tip = "Turn several recordings of a planet to one moment and add them up: less noise, and nothing smeared."
 
     def build(self) -> None:
@@ -303,15 +304,8 @@ class DerotateTab(Tab):
         return "<br>".join(t for t in dict.fromkeys(text) if t)
 
     def picture(self) -> Shown:
-        p, one = self.piece, self.win.singles.shown
-        if one is not None:
-            some = self.win.singles.of()
-            title = f"{some.what.capitalize()} {one.number + 1} of {len(some)} · {hms(one.time)} UTC"
-            if not one.sharp:
-                title += " · being sharpened …"
-            return Shown(one.picture, title=" · ".join(t for t in (title, backend.meridians(p.object, one.time)) if t))
-        s = super().picture()
-        if p is not None and p.kind == "derotated" and p.time is not None:
+        p, s = self.piece, super().picture()
+        if self.one_shown() is None and p is not None and p.kind == "derotated" and p.time is not None:
             s.title = f"Turned to {hms(p.time)} UTC · {backend.meridians(p.object, p.time)}".rstrip(" ·")
         s.before = None  # (the lines are what matters here)
         return s

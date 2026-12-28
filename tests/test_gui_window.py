@@ -540,9 +540,8 @@ def test_several_recordings_derotated_and_animated(app, window, night):
     assert w.singles.at is None and w.view.title == whole and bar.resting and tab.single.isHidden()
     w.step_frame(-1)
     assert pump(app, 1, lambda: w.singles.shown is not None)
-    w.show_tab(w.sharpen)
-    assert w.singles.at is None and not bar.isVisibleTo(w.view)
     w.show_tab(w.animate)
+    assert w.singles.at is None and not bar.isVisibleTo(w.view)
     w.settings.anim_between = 1
     w.settings.anim_end = "again"
     w.animate.make()
@@ -585,6 +584,54 @@ def test_a_piece_is_shown_at_once_and_sharpened_as_soon_as_it_is_ready(app, wind
     assert len({key[2] for key in one._made}) == 2
     w.show_tab(w.sharpen)
     assert ready(app, w)
+
+
+def test_the_pieces_can_be_chosen_on_every_tab_that_works_on_the_picture(app, window):
+    """A list on the picture: the derotated one, or one of those it was added up from. The choice stays from tab to tab."""
+    from planetary_stacker.gui import backend
+    w, s = window, window.session
+    stacked(app, w)
+    one, box = w.singles, w.singles.box
+    w.show_tab(w.sharpen)
+    assert box.isHidden()  # (stacked in one go: there is nothing to choose)
+    s.choose(s.order[:3])
+    w.show_tab(w.derotate)
+    w.derotate.run()
+    assert pump(app, 1, lambda: s.current.kind == "derotated" and s.current.after is not None), w.log.toPlainText()
+    w.show_tab(w.sharpen)
+    assert ready(app, w)
+    whole = w.view.title
+    assert not box.isHidden() and box.count() == 4 and box.currentIndex() == 0 and not one.bar.isVisibleTo(w.view)
+    assert box.itemText(0) == "Derotated: all 3 recordings" and box.itemText(2).startswith("Recording 2 · ")
+    box.setCurrentIndex(2)
+    assert pump(app, 1, lambda: one.shown is not None and one.shown.sharp and one.shown.number == 1), w.log.toPlainText()
+    for tab in (w.colour, w.quality, w.align, w.stacking, w.derotate, w.sharpen):
+        w.show_tab(tab)
+        s1 = tab.picture()
+        assert one.at == 1 and box.currentIndex() == 2 and not box.isHidden(), tab.title
+        assert s1.after is one.shown.picture and "Recording 2 of 3" in w.view.title and w.view.marks.patches is None, tab.title
+        assert (s1.before is None) == (tab is w.derotate), tab.title
+    assert np.abs(one.shown.before.astype(int) - one.shown.picture).max() > 0
+    # other settings count for it too, and it stays in the picture
+    old = one.shown.picture
+    s.change("Sharpness", finish={"strength": -0.6})
+    assert pump(app, 1, lambda: one.shown is not None and one.shown.picture is not old) and ready(app, w) and one.at == 1
+    if w.sharpen.sure.isEnabled() and one.shown.certainty is not None:  # (where it is certain: of this one)
+        w.sharpen.sure.setChecked(True)
+        assert w.sharpen.picture().names[1] == "Where it is certain" and w.sharpen.picture().after is not one.shown.picture
+        w.sharpen.sure.setChecked(False)
+    w.step_frame(1)  # (key F)
+    assert pump(app, 1, lambda: one.shown.number == 2) and box.currentIndex() == 3
+    # what is saved is the derotated one, so the Save tab shows that; and so does the first line of the list
+    w.show_tab(w.save_tab)
+    assert one.at is None and box.isHidden() and w.view.title == whole and w.save_tab.picture().after is s.current.after
+    w.show_tab(w.colour)
+    assert box.currentIndex() == 0
+    box.setCurrentIndex(1)
+    assert pump(app, 1, lambda: one.shown is not None)
+    box.setCurrentIndex(0)
+    assert one.at is None and w.view.title == whole and w.colour.picture().after is s.current.after
+    assert backend.hms(s.pieces[s.order[0]].stack.time) in box.itemText(1)
 
 
 def test_the_lines_over_the_planet_are_a_setting(app, window):

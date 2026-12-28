@@ -994,7 +994,8 @@ class MainWindow(QMainWindow):
         if new is not self.tab:
             self.tab.hidden()
             self.leave_frames(redraw=False)
-            self.singles.leave(redraw=False)
+            if not new.one_by_one:
+                self.singles.leave(redraw=False)
         self.tab, self.settings.tab = new, new.title
         new.refresh()
         new.shown()
@@ -1123,10 +1124,10 @@ class MainWindow(QMainWindow):
             self.frames.show_up(on)
 
     def step_frame(self, d: int) -> None:
-        if self.singles.here():
-            self.singles.step(d)
-        elif self.stage.currentWidget() is not self.view:
+        if self.stage.currentWidget() is not self.view:
             return
+        if self.singles.here() and not self.tab.frames:
+            self.singles.step(d)
         elif not self.tab.frames:
             self.say("The single frames are on the Quality, Align and Stack tabs")
         elif self.frame is None:
@@ -1146,6 +1147,7 @@ class MainWindow(QMainWindow):
             self.player.show_up(False)
             self._frame_stretch = None
         self.frame = i
+        self.singles.leave(redraw=False)
         self._show_frame_bar()
         key, path, stretch = p.key, p.path, self._frame_stretch
 

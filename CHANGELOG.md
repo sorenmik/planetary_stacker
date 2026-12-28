@@ -34,7 +34,8 @@ The first version. In development; not yet compared with other programs on the s
   recording was stacked in.
 * A slider under the picture goes through the frames of the recording. On the *Derotate* tab it goes through the single stacks that
   the picture was added up from: the pieces of a long recording, or the recordings. The lines of latitude and longitude and the axis
-  over the planet can be switched off there.
+  over the planet can be switched off there. A list on the picture chooses between them and the derotated picture on the *Quality*,
+  *Align*, *Stack*, *Sharpen* and *Colour* tabs too.
 * Finished pictures and animations of a batch are looked at in a window of the program. A small icon on each says whether it is a
   single stack, a derotated picture, an animation, a colour picture or a mosaic. The *Animate* tab plays saved animations too.
 * Live stacking while recording; recipes; a command line; a simulated night to try it.

@@ -9,6 +9,7 @@ from .base import Shown, Tab
 class AlignTab(Tab):
     title = "Align"
     frames = True
+    one_by_one = True
     tab_tip = "How the frames are laid on each other: the whole planet first, then patch by patch."
 
     def build(self) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 from dataclasses import replace
 
+import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
@@ -39,6 +40,7 @@ ASK_AI = ("An AI looks at the stack and sets the controls, here and on the Colou
 
 class SharpenTab(Tab):
     title = "Sharpen"
+    one_by_one = True
     tab_tip = "How sharp the picture is made, and how much of what it shows is real."
 
     def build(self) -> None:
@@ -477,8 +479,12 @@ class SharpenTab(Tab):
                 self.quiets[k].set(layers[k][1])
 
     def _certainty(self):
+        if not self.sure.isChecked():
+            return None
+        if (one := self.one_shown()) is not None:
+            return None if one.certainty is None else one.certainty.astype(np.float32)
         pic = self.piece.picture if self.piece is not None else None
-        return pic.certainty if pic is not None and self.sure.isChecked() else None
+        return pic.certainty if pic is not None else None
 
     def picture(self) -> Shown:
         s, sure = super().picture(), self._certainty()
@@ -487,8 +493,8 @@ class SharpenTab(Tab):
         return replace(s, after=backend.show_certainty(s.after, sure), names=("Stack", "Where it is certain"))
 
     def marks(self) -> Marks:
-        p = self.piece
-        o = p.stack.outline if p is not None and p.stack is not None else None
+        p, one = self.piece, self.one_shown()
+        o = one.outline if one is not None else p.stack.outline if p is not None and p.stack is not None else None
         legend = [("dot", FOUND, f"Limb found: {2 * o.radius:.0f} px across")] if o is not None else []
         if self._certainty() is not None:
             legend.append(("dot", QColor("#d04040"), "Red: noise, or not compared"))

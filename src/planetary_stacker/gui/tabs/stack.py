@@ -13,6 +13,7 @@ from .base import Tab
 class StackTab(Tab):
     title = "Stack"
     frames = True
+    one_by_one = True
     tab_tip = "How the frames are added up: size, colour, flats and darks."
 
     def build(self) -> None:

@@ -42,7 +42,7 @@ KEYS = (
     Key(("A",), "A", "ask_ai", "Ask the AI: it sets the controls", group="The picture"),
     Key(("P",), "P", "more_frames", "Use more frames", hold=True, group="The picture"),
     Key(("Shift+P",), "Shift + P", "fewer_frames", "Use fewer frames", hold=True, group="The picture"),
-    Key(("F",), "F", "next_frame", "The next frame (on the Quality, Align and Stack tabs), or the next piece (Derotate)", hold=True, group="The picture"),
+    Key(("F",), "F", "next_frame", "The next frame (Quality, Align, Stack), or the next piece (Derotate, Sharpen, Colour)", hold=True, group="The picture"),
     Key(("Shift+F",), "Shift + F", "frame_before", "The frame or the piece before", hold=True, group="The picture"),
     Key(("Space",), "Space", "play", "Play the animation, or pause", group="The picture"),
     Key(("1", "2", "3", "4", "5", "6"), "1 – 6", "pick", "Choose by eye: this version", group="The picture"),

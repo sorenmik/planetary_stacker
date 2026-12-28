@@ -896,6 +896,11 @@ class Single:
     name: str  # of a recording
     share: float | None  # how much of the picture it is, 0..1
     sharp: bool = True  # False: not sharpened yet
+    before: np.ndarray | None = None  # uint8: as it was stacked, in the same light
+    certainty: np.ndarray | None = None  # Picture.certainty
+
+    def bytes(self) -> int:
+        return sum(a.nbytes for a in (self.picture, self.before, self.certainty) if a is not None)
 
 
 def single(some, k: int, settings: FinishSettings, job: Job | None = None) -> Single:
@@ -906,7 +911,8 @@ def single(some, k: int, settings: FinishSettings, job: Job | None = None) -> Si
     size = pic.detail_arcsec
     detail = f"{size:.2f}″" if size and st.scale else f"{size:.1f} px" if size else ""
     return Single(k, _as_screen(pic.image), st.outline, st.time, st.frames_used, st.frames_total, look.clean or 0.0, detail,
-                  head.get("name") or "", head.get("share"))
+                  head.get("name") or "", head.get("share"), before=look.before(pic.settings),
+                  certainty=None if pic.certainty is None else np.asarray(pic.certainty, np.float16))
 
 
 def soft_single(some, k: int, used: FinishSettings | None) -> Single:
@@ -917,7 +923,7 @@ def soft_single(some, k: int, used: FinishSettings | None) -> Single:
     img = _as_screen(look.plain(FinishSettings()).image) if used is None or used.black is None or used.white is None else \
         look.before(used)
     return Single(k, img, st.outline, st.time, st.frames_used, st.frames_total, look.clean or 0.0, "", head.get("name") or "",
-                  head.get("share"), sharp=False)
+                  head.get("share"), sharp=False, before=img)
 
 
 

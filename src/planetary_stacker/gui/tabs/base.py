@@ -35,6 +35,7 @@ class Tab(QWidget):
     stage = "picture"  # what stands where the picture is: "picture" | "choose" | "batch"
     strip = True  # the timeline is shown
     frames = False  # the slider through the frames lies on the picture as soon as a recording is in it
+    one_by_one = False  # the stacks that a derotated picture was added up from can be looked at (gui/one_by_one.py)
 
     def __init__(self, win: MainWindow) -> None:
         super().__init__()
@@ -68,9 +69,16 @@ class Tab(QWidget):
         p = self.piece
         if p is None:
             return Shown(empty="Choose a recording on the timeline")
+        if (one := self.one_shown()) is not None:
+            return Shown(one.picture, one.before, title=self.win.singles.title())
         if p.after is not None:
             return Shown(p.after, p.before)
         return self.raw(p)
+
+    def one_shown(self):
+        """The one of several stacks that is looked at (backend.Single), None: the picture that was made of them all."""
+        one = self.win.singles
+        return one.shown if one.here() else None
 
     def raw(self, p: Piece) -> Shown:
         """Before there is a stack: a quick one, the reference, or one frame."""
@@ -91,7 +99,7 @@ class Tab(QWidget):
     def reference(self) -> Shown:
         p = self.piece
         m = p.measured if p is not None else None
-        if m is None or m.reference is None:
+        if m is None or m.reference is None or self.one_shown() is not None:
             return Tab.picture(self)
         n = m.n_reference
         return Shown(m.reference, title=f"Reference: the best {n:,} frames" if n else None)
@@ -99,7 +107,7 @@ class Tab(QWidget):
     def patches(self) -> Marks:
         p = self.piece
         m = p.measured if p is not None else None
-        if m is None or m.patches is None or m.reference is None:
+        if m is None or m.patches is None or m.reference is None or self.one_shown() is not None:
             return Marks()
         return Marks(patches=m.patches, chosen_patch=self.win.patch, legend=[
             ("box", QColor("#6fe08a"), "Alignment patch: many sharp frames here"),

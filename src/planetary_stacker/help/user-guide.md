@@ -205,6 +205,10 @@ nothing is smeared. Choose the recordings on the timeline first.
   One that is not ready yet is shown unsharpened at once, and gets sharp a moment later. They are kept in the `.stacker` file.
   A file from before they were kept says so: stack the recording again to look at them.
 
+The list at the top left of the picture does the same on the **Quality**, **Align**, **Stack**, **Sharpen** and **Colour** tabs:
+choose there whether you see the derotated picture or one of the single stacks. Your choice stays when you change between
+these tabs. It is only for looking: the settings count for all of them, and what is saved is the derotated picture.
+
 ### Mosaic
 
 Several pictures of the Moon or the Sun become one large one.
