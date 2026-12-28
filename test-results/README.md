@@ -12,7 +12,7 @@ show it in still air, and the truth itself. Everything was made with the automat
 
 ## Results
 
-Version 0.1.0, 27 December 2026.
+Version 0.1.0, 28 December 2026.
 
 | Recording | Stack | Perfect alignment | Finished | Finest detail | Telescope's limit | Invented |
 |---|--:|--:|--:|--:|--:|--:|
@@ -27,7 +27,7 @@ Version 0.1.0, 27 December 2026.
 | Mars through a red filter | 70 | 70 | 84 | 0.56″ | 0.47″ | 1.8 % |
 | Mars through a green filter | 72 | 72 | 80 | 0.46″ | 0.39″ | 1.9 % |
 | Mars through a blue filter | 69 | 72 | 80 | 0.40″ | 0.34″ | 2.6 % |
-| The Moon, one tile | 82 | 87 | 81 | 0.56″ | 0.47″ | 7.5 % |
+| The Moon, one tile | 82 | 87 | 82 | 0.56″ | 0.47″ | 7.3 % |
 | – the next tile | 82 | 86 | 81 | 0.56″ | 0.47″ | 4.8 % |
 | – both joined | 82 | – | 82 | 0.56″ | 0.47″ | 4.8 % |
 | Sunspots and granules, 15 cm telescope | 88 | 95 | 78 | 0.88″ | 0.74″ | 1.4 % |
