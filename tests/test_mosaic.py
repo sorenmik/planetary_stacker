@@ -253,6 +253,15 @@ def test_memory_is_told_and_the_disk_used(goal, tmp_path):
     assert (tmp_path / "a.stacker").stat().st_size > 1e6
 
 
+def test_the_disk_is_used_when_little_memory_is_free(goal, tmp_path, monkeypatch):
+    options, held = make.MosaicOptions(on_map=False), sum(s.image.nbytes * 4 for s in goal.tiles[:3]) / 2**30
+    for free, may_use in ((64e9, 8.0), (None, 8.0), (1.5e9, 1.2e9 / 2**30 + held)):
+        monkeypatch.setattr(make, "free_memory", lambda free=free: free)
+        assert make._may_use_gb(options, goal.tiles[:3]) == pytest.approx(may_use, rel=1e-3)
+    m = make.join(goal.tiles[:3], goal.hints, options, folder=tmp_path)
+    assert isinstance(m.stack.image, np.memmap) and any("on the disk" in t for t in m.notes)
+
+
 def test_it_can_be_stopped(goal):
     job = Job(lambda done, text: job.stop() if done > 0.3 else None)
     with pytest.raises(Stopped):

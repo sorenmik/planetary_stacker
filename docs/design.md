@@ -435,6 +435,7 @@ animation lists for every picture which recordings it was made from.
   once. What is left is bent away softly.
 * `light.py`: the same ground is made equally bright in all tiles. What the overlaps do not ask for is not corrected.
 * `blend.py`: the seam runs where two tiles differ least. Coarse brightness is blended wide, fine detail narrow.
+* `make.py` may take 8 GB, or 80 % of the free memory when that is less. What does not fit is kept on the disk.
 * `moonmap.py`: the mosaic is compared with NASA's map of the Moon. The map gives place, north and names, and no detail is taken from it. The maps
   come with the download or from the imager and are never fetched by this program.
 

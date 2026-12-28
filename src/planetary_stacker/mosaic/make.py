@@ -22,6 +22,7 @@ from pathlib import Path, PureWindowsPath
 import cv2
 import numpy as np
 
+from ..core.frames import free_memory
 from ..jobs import Job
 from ..model import Meta, Stack, StackSettings, Value
 from .blend import SeamCheck, Seams, Source, blend, check_seams, lay_seams
@@ -46,7 +47,7 @@ class MosaicOptions:
     bend: bool = True  # tiles bent softly so that craters lie on each other everywhere
     north_up: bool = False  # turned (and mirrored back) in the same step, so that no second resampling is needed
     use: dict = field(default_factory=dict)  # tile number -> which recording of it to use (1: the first); else the better one
-    memory_gb: float = 8.0  # the finished picture is kept on the disk when it would need more than this
+    memory_gb: float | None = None  # the finished picture is kept on the disk when it would need more than this; None: what is free
     workers: int = 6
     keep_tiles: bool = True  # each tile's stack is saved, so that the mosaic can be joined again without stacking
     stack: StackSettings | None = None  # for the tiles; None: the Moon's recipe
@@ -112,6 +113,15 @@ def memory_need(shape: tuple[int, int], colour: bool, tiles: int = 0, tile_px: i
     return {"result": result, "tiles": held, "work": workers * _block_gb(colour) + 0.3}
 
 
+def _may_use_gb(opt: MosaicOptions, tiles: Sequence[Stack] = ()) -> float:
+    """How much memory the mosaic may take, with the tiles that are in it already: 8 GB, or less when less is free."""
+    if opt.memory_gb is not None:
+        return opt.memory_gb
+    free = free_memory()
+    held = sum(a.nbytes for s in tiles for a in (s.image, s.half_a, s.half_b, s.weight) if not isinstance(a, np.memmap))
+    return 8.0 if free is None else min(8.0, (0.8 * free + held) / 2**30)
+
+
 def _arrays(big: bool, folder: Path | None):
     """Where the finished picture is put: in the memory, or in files that vanish by themselves when nobody uses them any
     more."""
@@ -136,6 +146,7 @@ def join(tiles: Sequence[Stack], hints: dict | None = None, options: MosaicOptio
     if len({s.image.ndim for s in tiles}) > 1:
         raise ValueError("Some of the tiles are in colour and some are not: join them separately")
     notes: list[str] = []
+    may_use = _may_use_gb(opt, tiles)
     numbers, plans = [_number(s) for s in tiles], [_plan(s) for s in tiles]
     listed = {int(t["index"]) + 1: t for t in (hints or {}).get("tiles", []) if t.get("index") is not None}
     job.step(0.0, "Looking at the tiles")
@@ -171,13 +182,13 @@ def join(tiles: Sequence[Stack], hints: dict | None = None, options: MosaicOptio
     looks = []
     seams = lay_seams(sources, shape, job.part(0.56, 0.68), opt.best_seams, opt.workers)
     need = memory_need(shape, colour)
-    big = need["result"] > opt.memory_gb - 1.5
+    big = need["result"] > may_use - 1.5
     if big:
         notes.append(f"The picture is {shape[1]} × {shape[0]} px and needs {need['result']:.1f} GB: it is kept on the disk "
                      "while it is worked on.")
     levels = _levels(sources)
     held = sum(a.nbytes for s in sources for a in (s.image, *s.halves, s.weight) if not isinstance(a, np.memmap)) / 2**30
-    left = opt.memory_gb - held - (0 if big else need["result"]) - 0.5
+    left = may_use - held - (0 if big else need["result"]) - 0.5
     workers = int(np.clip(left / _block_gb(colour, levels), 1, opt.workers))
     done = blend(sources, seams, shape, levels, job.part(0.68, 0.97), workers, _arrays(big, folder))
     job.step(0.97, "Checking the seams")
@@ -529,13 +540,14 @@ def make_mosaic(files: Sequence[str | Path], out_dir: str | Path | None = None, 
         raise ValueError(" ".join(["There is no recording of a tile to make a mosaic from.", *found.notes]))
     folder = Path(out_dir) if out_dir else pipeline.results_folder(Path(files[0]))
     notes = list(found.notes)
-    need = _need(found, opt)
+    may_use = _may_use_gb(opt)
+    need = _need(found, opt.workers, may_use)
     if need is not None:
         notes.append(need)
         job.step(0.0, need)
     stacks: list[Stack] = []
     recipe = None
-    room = _Room(opt.memory_gb, folder)
+    room = _Room(may_use, folder)
     count = len(sources)
     for k, (number, f) in enumerate(found.projects + found.recordings):
         part = _named(job.part(0.8 * k / count, 0.8 * (k + 1) / count), f"Tile {k + 1} of {count}")
@@ -561,7 +573,7 @@ def make_mosaic(files: Sequence[str | Path], out_dir: str | Path | None = None, 
         stacks.append(room.take(s))
     if not stacks:
         raise ValueError(" ".join(["None of the tiles could be stacked.", *notes]))
-    done = join(stacks, found.hints, opt, job.part(0.8, 0.93), folder if folder.exists() else None)
+    done = join(stacks, found.hints, replace(opt, memory_gb=may_use), job.part(0.8, 0.93), folder if folder.exists() else None)
     stacks.clear()
     job.step(0.93, "Sharpening the mosaic")
     if opt.ai and not ai.can_say(done.stack):
@@ -680,7 +692,7 @@ def _listed(path: Path, d: dict, tiles: dict[int, dict], out: _Found, job: Job) 
     out.recordings.sort(key=lambda t: (t[0], t[1].name))
 
 
-def _need(found: _Found, opt: MosaicOptions) -> str | None:
+def _need(found: _Found, workers: int, may_use: float) -> str | None:
     """How much the mosaic will need, before anything is worked out: from the list, when there is one."""
     d = found.hints
     tiles = [t for t in (d or {}).get("tiles", []) if t.get("x") is not None]
@@ -689,11 +701,11 @@ def _need(found: _Found, opt: MosaicOptions) -> str | None:
     w = max(t["x"] for t in tiles) - min(t["x"] for t in tiles) + d["tile_w"]
     h = max(t["y"] for t in tiles) - min(t["y"] for t in tiles) + d["tile_h"]
     n = memory_need((int(h), int(w)), False, len(found.recordings) + len(found.projects), int(d["tile_w"] * d["tile_h"]),
-                    opt.workers)
+                    workers)
     text = f"The mosaic will be about {w:.0f} × {h:.0f} px. With its two halves it needs {n['result']:.1f} GB "
     text += "(three times that in colour)"
     return text + (", and the disk is used for what does not fit into the memory."
-                   if n["result"] + n["tiles"] > opt.memory_gb - 1.5 else ".")
+                   if n["result"] + n["tiles"] > may_use - 1.5 else ".")
 
 
 class _Room:
