@@ -131,7 +131,9 @@ press **AUTO** to go back.
 
 **Which frames** decides how many of the frames are used, the sharpest first.
 
-* **Auto**: several stacks are made from more and fewer frames in one go, and the best one is kept.
+* **Auto**: several stacks are made from more and fewer frames in one go, and the one with the least noise and blur together is
+  kept. The text below tells which shares were tried and which one was taken. Before the recording is stacked, the number is only
+  a first guess. How it is done is in "How it works", chapter 2.
 * The percent count for each part of the picture, not for the whole frame: every part is made of the frames in which *it* was
   sharpest. So the message "the best 25 % of each part of the picture: 76 of 120 frames in all" means that every part comes
   from its 30 best frames, and that 76 different frames gave at least one part.

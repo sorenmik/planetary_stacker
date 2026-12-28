@@ -5,15 +5,30 @@ import html
 
 import numpy as np
 from planetary_imager.bodies.info import fmt_duration
+from planetary_imager.gui import theme
 from PySide6.QtWidgets import QGridLayout, QLabel
 
 from .. import backend
 from ..graphs import KEY_USED, SortedGraph, TimeGraph
 from ..picture import Marks
-from ..widgets import Choice, button, note, small
+from ..widgets import Choice, button, note, small, tip
 from .base import Shown, Tab
 
-AUTO_TEXT = "With more frames the stack gets blurrier faster than it gets cleaner. With fewer, noise takes the fine detail."
+HOW = "how-it-works.md#how-auto-chooses-the-number-of-frames"
+AUTO_TIP = ("More frames take away noise, but they are less sharp, so they add blur.\n"
+            "1. Every frame is measured: how much fine detail does it show? From that comes a first guess.\n"
+            "2. Several stacks are made in one go, from about a quarter of the guess up to twice as many frames.\n"
+            "3. Each stack is made in two halves. What both show is detail, what differs is noise. Detail that is weaker than "
+            "in the sharpest stack was lost to blur.\n"
+            "4. The stack with the least noise and blur together is kept.")
+
+
+def shares(some: list[float]) -> str:
+    """ "4, 8 and 11 %" """
+    words = [f"{x:.0f}" for x in some]
+    return (f"{', '.join(words[:-1])} and {words[-1]}" if len(words) > 1 else words[0]) + " %"
+
+
 SOURCES = {"imager": "Planetary Imager wrote it down.", "measured": "Measured on the picture.", "typed in": "You typed it in.",
            "capture program": "The capture program wrote it down.", "file": "From the file itself.",
            "assumed": "Nobody told: assumed."}
@@ -40,7 +55,8 @@ class QualityTab(Tab):
         lab = QLabel("Use")
         lab.setBuddy(self.use)
         c.add(self.how, None, lab, self.use)
-        self.why = note(AUTO_TEXT, muted=False)
+        self.why = tip(note("", muted=False), AUTO_TIP)
+        self.why.linkActivated.connect(lambda _: self.win.show_help(HOW))
         c.add(self.why)
         self.sorted = SortedGraph()
         self.sorted.moved.connect(self._drag)
@@ -102,11 +118,35 @@ class QualityTab(Tab):
         p = self.piece
         if p is None:
             return None
+        if (share := backend.share_found(p.stack)) is not None:
+            return share.percent
         if p.measured is not None and p.measured.percent:
             return p.measured.percent
-        if p.stack is not None and p.stack.frames_total:
-            return 100.0 * p.stack.frames_used / p.stack.frames_total
-        return None
+        return p.stack.settings.percent if p.stack is not None and p.stack.frames_total else None
+
+    def _about_auto(self) -> str:
+        """How Auto chose the number of frames, or how it is going to: with the numbers of this recording."""
+        p = self.piece
+        m, share = (p.measured, backend.share_found(p.stack)) if p is not None else (None, None)
+        more = f' <a href="how" style="color:{theme.ORANGE_HI}">More about it</a>'
+        if share is not None and share.pieces:
+            few, most = min(share.pieces), max(share.pieces)
+            took = f"{few:.0f} to {most:.0f} %" if round(few) != round(most) else f"{few:.0f} %"
+            return (f"<b>How Auto chose:</b> each of the {len(share.pieces)} pieces of this recording was stacked from several "
+                    f"shares of its best frames, between {share.tried[0]:.0f} and {share.tried[-1]:.0f} %. The stack with the "
+                    f"least noise and blur together was kept: <b>{took}</b>.{more}")
+        if share is not None and len(share.tried) > 1:
+            return (f"<b>How Auto chose:</b> it stacked the best {shares(share.tried)} of the frames in one go, and kept the stack "
+                    f"with the least noise and blur together: <b>{share.percent:.0f} %</b>.{more}")
+        count = backend.pieces_of(p.meta, p.object, getattr(p.info, "seconds", None), p.time) if p is not None else 0
+        cut = count > 1 and self.stacking.derotate != "off"
+        tries = backend.shares_to_try(m) if m is not None and not cut else []
+        what = f"the best {shares(tries)} of the frames" if len(tries) > 1 else "several shares of the best frames"
+        for_each = f"for each of about {count} pieces of this recording " if cut else ""
+        guess = (f" The {m.percent:.0f} % is a first guess{' for all frames together' if cut else ''}, until it is stacked."
+                 if m is not None and m.percent else "")
+        return (f"<b>How Auto chooses:</b> {for_each}it stacks {what} in one go, and keeps the stack with the least noise and blur "
+                f"together.{guess}{more}")
 
     # -- what is shown --------------------------------------------------------------------
     def refresh(self) -> None:
@@ -117,9 +157,11 @@ class QualityTab(Tab):
         self.how.set("auto" if s.percent is None or made else "hand")
         self.use.set(None if made else s.percent, found)
         self.why.setText("This picture was made from several recordings: the frames were chosen in each of them." if several
-                         else "This picture is stacked already: its frames were chosen then." if made
-                         else AUTO_TEXT if s.percent is None or found is None else
-                         f"Chosen by hand. The program would take <b>{found:.0f} %</b>.")
+                         else "This picture is stacked already: its frames were chosen then."
+                              + ("<br>" + self._about_auto() if backend.share_found(p.stack) is not None else "") if made
+                         else self._about_auto() if s.percent is None or found is None
+                         else f"Chosen by hand. Auto took <b>{found:.0f} %</b>." if backend.share_found(p.stack) is not None
+                         else f"Chosen by hand. Auto would begin with <b>{found:.0f} %</b>, and try fewer and more.")
         m = p.measured if p is not None else None
         for w in (self.how, self.use):
             w.setEnabled(p is not None and p.kind == "recording")

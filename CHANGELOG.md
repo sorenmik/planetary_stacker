@@ -18,7 +18,7 @@ same recordings.
 * **Reads** SER, AVI and folders of FITS, TIFF or PNG, with the `.txt`, `.csv` and `tiles.json` of Planetary Imager and the text files of
   FireCapture, SharpCap, ASICap and ASIAIR. The recordings are only read.
 * **Finished stacks of other programs** can be sharpened, coloured and saved (one TIFF, PNG or FITS picture).
-* **Aligns and stacks** in patches, for planets and for surfaces; colour and mono; flats and darks. It works out how many frames to use.
+* **Aligns and stacks** in patches, for planets and for surfaces; colour and mono; flats and darks. It works out how many frames to use, and tells how.
 * **Sharpens by itself**, as far as two halves of the frames agree; also by eye among six versions, or by hand with deconvolution and
   layers. No bright or dark ring at the planet's edge.
 * **Colour** from what is known about each planet. The colour fringes of a planet low in the sky are taken out, and part of the smear

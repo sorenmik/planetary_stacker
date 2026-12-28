@@ -349,7 +349,7 @@ class Measured:
     quality: np.ndarray
     good: np.ndarray
     why: list
-    percent: float | None
+    percent: float | None  # the first guess of how many frames to use, before anything is stacked
     patches: np.ndarray | None  # (n, 4): x, y, side, how good 0..1
     outline: Outline | None
     reference: np.ndarray | None  # for the screen
@@ -410,6 +410,34 @@ def patch_rows(p) -> np.ndarray | None:
         a[:, 3] = (a[:, 3] - lo) / (hi - lo)
     a[:, 3] = np.clip(np.nan_to_num(a[:, 3], nan=0.0), 0, 1)
     return a
+
+
+@dataclass
+class Share:
+    """How many of the frames Auto took for a stack."""
+
+    percent: float  # of several pieces: on average
+    tried: list[float]  # one after the other; of several pieces: the fewest and the most
+    pieces: list[float] = field(default_factory=list)  # what it took for each piece of a long recording
+
+
+def share_found(st: Stack | None) -> Share | None:
+    """None: the share was chosen by hand, or the stack does not say."""
+    if st is None or not st.settings.percent:
+        return None
+    if st.singles is not None:  # (what the whole says about itself is that of one of them)
+        each = [h["stack"] for h in st.singles.heads if h["stack"]["info"].get("percent_tried")]
+        if st.singles.what != "piece" or not each:
+            return None
+        tried = sorted({float(t) for h in each for t in h["info"]["percent_tried"]})
+        return Share(st.settings.percent, [tried[0], tried[-1]], [h["settings"]["percent"] for h in each])
+    own = st.info.get("percent_tried")
+    return Share(st.settings.percent, sorted(map(float, own))) if own else None
+
+
+def shares_to_try(m: Measured) -> list[float]:
+    """What Auto is going to try for a recording that is measured but not stacked."""
+    return part("core.stacker", "Stacking").shares_to_try(m.percent, int(m.good.sum())) if m.percent else []
 
 
 def used_frames(m: Measured, percent: float | None, patch: int = -1) -> np.ndarray:
@@ -656,8 +684,9 @@ def frames_text(st: Stack, made_with=None, measured=None, bold: bool = False) ->
     """ "its best 25 % in each part of the picture: 76 of 120 frames in all". Every alignment patch takes its own sharpest
     frames, so more different frames are in the stack than the percentage says."""
     used = f"<b>{st.frames_used:,}</b>" if bold else f"{st.frames_used:,}"
-    percent = (getattr(made_with, "percent", None) or getattr(measured, "percent", None)
-               or getattr(getattr(st, "settings", None), "percent", None))  # (the stack itself knows it, also reopened)
+    # (the stack itself knows it. What was measured is only a first guess)
+    percent = (getattr(getattr(st, "settings", None), "percent", None) or getattr(made_with, "percent", None)
+               or getattr(measured, "percent", None))
     if not st.frames_total:
         return "a finished stack"
     if st.frames_used == st.frames_total:

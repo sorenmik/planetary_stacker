@@ -989,3 +989,42 @@ def test_an_over_exposed_recording_is_told_when_it_is_stacked_alone(app, window,
     monkeypatch.setattr(pipeline, "look_at", lambda st: ["30 % of the disk is over-exposed"] if st.frames_used else [])
     w.run_this()
     assert pump(app, 1, lambda: "30 % of the disk is over-exposed" in w.log.toPlainText())
+
+
+def test_the_quality_tab_tells_how_auto_chooses(app, window, monkeypatch):
+    from types import SimpleNamespace
+
+    from planetary_stacker.gui import backend
+    from planetary_stacker.gui.tabs.quality import HOW, shares
+    w, s = window, window.session
+    w.show_tab(w.quality)
+    s.measure()
+    assert pump(app, 1, lambda: s.current.measured is not None) and ready(app, w)
+    guess, why = s.current.measured.percent, w.quality.why
+    tries = backend.shares_to_try(s.current.measured)
+    assert "How Auto chooses" in why.text() and shares(tries) in why.text() and f"{guess:.0f} % is a first guess" in why.text()
+    # stacked: with what it tried and what it took, and the graph's number is that one
+    st = stacked(app, w).stack
+    found = backend.share_found(st)
+    assert found.percent == st.settings.percent and found.tried == tries and found.percent in tries and not found.pieces
+    assert "How Auto chose:" in why.text() and shares(tries) in why.text() and f"<b>{found.percent:.0f} %</b>" in why.text()
+    assert abs(w.quality.use.box.value() - found.percent) <= 1
+    assert f"best {found.percent:.0f} %" in backend.frames_text(st, measured=s.current.measured)
+    # by hand: what Auto took is still said
+    s.change("How many frames", stack={"percent": 40.0})
+    assert why.text() == f"Chosen by hand. Auto took <b>{found.percent:.0f} %</b>."
+    # a long recording: each piece chose for itself
+    heads = [{"stack": {"info": {"percent_tried": {"4": 0.6, str(p): 0.7, "32": 0.6}}, "settings": {"percent": p}}}
+             for p in (20.0, 30.0)]
+    long = SimpleNamespace(settings=SimpleNamespace(percent=25.0), info={"percent_tried": {"4": 0.6, "20": 0.7}},
+                           singles=SimpleNamespace(what="piece", heads=heads))
+    assert backend.share_found(long) == backend.Share(25.0, [4.0, 32.0], [20.0, 30.0])
+    long.singles.what = "recording"
+    assert backend.share_found(long) is None and backend.share_found(None) is None
+    # the link opens the chapter that it names
+    asked = []
+    monkeypatch.setattr(w, "show_help", asked.append)
+    why.linkActivated.emit("how")
+    page, heading = HOW.split("#")
+    text = (Path(backend.__file__).parents[1] / "help" / page).read_text(encoding="utf-8").lower()
+    assert asked == [HOW] and "### " + heading.replace("-", " ") in text

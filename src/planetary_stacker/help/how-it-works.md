@@ -39,10 +39,31 @@ Every frame is measured: how much fine detail it shows in each part of the pictu
 double, torn, cut off or clouded are left out.
 
 Few frames give a sharp and noisy stack, many give a smooth and soft one. The best number differs from one recording to the
-next. With **Auto** the program makes several stacks in one go, from a quarter of the suggested number up to twice as many. It
-then measures how much blur and how much noise each one has, and keeps the one where both together are least.
+next. With **Auto** the program makes several stacks and keeps the best one.
 
 Sharp frames count more than less sharp ones, so there is no hard border between used and not used.
+
+### How Auto chooses the number of frames
+
+1. **A first guess.** The frames are sorted from sharp to blurred. The best 100 frames have less noise than the best 10, but on
+   average they are less sharp. The program works out for every number of frames how much noise is left and how much sharpness
+   is lost. The number where both together are least is the first guess. Nothing is stacked for it.
+2. **A trial.** Up to six stacks are made in one go, while the recording is read once: from about a quarter, a half, 0.7 times,
+   once, 1.4 times and twice the guess. Every part of the picture is made of its own sharpest frames.
+3. **A comparison.** Each stack is made in two halves, from different frames (chapter 4). What both halves show is detail, and
+   what differs between them is noise. Detail that is weaker than in the sharpest of the stacks was lost to blur. Lost
+   detail counts as an error, just like noise. This is measured for six sizes of detail, from the finest that the telescope
+   can show to eight times that, and each size counts the same.
+4. **The choice.** The stack with the smallest error is kept. Its two halves are added up, so no light is lost.
+
+This is how it went for one minute and 46 seconds of a real Jupiter, 6,350 frames. 1 would be a perfect stack, and 21 % won:
+
+| Best frames | 4 % | 8 % | 11 % | 15 % | 21 % | 30 % |
+|---|---|---|---|---|---|---|
+| Score | 0.696 | 0.725 | 0.737 | 0.747 | 0.751 | 0.748 |
+
+A long recording of a planet is stacked in pieces (chapter 8), and each piece chooses for itself. If the best number were more
+than twice the first guess, Auto would not find it. The scores usually change little around the best one, so that costs little.
 
 ## 3. Laying the frames on each other
 

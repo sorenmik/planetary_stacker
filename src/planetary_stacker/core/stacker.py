@@ -949,6 +949,14 @@ def stack_percentages(rec: Recording, settings: StackSettings, percents: list[fl
     return out
 
 
+def shares_to_try(suggested: float, good: int) -> list[float]:
+    """The shares of the frames, in percent, that are tried when none is asked for: from a quarter of the suggested one to twice
+    as many. good: how many frames there are to take from."""
+    s = suggested
+    tries = sorted({float(np.clip(round(v), 2, 100)) for v in (s / 4, s / 2, s / 1.4, s, 1.4 * s, 2 * s)})
+    return [t for t in tries if t * good / 100 >= min(20, good)] or [100.0]
+
+
 def stack_recording(rec: Recording, settings: StackSettings | None = None, job: Job | None = None,
                     analysis: Analysis | None = None,
                     calibration=None, geometry=None) -> Stack:
@@ -963,8 +971,7 @@ def stack_recording(rec: Recording, settings: StackSettings | None = None, job: 
     if settings.percent is not None:
         return stack_percentages(rec, settings, [float(settings.percent)], job, analysis, calibration, geometry)[0]
     s = analysis.suggested_percent
-    tries = sorted({float(np.clip(round(v), 2, 100)) for v in (s / 4, s / 2, s / 1.4, s, 1.4 * s, 2 * s)})
-    tries = [t for t in tries if t * analysis.good.sum() / 100 >= min(20, analysis.good.sum())] or [100.0]
+    tries = shares_to_try(s, analysis.good.sum())
     keep, workers = fit_in_memory(rec, settings, len(tries), rec.n)
     if keep < len(tries):  # a large picture: fewer tries, those around the suggestion
         tries = sorted(sorted(tries, key=lambda t: abs(np.log(t / max(s, 1.0))))[:keep])
