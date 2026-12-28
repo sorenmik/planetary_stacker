@@ -44,6 +44,12 @@ def test_an_empty_folder_is_said_plainly(capsys, tmp_path):
     assert "No recordings" in capsys.readouterr().err
 
 
+def test_a_night_without_recordings_is_said_plainly(capsys, tmp_path):
+    (tmp_path / "frame_1.png").write_bytes(b"")
+    assert main.main(["night", str(tmp_path)]) == 1
+    assert "No recordings (.ser, .avi)" in capsys.readouterr().err
+
+
 def test_a_path_opens_the_window(monkeypatch, tmp_path):
     seen = []
     monkeypatch.setattr(main, "_window", lambda paths, smoke=False: seen.append((paths, smoke)) or 0)

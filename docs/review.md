@@ -13,7 +13,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 26 | 22 |
-| B: batch, command line, release | 17 | 11 |
+| B: batch, command line, release | 17 | 12 |
 | C: measuring and stacking | 15 | 1 |
 | F: sharpening, colour, the Sun | 16 | 0 |
 | A: animations and mosaics | 17 | 0 |
@@ -65,7 +65,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B8 | Medium | With one folder for all results, the report of one night replaces that of another planet from the same date | done |
 | B9 | Low | Changing what is kept stacks the whole night again, though the stacks are there | done |
 | B10 | Low | The hidden folder `stacked/.work` can stay for good, with large files in it | done |
-| B11 | Low | `night` says nothing when a folder holds no recordings | open |
+| B11 | Low | `night` says nothing when a folder holds no recordings | done |
 | B12 | Low | One damaged file ends `info FOLDER` | open |
 | B13 | Low | A mosaic of which only one tile was recorded gives no picture and no reason | open |
 | B14 | Low | Two nights that began on the same UTC date share the settings that were found on the first | open |

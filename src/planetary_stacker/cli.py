@@ -159,6 +159,8 @@ def night(a: argparse.Namespace) -> int:
     if not folder.is_dir():
         raise Problem(f"There is no folder {folder}")
     found = scan_folder(folder)
+    if not found.recordings and not found.now and not a.watch:
+        raise Problem(f"No recordings (.ser, .avi) in {folder}. A folder of single pictures is one recording: use 'stack' for it")
     options = Options()
     if a.out:
         options.results = str(a.out)
