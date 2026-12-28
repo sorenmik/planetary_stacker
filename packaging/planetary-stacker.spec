@@ -59,6 +59,8 @@ datas = [
     (str(MOON_MAPS / "*.npz"), "planetary_imager/lunar/data"),  # NASA's maps, public domain
     *collect_data_files("pyqtgraph", excludes=["examples/*", "examples/**/*"]),
     *collect_data_files("planetary_stacker"),  # whatever lies beside our modules (pictures, recipes)
+    *[(str(ROOT / "docs" / name), "planetary_stacker/docs") for name in ("user-guide.md", "how-it-works.md")],  # for the Help window
+    (str(ROOT / "docs" / "media" / "*.webp"), "planetary_stacker/docs/media"),  # their pictures
 ]
 # what is imported by name, or only when it is needed. (bench: the test bench, for developers)
 hidden = modules("pyqtgraph", "examples", "opengl", "jupyter") + modules("planetary_stacker", "bench")

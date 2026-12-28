@@ -994,6 +994,7 @@ def test_an_over_exposed_recording_is_told_when_it_is_stacked_alone(app, window,
 def test_the_quality_tab_tells_how_auto_chooses(app, window, monkeypatch):
     from types import SimpleNamespace
 
+    from planetary_stacker import help as documents
     from planetary_stacker.gui import backend
     from planetary_stacker.gui.tabs.quality import HOW, shares
     w, s = window, window.session
@@ -1026,5 +1027,5 @@ def test_the_quality_tab_tells_how_auto_chooses(app, window, monkeypatch):
     monkeypatch.setattr(w, "show_help", asked.append)
     why.linkActivated.emit("how")
     page, heading = HOW.split("#")
-    text = (Path(backend.__file__).parents[1] / "help" / page).read_text(encoding="utf-8").lower()
+    text = documents.text(page).lower()
     assert asked == [HOW] and "### " + heading.replace("-", " ") in text

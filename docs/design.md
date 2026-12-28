@@ -5,7 +5,7 @@ test bench. It is for people who want to change the code or know why it is the w
 
 * How to *use* it: the [user guide](user-guide.md).
 * What it does to a recording, explained without code, with the measured numbers and the papers:
-  [How it works](../src/planetary_stacker/help/how-it-works.md). That page is also in the program's Help. It is not repeated here.
+  [How it works](how-it-works.md). That page is also in the program's Help. It is not repeated here.
 * How to install it from source and run the tests: [development.md](development.md).
 
 ## Contents
@@ -155,7 +155,7 @@ src/planetary_stacker/
   animate/          choose.py, shots.py, steady.py, paint.py, make.py, pieces.py, text.py, save.py, opened.py
   night/            scan.py, groups.py, judge.py, plan.py, batch.py, state.py, watch.py, live.py, report.py, speed.py ...
   gui/              the window: main_window.py, session.py, backend.py, work.py, timeline.py, picture.py, tabs/ ...
-  help/             the user guide and "How it works", with their pictures: part of the program
+  help.py           finds the user guide and "How it works" for the Help window: in `docs/`, or packed with the download
   bench/            the test bench, and the lessons for the two networks (not in the download)
 ```
 
@@ -346,7 +346,7 @@ and found by itself. The user's recipes are small JSON files, kept with the tele
 ### The two networks
 
 Neither draws anything. How they were taught and how well they do is in
-[How it works](../src/planetary_stacker/help/how-it-works.md#12-the-two-trained-networks).
+[How it works](how-it-works.md#12-the-two-trained-networks).
 
 * **Ask the AI** (`ai.py`) gets 73 numbers about the stack, never the picture. It scores many settings and moves eight controls. Five networks
   have to agree. It holds back where they do not, where there is less than one point of 100 to win, and on stacks unlike those it has
@@ -382,7 +382,8 @@ the PNG carries them. A change that breaks this breaks a promise to the user, an
 
 ### Long recordings
 
-`long.py` cuts a recording of Jupiter, Saturn or Mars that lasts longer than twice the [rotation limit](../src/planetary_stacker/help/user-guide.md#6-how-to-record-for-the-best-result)
+`long.py` cuts a recording of Jupiter, Saturn or Mars that lasts longer than twice the
+[rotation limit](user-guide.md#6-how-to-record-for-the-best-result)
 into pieces of at most that limit. The pieces are stacked, turned to the middle and added up. This is `StackSettings.derotate = "auto"`, the default.
 
 | 20 simulated minutes of Jupiter | Points of 100, finished |
@@ -467,7 +468,7 @@ recording always comes first. The file is opened so that it can be renamed or de
 
 ## 12. Files
 
-The [user guide](../src/planetary_stacker/help/user-guide.md#7-the-files-it-writes) lists what is written for the user. The rules behind it, in
+The [user guide](user-guide.md#7-the-files-it-writes) lists what is written for the user. The rules behind it, in
 `io/save.py`: an existing file is never replaced (a free name is found), and a file is complete or not there at all (it is written under another
 name first).
 
@@ -604,7 +605,7 @@ reads, edits and posts.
 
 ## 18. Not done yet
 
-A list, not a promise. The limits that a user notices are in [How it works](../src/planetary_stacker/help/how-it-works.md#14-known-limits).
+A list, not a promise. The limits that a user notices are in [How it works](how-it-works.md#14-known-limits).
 
 | | What is missing |
 |---|---|

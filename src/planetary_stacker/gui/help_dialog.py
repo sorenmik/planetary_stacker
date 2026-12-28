@@ -1,5 +1,5 @@
 """The Help window (at the right end of the toolbar): the user guide, the keyboard shortcuts (F1; from `shortcuts`), how the
-program works, about the program, and the licences. The two documents are in the package (`help/`), and are drawn by the
+program works, about the program, and the licences. The two documents are in the `docs` folder, and are drawn by the
 imager's `doc_view`, so that they look and work as its own guide does: links, contents, back, find."""
 from __future__ import annotations
 

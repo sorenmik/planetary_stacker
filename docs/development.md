@@ -100,8 +100,8 @@ hour the first time.
 
 | File | For | Checked by a test |
 |---|---|---|
-| [help/user-guide.md](../src/planetary_stacker/help/user-guide.md) | Users. It is part of the program and shown in its Help | Yes: every name in **bold** must be in the window, and every control in its tab's chapter |
-| [help/how-it-works.md](../src/planetary_stacker/help/how-it-works.md) | Users who want to know why. Also in the Help | Links and pictures |
+| [user-guide.md](user-guide.md) | Users. The program shows it in its Help | Yes: every name in **bold** must be in the window, and every control in its tab's chapter |
+| [how-it-works.md](how-it-works.md) | Users who want to know why. Also in the Help | Links and pictures |
 | [design.md](design.md), this page, [releasing.md](releasing.md) | Developers | No |
 | [test-results](../test-results/README.md) | Everyone | No: measure again when the processing changes |
 | [CHANGELOG.md](../CHANGELOG.md) | Users. Its newest section becomes the text of the release | The release script wants it filled |
