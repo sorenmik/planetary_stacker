@@ -53,10 +53,17 @@ class Graph(QWidget):
 
     def __init__(self, height: int, tooltip: str, name: str) -> None:
         super().__init__()
-        self._h = height
+        self._h = self.least = height
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(name)
         tip(self, tooltip)
+
+    def set_height(self, height: int) -> None:
+        """As high as there is room for."""
+        height = max(self.least, height)
+        if height != self._h:
+            self._h = height
+            self.updateGeometry()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(300, self._h)
@@ -200,6 +207,7 @@ class SortedGraph(Graph):
             x = pt(u0, 0).x() + 8
             if x + fm.horizontalAdvance(text) > self.width() - 4:
                 x = pt(u0, 0).x() - 8 - fm.horizontalAdvance(text)
+            p.fillRect(QRectF(x - 3, a.top(), fm.horizontalAdvance(text) + 6, fm.height()), QColor(theme.BG))
             p.setPen(QColor(theme.TEXT))
             p.drawText(QPointF(x, a.top() + fm.ascent()), text)
 
@@ -212,7 +220,7 @@ class TimeGraph(Graph):
     B = 18
 
     def __init__(self) -> None:
-        super().__init__(68,
+        super().__init__(96,
                          "How sharp the frames were through the recording. Orange: used. Red: left out (a cloud, a torn "
                          "frame, the planet cut off). Blue: from before Record was pressed. Click or drag to look at a frame.",
                          "Quality through the recording")
@@ -270,6 +278,7 @@ class TimeGraph(Graph):
         high = np.bincount(at, self._q, bars) / count
         used = np.bincount(at, self._used, bars) / count
         bad = np.bincount(at, self._bad, bars) / count
+        high /= max(float(high.max()), 1e-6)  # (each is the average of many frames: together they use the whole height)
         w = a.width() / bars
         p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         red = QColor(theme.RECORDING)

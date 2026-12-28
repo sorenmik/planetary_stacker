@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
+from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -45,6 +46,12 @@ class Tab(QWidget):
         self.lay.setSpacing(0)
         self.build()
         self.lay.addStretch(1)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """No height: Qt would ask for what the texts need in a narrow column, and a tab that fits would scroll. The scroll area
+        asks for the height at its own width as well (heightForWidth), and that is the right one."""
+        s = super().minimumSizeHint()
+        return QSize(s.width(), 0) if self.hasHeightForWidth() else s
 
     def card(self, title: str) -> Card:
         c = Card(title)

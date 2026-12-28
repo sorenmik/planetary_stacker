@@ -6,6 +6,7 @@ import html
 import numpy as np
 from planetary_imager.bodies.info import fmt_duration
 from planetary_imager.gui import theme
+from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QGridLayout, QLabel
 
 from .. import backend
@@ -15,6 +16,7 @@ from ..widgets import Choice, button, note, small, tip
 from .base import Shown, Tab
 
 HOW = "how-it-works.md#how-auto-chooses-the-number-of-frames"
+HIGHEST = 300  # px, of a graph: they share the room that the window has, up to this
 AUTO_TIP = ("More frames take away noise, but they are less sharp, so they add blur.\n"
             "1. Every frame is measured: how much fine detail does it show? From that comes a first guess.\n"
             "2. Several stacks are made in one go, from about a quarter of the guess up to twice as many frames.\n"
@@ -98,6 +100,23 @@ class QualityTab(Tab):
         self.problems = note()
         self.known.add(self.problems)
 
+    # -- the graphs take the room that is left ------------------------------------------
+    def shown(self) -> None:
+        self.parentWidget().removeEventFilter(self)  # (never twice)
+        self.parentWidget().installEventFilter(self)
+        self._fit()
+
+    def eventFilter(self, _view, e) -> bool:  # noqa: N802
+        if e.type() == QEvent.Type.Resize:
+            self._fit()
+        return False
+
+    def _fit(self) -> None:
+        graphs, room = (self.sorted, self.through), self.parentWidget().size()
+        rest = self.heightForWidth(room.width()) - sum(g.sizeHint().height() for g in graphs)
+        for g in graphs:
+            g.set_height(min(HIGHEST, (room.height() - rest) // 2))
+
     # -- what the controls do ----------------------------------------------------------
     def _how(self, how: str) -> None:
         self._percent(None if how == "auto" else self._found() or 20.0)
@@ -176,6 +195,7 @@ class QualityTab(Tab):
         self.measure_b.setEnabled(p is not None and p.path is not None and not self.session.work.busy(f"measure {p.key}"))
         self.frames_b.setEnabled(p is not None and p.path is not None)
         self._facts()
+        self._fit()  # (the texts may have more or fewer lines now)
 
     def _mark(self, percent: float | None) -> None:
         p = self.piece

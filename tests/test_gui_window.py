@@ -1029,3 +1029,24 @@ def test_the_quality_tab_tells_how_auto_chooses(app, window, monkeypatch):
     page, heading = HOW.split("#")
     text = documents.text(page).lower()
     assert asked == [HOW] and "### " + heading.replace("-", " ") in text
+
+
+def test_the_graphs_of_the_quality_tab_use_the_room(app, window):
+    w, q = window, window.quality
+    bar = w._scroll[q].verticalScrollBar()
+    w.show_tab(q)
+    high = {}
+    for height in (1500, 1000, 640, 1000):
+        w.resize(1500, height)
+        app.processEvents()
+        pump(app, 0.1)
+        high[height] = q.sorted.height(), q.through.height()
+        assert q.sorted.height() == q.sorted.sizeHint().height() and q.through.height() == q.through.sizeHint().height()
+        if height >= 1000:  # it fits, and there is no more to scroll to
+            assert bar.maximum() == 0 and min(high[height]) > 150, (height, high)
+    assert high[1500] == (300, 300) and high[640][0] >= q.sorted.least and high[640][1] >= q.through.least >= 90
+    # shown again, or with another text: they fit as before
+    w.show_tab(w.stacking)
+    w.show_tab(q)
+    pump(app, 0.1)
+    assert (q.sorted.height(), q.through.height()) == high[1000] and bar.maximum() == 0
