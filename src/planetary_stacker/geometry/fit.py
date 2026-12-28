@@ -32,6 +32,7 @@ UNSURE = 1.2  # the imager's scale counts when the fit leaves not even this many
 PHASE_SHIFTS = 0.97  # with less of the disk lit than this, its middle is looked for by its horns and its limb
 BANDED = ("jupiter", "saturn")  # belts along the latitudes
 PHASE_TELLS_PX = 0.25  # the dark sliver of the phase must be this wide to say where the Sun is
+SETTLED = "Derotating two stacks of the night tells which it is, or say it on the Derotate tab."
 
 
 @dataclass
@@ -531,8 +532,7 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
         how["north"] = f"the rings pass in front of the globe on its {'south' if bv.sub_obs_lat > 0 else 'north'} side"
         how["mirrored"] = "given" if mirrored is not None else "not known"
         if mirrored is None:
-            notes.append("Whether the picture is mirrored cannot be told from one picture of Saturn. Two stacks of the night, or the "
-                         "imager's notes, settle it.")
+            notes.append(f"Whether the picture is mirrored cannot be told from one picture of Saturn. {SETTLED}")
     elif moons is not None and moons[1]:
         res.north_known, res.mirrored_known = True, True
         how["north"] = how["mirrored"] = "the places of the moons"
@@ -542,15 +542,14 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
         how["mirrored"] = "given"
     elif sun_side_known or moons is not None:
         how["north"] = how["mirrored"] = "half known from the phase" if sun_side_known else "half known from the moons"
-        other = "north is at the other end of the axis and it is mirrored" if flat_enough else "it is mirrored and the pole points elsewhere"
-        shown = "The phase shows where the Sun is" if sun_side_known else f"The moons show which way {name} turns"
-        notes.append(f"{shown}, so either north is as found and the picture is not mirrored, or {other}. "
-                     f"Two stacks of the night, or the imager's notes, settle it.")
+        shown = f"{name}'s phase fits" if sun_side_known else "The places of the moons fit"
+        notes.append(f"It is not certain which way north is: {shown} two cases, the picture as it is drawn, or a mirrored one with "
+                     f"{'north at the other end of the axis' if flat_enough else 'the pole elsewhere'}. {SETTLED}")
     else:
         how["north"] = how["mirrored"] = "not known"
         if banded or flat_enough:
             notes.append(f"Which end of {name}'s axis is north, and whether the picture is mirrored, cannot be told from one picture. "
-                         f"Two stacks of the night, or the imager's notes, settle it.")
+                         f"{SETTLED}")
         elif not free_pole:
             notes.append(f"Where {name}'s pole points cannot be told from this picture: its disk is round and fully lit.")
 
