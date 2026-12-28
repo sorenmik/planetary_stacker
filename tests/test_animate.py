@@ -411,6 +411,14 @@ def test_north_that_is_not_known_changes_no_other_picture(known):
         assert (turned[0] < 2) == got[0].mirrored
 
 
+def test_of_as_many_filters_the_first_is_animated():
+    from itertools import permutations
+    from types import SimpleNamespace
+    for order in permutations("RGB"):
+        some = [SimpleNamespace(body="jupiter", filter=f, time=T0 + 60 * i, notes=[]) for i, f in enumerate(order * 2)]
+        assert {f.filter for f in make._of_one_kind(some, [])[0]} == {order[0]}
+
+
 def test_play_order():
     s = AnimationSettings(fps=10)
     assert [i for i, _ in play_order(4, s)] == [0, 1, 2, 3, 2, 1]

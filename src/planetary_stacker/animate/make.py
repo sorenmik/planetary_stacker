@@ -570,7 +570,7 @@ def _of_one_kind(firsts: list[_First], notes: list[str]) -> tuple[list[_First], 
     body = bodies[0] if bodies else None
     filters = [f.filter for f in firsts]
     if len(set(filters)) > 1:  # red, green and blue one after another would flash
-        most = max(set(filters), key=filters.count)
+        most = max(dict.fromkeys(filters), key=filters.count)  # (of as many, the first that was recorded: no chance in it)
         rest = [f for f in firsts if f.filter == most]
         if len(rest) >= 2:
             notes.append(f"The recordings were made through different filters; only the {len(rest)} with "
