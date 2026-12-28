@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+import threading
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -32,7 +33,8 @@ SURE_KM = 0.6  # a mosaic is bent back only when it is further than this from th
 
 _maps = None
 _heights: tuple[np.ndarray, float] | None = None
-_looked = False
+_damaged: set[tuple[Path, int]] = set()  # files that cannot be read, with their time: not tried again and again
+_loading = threading.Lock()
 
 
 def _places() -> list[Path]:
@@ -47,22 +49,29 @@ def _places() -> list[Path]:
 
 
 def moon_maps():
-    """The imager's LunarMaps, or None when they are not on this computer. Nothing is downloaded."""
-    global _maps, _heights, _looked
-    if _maps is not None or _looked:
-        return _maps
-    _looked = True
-    from planetary_imager.lunar import maps
-    for p in _places():
-        try:
-            if p.is_file():
-                _maps = maps._load(p)  # (the public way, maps.get, looks in fewer places and deletes a damaged file)
+    """The imager's LunarMaps, or None when they are not on this computer. Nothing is downloaded. While there are none it looks
+    again each time: the user may have fetched them with the imager in the meantime."""
+    global _maps, _heights
+    with _loading:
+        if _maps is not None:
+            return _maps
+        from planetary_imager.lunar import maps
+        for p in _places():
+            try:
+                file = p, p.stat().st_mtime_ns
+            except OSError:  # (not there)
+                continue
+            if file in _damaged:
+                continue
+            try:
+                found = maps._load(p)  # (the public way, maps.get, looks in fewer places and deletes a damaged file)
                 _, dem, _, ppd = maps.read(p)
                 _heights = (cv2.GaussianBlur(dem, (0, 0), 0.7 * ppd), ppd)  # (over about 40 km: a patch)
+                _maps = found
                 break
-        except Exception:  # noqa: BLE001 (a damaged file: as if it were not there)
-            _maps = None
-    return _maps
+            except Exception:  # noqa: BLE001 (a damaged file: as if it were not there)
+                _damaged.add(file)
+        return _maps
 
 
 def _height_km(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:

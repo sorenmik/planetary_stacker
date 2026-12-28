@@ -16,7 +16,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 2 |
 | F: sharpening, colour, the Sun | 16 | 16 |
-| A: animations and mosaics | 17 | 6 |
+| A: animations and mosaics | 17 | 7 |
 | G: geometry, recordings and files | 12 | 4 |
 | V: the window's code | 19 | 0 |
 
@@ -127,7 +127,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | A3 | Medium | Two recordings of a planet hours apart, or several with the same long gaps, are filled in with invented rotation, without a word | done |
 | A4 | Medium | An animation of the Moon or the Sun fills the hours between two nights with thousands of pictures | done |
 | A5 | Medium | Two mosaics chosen together lose tiles: the same number is taken for the same tile | done |
-| A6 | Medium | After the Moon's maps have been fetched, the program says that they are missing until it is started again | open |
+| A6 | Medium | After the Moon's maps have been fetched, the program says that they are missing until it is started again | done |
 | A7 | Medium | For the Moon the Animate tab says 10 pictures, and 37 are made | done |
 | A8 | Medium | An animation saved as APNG is shown as a still picture | open |
 | A9 | Medium | A large mosaic does not look at how much memory is free | open |

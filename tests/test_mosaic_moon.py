@@ -1,6 +1,7 @@
 """The Moon's map under a mosaic, names and grid, the light at the edge of night, and finishing in blocks."""
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from datetime import datetime, timezone
 
@@ -76,6 +77,29 @@ def test_without_maps_neighbours_are_enough(monkeypatch):
     assert m.frame is None and sum(p.state == "placed" for p in m.placed) == 3
     assert any("maps are not on this computer" in n for n in m.notes)
     assert moon_overlay(m.stack) is None
+
+
+def test_maps_that_are_fetched_later_are_found(monkeypatch, tmp_path):
+    from planetary_imager.lunar import maps
+    file, tried = tmp_path / "maps", []
+
+    def load(p):
+        tried.append(p)
+        if p.read_text() != "whole":
+            raise ValueError("damaged")
+        return "the maps"
+
+    monkeypatch.setattr(moonmap, "_places", lambda: [file])
+    monkeypatch.setattr(moonmap, "_maps", None)
+    monkeypatch.setattr(moonmap, "_heights", None)
+    monkeypatch.setattr(maps, "_load", load)
+    monkeypatch.setattr(maps, "read", lambda _p: (None, np.zeros((8, 16), np.float32), None, 1.0))
+    assert moonmap.moon_maps() is None
+    file.write_text("half")
+    assert moonmap.moon_maps() is None and moonmap.moon_maps() is None and len(tried) == 1  # (a damaged one is read once)
+    file.write_text("whole")
+    os.utime(file, (2e9, 2e9))
+    assert moonmap.moon_maps() == "the maps" == moonmap.moon_maps() and len(tried) == 2
 
 
 def test_names_grid_and_scale():
