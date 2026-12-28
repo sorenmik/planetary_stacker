@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QGridLayout, QSpinBox
 
 from .. import backend
 from ..picture import Marks
-from ..widgets import button, check, combo, note, pick, small, tick, tip
+from ..widgets import Card, button, check, combo, note, pick, small, tick, tip
 from .base import Shown, Tab
 
 SIZES = (("As large as the pictures", 0), ("At most 1080 px", 1080), ("At most 720 px", 720), ("At most 480 px", 480))
@@ -30,7 +30,7 @@ class AnimateTab(Tab):
     def build(self) -> None:
         s = self.settings
         self._one, self._one_for = None, ()  # what the user chose at "Source", and for which recordings; None: found by itself
-        c = self.card("Frames")
+        c = self.frames = self.card("Frames")
         self.source = combo(FROM, "Several recordings: the chosen ones, or all of this object. Each gives one frame.\nOne "
                                   "long recording: the one in the picture is split into pieces, and each gives one frame.",
                             self._from)
@@ -232,6 +232,8 @@ class AnimateTab(Tab):
             self.what.setText(f"<b>{n} recordings, {backend.hm(first)} – {backend.hm(last)}</b> <span style='color:#8a8a8a'>"
                               f"(drag on the timeline)</span>" if n > 1 else
                               "Drag over at least two recordings on the timeline, or choose “One long recording”.")
+        for c in self.findChildren(Card):  # (first of all: a button in a card that is off counts as off)
+            c.setEnabled(c is self.frames or n > 1 or film is not None)
         pick(self.source, one is not None)
         for w in self.piece_row:
             w.setEnabled(one is not None)

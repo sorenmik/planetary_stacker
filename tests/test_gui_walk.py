@@ -175,6 +175,22 @@ def test_a_failed_opening_is_forgotten_with_the_next_folder(app, window, tmp_pat
     assert "this did not work" not in w.line.line.text
 
 
+def test_the_animate_tab_is_grey_when_there_is_nothing_to_animate(app, window, master, tmp_path):
+    from planetary_stacker.gui.widgets import Card
+    w, tab = window, window.animate
+
+    def usable() -> list[bool]:
+        w.show_tab(tab)
+        return [c.isEnabled() for c in tab.findChildren(Card)]
+
+    assert all(usable())
+    (tmp_path / "Jupiter").mkdir()
+    shutil.copy(next(master.glob("*.ser")), tmp_path / "Jupiter" / "one.ser")
+    w.open_paths([str(tmp_path / "Jupiter")])
+    assert ready(app, w) and len(w.session.order) == 1
+    assert sum(usable()) == 1 and tab.frames.isEnabled() and "at least two recordings" in tab.what.text()
+
+
 def test_a_folder_opens_on_the_night_that_has_a_time(app, night):
     old = time.time() - 3600
     for name in ("broken-a.ser", "broken-b.ser"):

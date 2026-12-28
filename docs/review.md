@@ -12,7 +12,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | Part | Findings | Done |
 |---|---|---|
-| W: using the window | 26 | 19 |
+| W: using the window | 26 | 20 |
 | B: batch, command line, release | 17 | 4 |
 | C: measuring and stacking | 15 | 0 |
 | F: sharpening, colour, the Sun | 16 | 0 |
@@ -42,7 +42,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W16 | Low | The red line about a folder that could not be opened stays when the next folder is opened and holds only recordings that are still being made | done |
 | W17 | Low | The timeline and the batch's table show the raw, bluish frame also when the picture is finished | open |
 | W18 | Low | Texts that are cut off: "measured on the limb a…" on the Sharpen tab, "1 recordin" in the list of nights | done |
-| W19 | Low | The Animate tab looks usable when nothing can be animated. The Mosaic tab turns grey in that case | open |
+| W19 | Low | The Animate tab looks usable when nothing can be animated. The Mosaic tab turns grey in that case | done |
 | W20 | Low | "The phase shows where the Sun is, so either north is as found and the picture is not mirrored, or …" is hard to understand | done |
 | W21 | Low | **Change it …** in the viewer does not say what happens, and the timeline's row **Made of them** does not say what is in it | done |
 | W22 | Low | The Stack tab says that flats and darks "are looked for when the recording is stacked" also after it has been stacked without one | done |
