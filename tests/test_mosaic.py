@@ -112,6 +112,21 @@ def test_better_try_is_used_and_the_missing_tile_told(goal, joined):
     assert json.dumps(joined.stack.info)
 
 
+@pytest.mark.parametrize("plans", [(5, 3), (4, 4)])
+def test_two_mosaics_joined_together_lose_no_tile(moon, plans):
+    """The upper and the lower half of the Moon, each with a list of its own: tile 2 of one is not tile 2 of the other."""
+    t = make_trial(moon, 620, 440)
+    order = sorted(range(len(t.tiles)), key=lambda k: (t.true[k].row, t.true[k].col))
+    above, below = order[:plans[0]], order[plans[0]:sum(plans)]
+    tiles = []
+    for part in (above, below):
+        for n, k in enumerate(part):
+            t.tiles[k].meta.put("mosaic_tile", f"{n + 1}/{len(part)}", "imager")
+            tiles.append(t.tiles[k])
+    m = make.join(tiles, None, PLAIN)
+    assert [p.state for p in m.placed] == ["placed"] * sum(plans) and "twice" not in " ".join(m.notes)
+
+
 def test_what_is_missing_is_black_with_no_weight(joined):
     s = joined.stack
     hole = s.weight <= 0

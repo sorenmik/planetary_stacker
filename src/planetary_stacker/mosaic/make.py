@@ -26,7 +26,7 @@ from ..jobs import Job
 from ..model import Meta, Stack, StackSettings, Value
 from .blend import SeamCheck, Seams, Source, blend, check_seams, lay_seams
 from .light import Evened, even_out
-from .place import Hint, Look, Place, Placing, look_at, place_tiles
+from .place import Hint, Look, Place, Placing, _features, _overlap, _recognise, look_at, place_tiles
 
 log = logging.getLogger(__name__)
 LIST = re.compile(r"mosaic-.*-tiles\.json$", re.I)
@@ -136,13 +136,15 @@ def join(tiles: Sequence[Stack], hints: dict | None = None, options: MosaicOptio
     if len({s.image.ndim for s in tiles}) > 1:
         raise ValueError("Some of the tiles are in colour and some are not: join them separately")
     notes: list[str] = []
-    numbers = [_number(s) for s in tiles]
+    numbers, plans = [_number(s) for s in tiles], [_plan(s) for s in tiles]
     listed = {int(t["index"]) + 1: t for t in (hints or {}).get("tiles", []) if t.get("index") is not None}
     job.step(0.0, "Looking at the tiles")
     looks = [look_at(s) for s in tiles]
-    chosen, tries = _choose_tries(tiles, looks, numbers, listed, opt, notes)
+    chosen, tries = _choose_tries(tiles, looks, numbers, plans, opt, notes)
     grow = _grown(tiles, hints)
-    near = [_hint(listed.get(numbers[k]), grow) if listed else None for k in chosen]
+    # (the list says nothing about the tiles of another plan)
+    in_list = [n if p in (None, len(listed)) else None for n, p in zip(numbers, plans)]
+    near = [_hint(listed.get(in_list[k]), grow) if listed else None for k in chosen]
     placing = place_tiles([looks[k] for k in chosen], near, job.part(0.02, 0.35), opt.bend, opt.workers)
     names = [str(numbers[k] or k + 1) for k in chosen]
     frame = None
@@ -183,7 +185,7 @@ def join(tiles: Sequence[Stack], hints: dict | None = None, options: MosaicOptio
     placed = _report([tiles[k] for k in chosen], chosen, names, placing, light, seams, on, notes)
     placed += [PlacedTile(numbers[k] or k + 1, None, "other try", k, note="Another recording of this tile was better")
                for k in tries]
-    placed += _gaps(listed, numbers, placing, chosen, done.weight, notes, grow)
+    placed += _gaps(listed, in_list, placing, chosen, done.weight, notes, grow)
     placed.sort(key=lambda t: (t.number, t.state == "other try"))
     stack = _as_stack(tiles, [chosen[k] for k in on], done, placing, sources, seams)
     if turned is not None:  # (north is up now, and a mirrored picture is mirrored back)
@@ -213,6 +215,12 @@ def _number(s: Stack) -> int | None:
         return None
 
 
+def _plan(s: Stack) -> int | None:
+    """How many tiles its plan has: 17 of "3/17"."""
+    n = str(s.meta.get_value("mosaic_tile") or "").partition("/")[2]
+    return int(n) if n.isdecimal() else None
+
+
 def _grown(tiles: Sequence[Stack], hints: dict | None) -> float:
     """How many px of the stacks one px of the list is (the list counts the camera's px; the stacks may be enlarged)."""
     w, h = (hints or {}).get("tile_w"), (hints or {}).get("tile_h")
@@ -233,16 +241,15 @@ def _hint(t: dict | None, grow: float = 1.0) -> Hint | None:
     return Hint(grow * float(x), grow * float(y), float(t.get("rotation_deg") or 0.0), t.get("status") in ("done", "missing"))
 
 
-def _choose_tries(tiles, looks: list[Look], numbers, listed: dict, opt: MosaicOptions,
+def _choose_tries(tiles, looks: list[Look], numbers, plans, opt: MosaicOptions,
                   notes: list[str]) -> tuple[list[int], list[int]]:
     """Of a tile that was recorded more than once, the better one: (in use, left out)."""
-    groups: dict[int, list[int]] = {}
+    groups: dict[tuple, list[int]] = {}
     for k, n in enumerate(numbers):
         if n is not None:
-            groups.setdefault(n, []).append(k)
-    # (numbers that repeat for another reason, two mosaics or two plans mixed, are not tries of the same tile)
+            groups.setdefault((n, plans[k]), []).append(k)
     out: list[int] = []
-    for n, ks in groups.items():
+    for n, ks in [(n, ks) for (n, _), same in groups.items() if len(same) > 1 for ks in _same_ground(same, looks)]:
         if len(ks) < 2:
             continue
         ks.sort(key=lambda k: tiles[k].time or 0)
@@ -266,6 +273,26 @@ def _choose_tries(tiles, looks: list[Look], numbers, listed: dict, opt: MosaicOp
         notes.append(f"Tile {n} was recorded {times}: the {name} is used, {why}.")
         out += [k for k in ks if k != best]
     return [k for k in range(len(tiles)) if k not in out], out
+
+
+def _same_ground(ks: list[int], looks: list[Look]) -> list[list[int]]:
+    """Recordings with the same number, by what they show: those of two mosaics are not tries of the same tile."""
+    craters = {k: _features(looks[k]) for k in ks}
+    light = {k: float(np.percentile(looks[k].lum, 95)) for k in ks}
+
+    def tries(a: int, b: int) -> bool:
+        found = _recognise(craters[a], craters[b])
+        if found is None:  # behind clouds, or hardly anything on it: then the number counts
+            return min(len(craters[a][0]), len(craters[b][0])) < 100 or min(light[a], light[b]) < 0.7 * max(light[a], light[b])
+        return _overlap(Place(np.eye(2, 3), looks[a].size), Place(found[2], looks[b].size)) > 0.7
+    out: list[list[int]] = []
+    for k in ks:
+        there = next((some for some in out if any(tries(a, k) for a in some)), None)
+        if there is None:
+            out.append([k])
+        else:
+            there.append(k)
+    return out
 
 
 def _quality(s: Stack, v: Look) -> tuple[float, float]:
