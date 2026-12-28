@@ -41,12 +41,15 @@ def make_app():
     from planetary_imager.gui import theme
     from PySide6.QtWidgets import QApplication
 
+    from .widgets import MORE_STYLE
+
     # the program works in threads of its own; splitting small operations over all cores costs more than it saves
     cv2.setNumThreads(2)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("Planetary Stacker")
     if not app.property("themed"):  # (again would mean: every widget there is gets its style anew)
         theme.apply(app)
+        app.setStyleSheet(app.styleSheet() + MORE_STYLE)
         app.setProperty("themed", True)
     return app
 

@@ -223,7 +223,8 @@ these tabs. It is only for looking: the settings count for all of them, and what
 
 ### Mosaic
 
-Several pictures of the Moon or the Sun become one large one.
+Several pictures of the Moon or the Sun become one large one. A planet fits into one picture: with a planet in the picture
+everything on this tab is grey.
 
 * **Tiles**: **Mosaic** chooses between the mosaics of the night. Planetary Imager writes a list of the tiles, and the program
   uses it. Without a list, choose the recordings of the tiles on the timeline. A tile that was recorded twice, because of clouds

@@ -8,7 +8,7 @@ from planetary_imager.gui import theme
 from .. import backend
 from ..moon import MoonCard
 from ..picture import AXIS, FOUND, Marks, Tile
-from ..widgets import button, check, combo, note, pick, small
+from ..widgets import Card, button, check, combo, note, pick, row, small
 from .base import Shown, Tab
 
 
@@ -21,6 +21,10 @@ class MosaicTab(Tab):
         return self.piece is None or self.piece.kind != "mosaic"  # (a mosaic has the room of the timeline too)
 
     def build(self) -> None:
+        self.no_need = note("", muted=False)
+        top = row(self.no_need, stretch=(1,))
+        top.setContentsMargins(4, 16, 4, 0)
+        self.lay.addLayout(top)
         c = self.card("Tiles")
         self.which = combo((), "Which mosaic of this night.", lambda _: self.refresh())
         self.which_label = c.field("Mosaic", self.which)
@@ -96,7 +100,23 @@ class MosaicTab(Tab):
         self.session.make_mosaic(m, some, even=self.even.isChecked(), seams=self.seams.isChecked(), bend=self.place.isChecked(),
                                  on_map=self.on_map.isChecked(), north_up=self.north.isChecked())
 
+    def _planet(self) -> str:
+        """The name of what is chosen when it is a planet: that fits into one picture, and there is nothing to join. "": there
+        may be, with the Moon, the Sun, something that is not known, or a mosaic that is there already."""
+        some = self.session.chosen_pieces() or [p for p in [self.piece] if p is not None]
+        if (not some or self._mosaics() or self._made() is not None
+                or any(p.kind == "mosaic" or p.object in (None, "", "moon", "sun") for p in some)):
+            return ""
+        return backend.body_name(some[0].object) or "This object"
+
     def refresh(self) -> None:
+        planet = self._planet()
+        self.no_need.setText(f"<b>{html.escape(planet)}</b> needs no mosaic: a planet fits into one picture. Mosaics are for the "
+                             "Moon and the Sun." if planet else "")
+        self.no_need.setVisible(bool(planet))
+        self.tiles.setVisible(not planet)
+        for c in self.findChildren(Card):  # (first of all: a button in a card that is off counts as off)
+            c.setEnabled(not planet)
         all_ = self._mosaics()
         names = [f"{backend.body_name(m.items[0].object) or 'Mosaic'} {backend.hm(m.items[0].start)}, {len(m.tiles)} tiles"
                  if m.items else "Mosaic" for m in all_]

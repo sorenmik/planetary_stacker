@@ -15,6 +15,14 @@ from PySide6.QtWidgets import (
 )
 
 LABEL_W = 92  # px: the labels of all forms, so that the fields of all cards start in one line
+OFF = "#5c5650"  # what cannot be used now, as on the imager's buttons
+# What the imager's theme has no look for: a checkbox, a card's title and a text that cannot be used now
+MORE_STYLE = f"""
+QCheckBox::indicator:disabled {{ border-color: #3a342e; }}
+QCheckBox::indicator:checked:disabled {{ background: #3a342e; border-color: #3a342e; }}
+QGroupBox::title:disabled {{ color: {OFF}; }}
+QLabel:disabled {{ color: {OFF}; }}
+"""
 OK_GREEN, BAD_RED, SKY = "#7ccf80", "#ff9d9d", "#5b8fb0"  # found / problem / look back and the planet's height
 
 
@@ -81,6 +89,7 @@ def note(text: str = "", muted: bool = True, colour: str = "") -> QLabel:
     colour = colour or (theme.MUTED if muted else "")
     if colour:
         style(lab, "note", f"color: {colour};")
+        lab.setStyleSheet(lab.styleSheet() + f" #note:disabled {{ color: {OFF}; }}")
     p = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
     p.setHeightForWidth(True)
     lab.setSizePolicy(p)

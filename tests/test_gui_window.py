@@ -1169,3 +1169,38 @@ def test_look_at_the_frames_in_which_the_light_jumped(app, window):
     w.escape()
     assert w.frame is None and w.frame_order() == "time" == q.order.value()
     assert bar.text.text() == f"{s.current.info.frames} frames"
+
+
+def test_the_mosaic_tab_is_grey_for_a_planet(app, window):
+    from planetary_stacker.gui.widgets import Card
+    w, s = window, window.session
+    w.show_tab(w.mosaic)
+    tab = w.mosaic
+    boxes = (tab.show_them, tab.show_seams, tab.even, tab.seams, tab.place, tab.north, tab.go)
+
+    def off():
+        cards = [c.isEnabled() for c in tab.findChildren(Card)]
+        assert len(cards) == 5 and len(set(cards)) == 1
+        assert tab.no_need.isVisibleTo(tab) != cards[0] and tab.tiles.isVisibleTo(tab) == cards[0]
+        return not cards[0]
+
+    assert s.current.object == "jupiter" and off() and not any(b.isEnabled() for b in boxes)
+    assert "Jupiter" in tab.no_need.text() and "needs no mosaic" in tab.no_need.text()
+    s.choose(s.order[:3])  # (several recordings of a planet are no tiles either)
+    pump(app, 0.2)
+    assert off() and not tab.go.isEnabled()
+    # the Moon, the Sun, and what nobody knows: as before
+    for body in ("moon", "sun", None):
+        for p in s.pieces.values():
+            p.object = body
+        tab.refresh()
+        assert not off() and all(b.isEnabled() for b in boxes), body
+    # a mosaic that is there can be shown again, whatever is in the picture
+    for p in s.pieces.values():
+        p.object = "jupiter"
+    tab.refresh()
+    assert off()
+    s.current.kind = "mosaic"
+    tab.refresh()
+    assert not off()
+    s.current.kind = "recording"
