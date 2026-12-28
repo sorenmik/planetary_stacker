@@ -992,7 +992,7 @@ def test_stopped_in_the_middle_and_started_again(folder, fakes):
     report, events = run(folder, job=job)
     assert report.stopped and len(report.made) == 2 and events[-1].kind == "end" and "Stopped" in report.as_text()
     assert sum("Stopped" in line for e in events for line in str(e).splitlines()) == 1  # one line for one stop
-    assert str(events[-1]) == "Stopped: 2 pieces of work finished in a minute. The next run goes on from here"
+    assert re.fullmatch(r"Stopped: 2 pieces of work finished in \d+ s\. The next run goes on from here", str(events[-1]))
     assert not (folder / "stacked" / LOCK).exists() and State(folder / "stacked").working is None
     fakes.on_stack = lambda path: None
     report, _ = run(folder)

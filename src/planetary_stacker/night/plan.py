@@ -724,8 +724,8 @@ def size_text(b: float) -> str:
 
 
 def time_text(s: float) -> str:
-    if s < 60:
-        return "a minute"
+    if s < 59.5:
+        return f"{max(1, round(s))} s"
     m = round(s / 60)
     return f"{m} min" if m < 60 else f"{m // 60} h {m % 60:02d} min"
 
