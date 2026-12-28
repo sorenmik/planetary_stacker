@@ -1257,8 +1257,8 @@ class MainWindow(QMainWindow):
         self.say(f"Done again: {what}" if what else "Nothing to redo")
 
     def _buttons(self) -> None:
-        t = self.work.now()
-        now = t is not None and not t.key.startswith("measure ")  # (measuring is not in the way: Esc stops it)
+        # (measuring is not in the way, Esc stops it; but what was asked for may wait behind it)
+        now = any(not t.quiet and not t.key.startswith("measure ") for t in self.work.long_tasks())
         for a in self._run_actions:
             a.setVisible(not now)
         self._stop_action.setVisible(now)

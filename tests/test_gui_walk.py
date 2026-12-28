@@ -42,6 +42,37 @@ def test_this_one_and_whole_night_stay_while_a_recording_is_measured_by_itself(a
     assert ready(app, w)
 
 
+def test_stop_takes_their_place_at_once_also_while_a_recording_is_measured(app, window, monkeypatch):
+    from planetary_stacker.gui import backend
+    w, go, measured = window, threading.Event(), []
+
+    def slow(_rec, _settings, job):
+        while not go.wait(0.01):
+            job.step(0.5)  # (this is where it can be stopped)
+        measured.append(1)
+        raise ValueError("enough")
+
+    def shown() -> tuple[bool, bool]:
+        return w._stop_action.isVisible(), any(a.isVisible() for a in w._run_actions)
+
+    monkeypatch.setattr(backend, "analyse", slow)
+    p = w.session.current
+    w.session.measure(p, quiet=True)
+    assert pump(app, 1, lambda: w.work.now() is not None and w.work.now().at == 0.5) and shown() == (False, True)
+    w.this_b.click()  # it waits behind the measuring, and uses it
+    assert shown() == (True, False) and w.work.busy(f"measure {p.key}") and w.work.waiting() == 1
+    w.stop()
+    assert ready(app, w) and shown() == (False, True) and not measured
+    w.session.measure(p, quiet=True)
+    assert pump(app, 1, lambda: w.work.now() is not None and w.work.now().at == 0.5)
+    w.night_run_b.click()  # the batch measures for itself: the measuring is given up, and it begins
+    assert shown() == (True, False)
+    assert pump(app, 1, lambda: w.work.now() is not None and w.work.now().key == "night" and w.work.now().state == "running")
+    assert not measured and "this did not work" not in w.line.line.text
+    w.stop()
+    assert ready(app, w) and shown() == (False, True) and not w.session.running
+
+
 def test_a_save_that_fails_keeps_the_picture(app, window, tmp_path):
     w = window
     (tmp_path / "a file").write_text("x")

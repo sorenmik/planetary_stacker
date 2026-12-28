@@ -1141,6 +1141,9 @@ class Session(QObject):
                 ended(well[0])
 
         self.running = True
+        for t in self.work.long_tasks():
+            if t.key.startswith("measure "):  # (the batch measures for itself: it need not wait for this)
+                self.work.stop(t.key)
         self.work.start("Batch", run, done, lambda text: self.told.emit("⚠ " + text), at_end, key="night")
         self.plan_changed.emit()
 
