@@ -15,7 +15,7 @@ from test_night import iso
 
 from planetary_stacker import pipeline
 from planetary_stacker.jobs import Job
-from planetary_stacker.model import Stack
+from planetary_stacker.model import FinishSettings, Picture, Stack
 from planetary_stacker.night.batch import run_plan
 from planetary_stacker.night.plan import WORK, Options, make_plan
 from planetary_stacker.night.scan import scan_folder
@@ -162,7 +162,7 @@ def test_a_recording_stacked_alone_is_looked_at_too(monkeypatch, tmp_path):
     disk = np.where(np.hypot(y - 40, x - 40) < 25, 1.0, 0.02).astype(np.float32)
     white = Stack(disk, disk, disk, np.ones_like(disk), black=0.02)
     monkeypatch.setattr(pipeline, "stack_file", lambda *_a, **_k: (white, ["something else"]))
-    monkeypatch.setattr(pipeline, "finish_stack", lambda *_a, **_k: None)
+    monkeypatch.setattr(pipeline, "finish_stack", lambda *_a, **_k: Picture(disk, FinishSettings()))
     monkeypatch.setattr(pipeline, "write_results", lambda *_a, **_k: None)
     made = pipeline.process_recording(tmp_path / "a.ser", Recipe("a"))
     assert made.notes[0].startswith("100 % of the disk is over-exposed") and made.notes[1:] == ["something else"]

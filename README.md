@@ -23,6 +23,9 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
 * **Sharpens by itself, as far as the detail is real.** Every stack is made twice, from two halves of the frames. What both halves
   show is detail and is sharpened. What only one shows is noise and is left alone. One slider makes it softer or sharper, *Choose by
   eye* shows six versions to click on, and by hand there are deconvolution and layers as in RegiStax.
+* **An AI that sets the controls, and nothing else.** Press *Ask the AI*, and a small network looks at the stack and puts sharpness, blur,
+  noise, contrast, colours and brightness where it thinks they are best. It never touches the picture: every number can be read, changed
+  and copied, and whoever sets the same numbers by hand gets the same picture, bit for bit.
 * **A clean edge**: no bright or dark ring around the planet.
 * **Turns the planet back.** Jupiter turns visibly within two minutes. Several recordings, also through red, green and blue filters,
   are turned to one moment and added up.
@@ -34,8 +37,9 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
   page about the night. Stop at any time: it goes on from there. It can also stack live, while the imager records.
 * **Without the window**: `planetary-stacker night FOLDER` and seven more commands.
 
-Your recordings are only read: never changed, moved or deleted. There is no trained network in it that knows how a planet should
-look, so nothing is painted in. How close the pictures come to the truth is
+Your recordings are only read: never changed, moved or deleted. Nothing is painted in: no network in it draws. One sets the controls,
+when you ask it to; another, an option that is off, tells noise from detail and can only take away. Both learned from simulated planets,
+run on your computer and send nothing. How close the pictures come to the truth is
 [measured on simulated recordings](test-results/README.md).
 
 **No recordings yet?** Press **Try it with a simulated night** in the window, or run `planetary-stacker try FOLDER`.

@@ -51,7 +51,7 @@ def stack(a: argparse.Namespace) -> int:
     for path in _files(a.files, lights=True):
         progress = Progress(path.name, quiet=a.quiet or a.json)
         try:
-            m = pipeline.process_recording(path, _recipe(a, path), a.out, Job(progress), keep=_keep(a))
+            m = pipeline.process_recording(path, _recipe(a, path), a.out, Job(progress), keep=_keep(a), ai=a.ai)
         except (ValueError, OSError) as e:  # (one recording that cannot be used does not stop the others)
             if progress.quiet:  # (that is told all the same)
                 print(f"{path.name}: failed: {e}", file=sys.stderr, flush=True)
@@ -84,10 +84,12 @@ def finish(a: argparse.Namespace) -> int:
     from .io import save
     for path in _files(a.files, made=True):
         st, recipe, _ = pipeline.open_project(path)
-        settings = _changed(recipe.finish, a.finish)
-        pic = pipeline.finish_stack(st, settings)
-        out = save.save_picture(Path(a.out or path.parent) / f"{pipeline.name_of(path)}.png", pic.image, bits=16, meta=st.meta)
+        pic, _, notes = pipeline.finished(st, replace(recipe, finish=_changed(recipe.finish, a.finish)), a.ai)
+        out = save.save_picture(Path(a.out or path.parent) / f"{pipeline.name_of(path)}.png", pic.image, bits=16, meta=st.meta,
+                                made=pic.settings)
         print(out)
+        for n in notes:
+            print(f"  ! {n}")
     return 0
 
 
@@ -111,8 +113,9 @@ def derotate(a: argparse.Namespace) -> int:
         recipe = recipe or r
         stacks.append(s)
     joined = turn_together(stacks, job=job.part(0.9, 0.97))
-    picture = pipeline.finish_stack(joined, _changed(recipe.finish, a.finish))
-    made = pipeline.Made(paths, joined, picture, notes=list(joined.info.get("notes", [])))
+    recipe = replace(recipe, finish=_changed(recipe.finish, a.finish))
+    picture, recipe, notes = pipeline.finished(joined, recipe, a.ai)
+    made = pipeline.Made(paths, joined, picture, notes=list(joined.info.get("notes", [])) + notes)
     from .io.save import winjupos_name
     stem = winjupos_name(joined.time, joined.meta.get_value("object") or "planet", "derotated")
     pipeline.write_results(made, recipe, Path(a.out) if a.out else pipeline.results_folder(paths[0]), stem, _keep(a))
@@ -139,6 +142,7 @@ def night(a: argparse.Namespace) -> int:
         options.results = str(a.out)
     if a.only_picture:
         options.keep = "pictures"
+    options.ai = a.ai
     options = _changed(options, a.set, NIGHT_SETTINGS)
     AnimationSettings.from_window(options).check()  # (a wrong word is told now, not at the end of the night)
     plan = make_plan(found, options)
@@ -176,7 +180,7 @@ def mosaic(a: argparse.Namespace) -> int:
     """Tiles of the Moon or the Sun to one picture: recordings, stacks, or the imager's tiles.json."""
     from .mosaic.make import make_mosaic
     progress = Progress("mosaic", quiet=a.quiet)
-    made = make_mosaic(_files(a.files, also=(".json",)), a.out, Job(progress))
+    made = make_mosaic(_files(a.files, also=(".json",)), a.out, Job(progress), MosaicOptions(ai=a.ai))
     progress.end("done")
     for f in made.files.values():
         print(f"  {f}")
@@ -230,6 +234,11 @@ def add_commands(sub) -> None:
             p.add_argument("--stack-set", dest="stack_set", action="append", default=[], metavar="NAME=VALUE",
                            help=_names(StackSettings))
         p.add_argument("--set", dest="finish", action="append", default=[], metavar="NAME=VALUE", help=_names(FinishSettings))
+        ask_ai(p)
+
+    def ask_ai(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--ai", action="store_true", help="let the AI set the controls. It never touches the picture: it says "
+                                                         "which settings make the same picture again")
 
     p = command("info", "recordings (.ser, .avi) or folders")
     p.add_argument("--json", action="store_true", help="for other programs")
@@ -245,6 +254,7 @@ def add_commands(sub) -> None:
     p = command("night", None)
     p.add_argument("folder", metavar="FOLDER", help="the folder with the night's recordings")
     results(p)
+    ask_ai(p)
     p.add_argument("--dry-run", action="store_true", help="only show what would be made")
     p.add_argument("--watch", action="store_true", help="keep looking for new recordings and process them")
     p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
@@ -254,8 +264,8 @@ def add_commands(sub) -> None:
     results(p, more=False)
     p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                    help="settings of the animation, for example seconds=5")
-    p = command("mosaic", "recordings or stacks of the tiles, or the imager's tiles.json")
-    results(p, more=False)
+    p = command("mosaic", "recordings or stacks (.stacker, .tif, .png, .fits) of the tiles, or the imager's tiles.json")
+    results(p, more=False), ask_ai(p)
     p = command("try", None)
     p.add_argument("folder", nargs="?", metavar="FOLDER", help="where to put it (else: the program's own folder)")
 

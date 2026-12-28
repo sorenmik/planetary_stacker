@@ -103,9 +103,9 @@ This is the whole way once, with Jupiter. You can stop at any step and have a go
    direction of north from the files, and shows the recordings on the timeline. Red blocks had a problem.
 2. **Stack one.** Click a good recording: one where the orange line is low. Press **▶ This one**. The best frames are found,
    laid on each other and added up. The result is sharpened as far as its detail is real.
-3. **Make it yours.** On the **Sharpen** tab, move the slider between softer and sharper. Or press **Choose by eye…**: six
-   versions appear beside each other. Click the one you like, then press the button that takes it ("Use number 2"). Every
-   change is shown at once and can be undone.
+3. **Make it yours.** On the **Sharpen** tab, move the slider between softer and sharper. Or press **Ask the AI** (key A): it
+   sets the controls for you. Or press **Choose by eye…**: six versions appear beside each other. Click the one you like, then
+   press the button that takes it ("Use number 2"). Every change is shown at once and can be undone.
 4. **Less noise.** Jupiter turns so fast that one recording may last only about two minutes. But you can add up several: drag
    over three or four blocks that lie within 20 minutes, and press **⟳ Turn and add up** on the **Derotate** tab. Each recording
    is turned to the same moment before it is added.
@@ -218,7 +218,8 @@ joined without the map.
 
 * **How sharp**: with **Auto** the program sharpens as far as the frames allow. The slider makes it a little **Softer** or
   **Sharper** than that (keys S and Shift + S). **By hand** lets you set the layers below. It begins with the same picture as
-  **Auto**, and from there the layers alone do the sharpening. **Choose by eye…** shows six versions.
+  **Auto**, and from there the layers alone do the sharpening. **Ask the AI** lets a trained network set the controls, and
+  **Choose by eye…** shows six versions. Both are explained below.
 * **What is real detail**: the program always makes two stacks from different frames. Where both show the same, the detail is
   real. The graph shows how well they agree, from coarse detail to fine. Where the line falls, noise begins. Sometimes a second,
   thin line runs above it: both stacks share more there, but finer than the blur lets through. That is the pattern of the
@@ -227,10 +228,26 @@ joined without the map.
   detail. **Method**: **Deconvolution, then layers** is the best for most pictures. **Deconvolution in steps (Richardson-Lucy)**
   is slower and was not better in our tests. **Layers only** is what RegiStax does.
 * **Layers**: six sizes of **Detail**, the finest first. **Amount** lifts it, **Noise out** takes noise out of it. With
-  **Linked** each layer works on what the finer ones have made. **Noise out, all** changes all of them together.
+  **Linked** each layer works on what the finer ones have made. **Noise out, all** changes all of them together. **Trained
+  noise remover** is off. It lets a [small network](how-it-works.md#12-the-two-trained-networks) say how much of each layer is
+  noise. It can only take away, and the saved picture says that it was used.
 * **The edge**: **No bright or dark ring at the limb** keeps the planet's edge clean. Leave it on for planets.
 * **Keep it**: **Use it for the whole night** gives all recordings of this object the same look. **Remember it…** saves a
-  [recipe](#9-recipes-and-settings).
+  [recipe](#9-recipes-and-settings). **Copy the settings** copies every setting of the picture as text, by the names of the
+  controls.
+
+**Ask the AI** (key A) sets eight controls: **Sharpness**, **Blur** and **Noise out, all** here, and **Local contrast**,
+**Strength of the colours**, **Middle tones**, **Black** and **White** on the **Colour** tab. A small network has learned from
+thousands of simulated stacks which settings bring a picture nearest to the truth. It begins at your recipe, so a recipe with
+pale colours stays pale.
+
+* It never touches the picture. The picture is made from the controls, as always. If you set the same controls to the same
+  numbers by hand, you get exactly the same picture.
+* The tab lists what was changed, from which number to which. You can change each of them afterwards, and **Undo** takes the
+  whole answer back.
+* The same stack with the same recipe gets the same answer every time. It works on this computer, and nothing is sent.
+  [What it has learned, and how well it does](how-it-works.md#12-the-two-trained-networks).
+* It has not learned the Sun, and very large mosaics are too large for it.
 
 **Choose by eye** works like this. Six versions are shown. Click the best one, or press 1 to 6. **Six more like it** makes six
 new ones around it with smaller steps. **Use number 1** (or the number you clicked, key Enter) takes it, and **Back** goes back.
@@ -284,7 +301,8 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
   mosaic**. The animation is made as the **Animate** tab says; **with date and time in the picture** is the same choice as there.
   The table beside it has one line for each object of the night. Switch off what you do not want.
 * **The same look**: **Settings** are **Found once for each object**, on its best recording, so that the pictures can be
-  compared. Or they are **Found for every recording**.
+  compared. Or they are **Found for every recording**. **Let the AI set the controls** does for the whole night what **Ask the
+  AI** does for one picture. With one look for each object it is asked about the best recording, and the others follow.
 * **By itself**: **Watch the folder: process what is new** works on every recording as soon as it is finished: it
   gets its block on the timeline and its line in the table when it comes, until you press **■ Stop**. **Slow down while
   Planetary Imager records** leaves the computer to the camera. **Shut the computer down at the end** asks a last time for one
@@ -325,7 +343,7 @@ Sharpening makes a false ring where the bright planet meets the black sky.
   found.
 * A blur that is typed in too wide makes a ring too when that box is off. Press **AUTO** beside **Blur**.
 * On Saturn small marks can stay in the gap between the globe and the rings. That is a [known
-  limit](how-it-works.md#13-known-limits).
+  limit](how-it-works.md#14-known-limits).
 * A thin bright line at the edge of Mars comes from the telescope itself. Sharpening makes it stronger.
 
 ### Onion rings
@@ -496,7 +514,7 @@ then:
 A recipe is a set of settings for one object with one telescope and camera. **Auto** in the **Recipe** list uses the one that
 suits the object. The program brings one for every planet, the Moon and the Sun. After **▶ Whole night** the list says "The
 night's look" and the values carry the mark NIGHT: they were found on the best recording of the object and used for all of
-them. Nobody typed them.
+them. Nobody typed them. After **Ask the AI** the list says "Set by the AI" and the mark is AI.
 
 In the menu behind **⚙**:
 
@@ -546,6 +564,8 @@ Some examples:
 * `--dry-run` shows what would be made of a night, and stops there.
 * `--watch` keeps looking for new recordings. Ctrl + C ends it.
 * `--only-picture` keeps only the finished picture.
+* `--ai` lets the AI set the controls (`stack`, `finish`, `derotate`, `mosaic` and `night`). For a single picture it prints
+  the settings. With `finish` and these settings instead of `--ai` you get the same picture again.
 * `--json` prints the result for other programs (`info` and `stack`).
 * `planetary-stacker stack --help` lists all settings of a command. `anim_text=none` writes no date and time in a night's
   animations.
@@ -557,8 +577,10 @@ A run of the whole night that was stopped goes on where it was. Finished work is
 * **It never changes your recordings.** The `.ser`, `.txt`, `.csv` and `tiles.json` files are only read: not changed, not moved,
   not deleted.
 * **It never replaces a picture.** A new one gets a new name.
-* **It never invents detail.** There is no trained network in it that knows how a planet should look. Sharpening brings out what
-  the frames contain. What only one half of the frames shows counts as noise.
+* **It never invents detail.** Sharpening brings out what the frames contain. What only one half of the frames shows counts as
+  noise. No trained network draws anything into a picture. There are two in the program. The one behind **Ask the AI** moves the
+  controls, as you could, and you see each number. The **Trained noise remover** is off until you tick it, and can only take
+  away.
 * **It sends nothing.** The only thing it asks the internet is which version is the newest, once a day, and you can switch that
   off. A problem report is a text that you read, change and post yourself.
 

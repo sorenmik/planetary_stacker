@@ -50,6 +50,7 @@ class MosaicOptions:
     workers: int = 6
     keep_tiles: bool = True  # each tile's stack is saved, so that the mosaic can be joined again without stacking
     stack: StackSettings | None = None  # for the tiles; None: the Moon's recipe
+    ai: bool = False  # the AI sets the controls (finish/ai.py), where it can
 
     def to_json(self) -> dict:
         d = asdict(self)
@@ -529,8 +530,12 @@ def make_mosaic(files: Sequence[str | Path], out_dir: str | Path | None = None, 
     done = join(stacks, found.hints, opt, job.part(0.8, 0.93), folder if folder.exists() else None)
     stacks.clear()
     job.step(0.93, "Sharpening the mosaic")
-    picture = finish_mosaic(done.stack, recipe.finish, job.part(0.93, 0.98), opt.workers)
-    made = pipeline.Made(sources, done.stack, picture, notes=notes + done.notes)
+    if opt.ai and not ai.can_say(done.stack):
+        picture, advice = pipeline.finish_with_ai(done.stack, recipe.finish, job.part(0.93, 0.98))
+        recipe = replace(recipe, name=ai.NAME, finish=advice.settings)
+    else:
+        picture = finish_mosaic(done.stack, recipe.finish, job.part(0.93, 0.98), opt.workers)
+    made = pipeline.Made(sources, done.stack, picture, notes=notes + done.notes + picture.info.get("notes", []))
     job.step(0.98, "Saving")
     pipeline.write_results(made, recipe, folder, found.name, extra={"mosaic": opt.to_json(), "notes": made.notes})
     made.seconds = time.perf_counter() - t0

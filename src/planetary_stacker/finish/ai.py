@@ -1,0 +1,315 @@
+"""An AI that sets the controls. It never touches the picture.
+
+A small neural network looks at what is known about a stack (how much detail its two halves agree on, the noise, the blur, how
+bright and colourful the picture is) and says where the controls of the Sharpen and Colour tabs should stand: sharpness, blur,
+noise out, local contrast, strength of the colours, middle tones, black and white. The picture is then made from these numbers
+alone, by the same code as always. So whoever sets the controls to the same numbers by hand gets the same picture, bit for bit,
+and every number can be changed afterwards. That is also why each number is one that its control can show (`STEPS`).
+
+**What it has learned.** `bench/teach.py` draws planets and pieces of the Moon whose true look is known, spoils them
+as a telescope, the air, haze and a camera would, and finishes each with many settings. The network learns how much nearer to the
+truth each setting brings such a picture (the truth finished with the look of the object's own recipe). Here it is asked about
+many settings for the stack at hand, and the best answer counts. Several networks, taught apart from each other, have to agree:
+where they do not, the settings stay near those of the recipe. The same when a stack is unlike all that it has learned from
+(`Nets.strange`): then it goes only a part of the way, or stays, and says so.
+
+No picture of anybody's went into it, and nothing is sent anywhere.
+"""
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from ..model import FinishSettings, Picture, Stack
+from . import light, numbers, recipe
+from .colour import LUMA
+
+FILE = Path(__file__).with_name("ai.npz")
+NAME = "Set by the AI"  # in place of the recipe's name, in the window and in the project file
+# what the AI sets, and the steps in which the control shows it
+STEPS = {"strength": 0.02, "psf_fwhm": 0.02, "denoise": 0.05, "local_contrast": 0.01, "saturation": 0.01, "gamma": 0.05,
+         "black": 0.0001, "white": 0.0001, "balance": 0.01}
+KINDS = ("jupiter", "saturn", "mars", "venus", "uranus", "moon", "")
+_KIND = {"mercury": "venus", "neptune": "uranus"}
+FREQS = tuple(float(v) for v in np.geomspace(0.02, 0.5, 11))
+
+# the settings as the network sees them: how far they are from those of the recipe's picture. (lowest, highest, step)
+MOVES = {"strength": (-1.0, 1.0, 0.04), "blur": (-0.5, 0.4, 0.04), "denoise": (-1.0, 1.0, 0.1), "local": (-0.3, 0.5, 0.03),
+         "saturation": (-0.4, 0.6, 0.04), "gamma": (-0.4, 0.6, 0.05), "black": (-0.03, 0.15, 0.005), "white": (-0.3, 0.3, 0.02)}
+NAMES = tuple(MOVES)
+
+
+@dataclass
+class Advice:
+    settings: FinishSettings  # what it sets is typed in, as a number that the control can show
+    start: FinishSettings  # those of the recipe's picture, with what was found on it
+    gain: float  # by how many points of 100 the picture should come nearer to the truth than the recipe's
+    moves: dict = field(default_factory=dict)
+    changed: list = field(default_factory=list)  # (setting, what the recipe gave, what the AI chose), as the controls show it
+    note: str = ""  # why it was careful, for the user
+
+
+# --- what the network is told about a stack -----------------------------------------------------------------------------------
+
+
+def features(stack: Stack, pic: Picture) -> np.ndarray:
+    """pic: the stack finished with its recipe. Only numbers that do not depend on how large the frame around the object is."""
+    info, curve, s = pic.info, pic.curve, pic.settings
+    obj = str(stack.meta.get_value("object") or "")
+    kind = _KIND.get(obj, obj)
+    kind = kind if kind in KINDS else ""
+    out = [1.0 if kind == k else 0.0 for k in KINDS]
+    blur = float(info.get("blur_px") or 3.0)
+    detail = float(info.get("detail_px") or 2.0)
+    out += [math.log(max(blur, 0.3)), math.log(detail), math.log(float(info.get("detail_px_halves") or detail)),
+            math.log(detail / max(blur, 0.3))]
+    period = np.asarray(curve.get("period_px") or [2.0], np.float64)
+    signal, noise = (np.asarray(curve.get(k) or [1.0] * len(period), np.float64) for k in ("signal", "noise"))
+    agree = np.asarray(curve.get("agreement") or [0.0] * len(period), np.float64)
+    freq = 1.0 / period
+    order = np.argsort(freq)
+    ratio = np.clip(np.log10(np.maximum(signal, 1e-30) / np.maximum(noise, 1e-30)), -2.0, 5.0)
+    out += [float(v) for v in np.interp(FREQS, freq[order], ratio[order])]
+    out += [float(v) for v in np.interp(FREQS[3:], freq[order], np.clip(agree, 0, 1)[order])]
+    # the same as seen through the blur: sizes counted in widths of the blur, not in pixels
+    out += [float(v) for v in np.interp(np.geomspace(0.15, 1.2, 7) / max(blur, 0.3), freq[order], ratio[order])]
+    cv = info.get("cross_validation") or {}
+    error = np.asarray(cv.get("error") or [1.0, 1.0, 1.0], np.float64)
+    out += [float(cv.get("best") or 0.0), math.log(max(error[0], 1e-9) / max(error.min(), 1e-9)),
+            math.log(max(error[-1], 1e-9) / max(error.min(), 1e-9))]
+    image = pic.image if pic.image.ndim == 3 else np.repeat(pic.image[..., None], 3, axis=2)
+    colour = pic.image.ndim == 3
+    white = max(float(s.white or 1.0), 1e-9)
+    black = float(s.black or 0.0)
+    out += [float(np.clip(np.log10(max(float(info.get("noise") or 0.0), 1e-9) / white), -6, 0)),
+            float(np.clip(black / (black + white), -0.2, 1.0)), 1.0 if colour else 0.0, 1.0 if stack.surface else 0.0,
+            1.0 if info.get("halves", True) else 0.0, 1.0 if info.get("limb_model") else 0.0]
+    lum = np.ascontiguousarray(image @ LUMA, np.float32)
+    soft = cv2.GaussianBlur(lum, (0, 0), max(1.5, 0.7 * blur))
+    lit = soft > 0.25 * float(np.percentile(soft, 99.5)) if not stack.surface else soft > 0.02
+    if lit.sum() < 50:
+        lit = np.ones_like(lit)
+    size = math.sqrt(float(lit.sum()) / math.pi)
+    out += [math.log(min(size, 400.0) / max(blur, 0.3)) if not stack.surface else 5.0]
+    p = np.percentile(lum[lit], (2, 10, 25, 50, 75, 90, 98))
+    out += [float(v) for v in p]
+    # how strong light and dark differ at each size, against the brightness
+    level = max(float(p[3]), 0.05)
+    before = lum
+    for k in range(5):
+        after = cv2.GaussianBlur(lum, (0, 0), 0.5 * blur * 2.0 ** (0.8 * k))
+        inner = cv2.erode(lit.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=int(np.clip(blur, 1, 12))) > 0
+        inner = inner if inner.sum() > 50 else lit
+        out.append(math.log10(max(float(np.std((before - after)[inner])) / level, 1e-5)))
+        before = after
+    rest = image - lum[..., None]
+    out += [float(np.mean(np.abs(rest[lit])) / level), float(np.std(rest[..., 0][lit]) / level), float(np.std(rest[..., 2][lit])
+                                                                                                    / level)]
+    # light beside the object: haze, glow
+    away = cv2.distanceTransform((~lit).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE) / max(blur, 0.5)
+    for near, far in ((1.5, 3.0), (3.0, 6.0), (6.0, 12.0)):
+        ring = (away > near) & (away <= far)
+        out.append(float(np.mean(lum[ring])) if ring.sum() > 30 and not stack.surface else 0.0)
+    smear = [math.hypot(*v) for v in info.get("smear_px") or ()] or [0.0]
+    shift = [math.hypot(*v) for v in info.get("colour_shift_px") or ()] or [0.0]
+    out += [max(smear) / max(blur, 0.3), max(shift) / max(blur, 0.3)]
+    look = s
+    out += [float(look.saturation), float(look.local_contrast), float(look.gamma or light.GAMMA), float(look.denoise),
+            float(look.strength), float(look.even_limb)]
+    out = np.nan_to_num(np.asarray(out, np.float32), nan=0.0, posinf=5.0, neginf=-5.0)
+    return np.clip(out, -20, 20)
+
+
+# --- from moves to settings ---------------------------------------------------------------------------------------------------
+
+
+def _shown(name: str, value: float) -> float:
+    """The nearest number that the control can show."""
+    step = STEPS[name]
+    return round(round(value / step) * step, 6)
+
+
+def typed(start: Picture, moves: dict | None = None, asked: FinishSettings | None = None) -> FinishSettings:
+    """Settings with the numbers of `SETS` written out, `moves` away from those of the picture `start` (its `settings` say what was used).
+    asked: the settings it was made with, for what the AI leaves as it is."""
+    m = {k: 0.0 for k in NAMES} | (moves or {})
+    u = start.settings
+    s = asked or u
+    white, black = float(u.white or 1.0), float(u.black or 0.0)
+    new_black = _shown("black", black + m["black"] * white)
+    # (white is counted from black: shown is their sum)
+    new_white = _shown("white", new_black + white * math.exp(m["white"]) * (1 - m["black"])) - new_black
+    lo, hi = (0.02, 20.0)
+    colour = start.image.ndim == 3
+    return replace(
+        s, auto=True, layers=None, strength=_shown("strength", float(np.clip(u.strength + m["strength"], -1, 1))),
+        psf_fwhm=_shown("psf_fwhm", float(np.clip(float(u.psf_fwhm) * math.exp(m["blur"]), lo, hi))),
+        denoise=_shown("denoise", float(np.clip(u.denoise + m["denoise"], 0, 2))),
+        local_contrast=_shown("local_contrast", float(np.clip(u.local_contrast + m["local"], 0, 1))),
+        saturation=_shown("saturation", float(np.clip(u.saturation * math.exp(m["saturation"]), 0, 2.5))) if colour
+        else u.saturation,
+        gamma=_shown("gamma", float(np.clip(float(u.gamma or light.GAMMA) * math.exp(m["gamma"]), 0.4, 5))),
+        black=new_black, white=round(max(new_white, 1e-4), 5),
+        balance=[_shown("balance", float(np.clip(v, 0.3, 3.0))) for v in s.balance] if s.balance else None)
+
+
+# --- the networks -------------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Nets:
+    """Several small networks of the same shape: numbers in, two hidden layers, one number out."""
+
+    middle: np.ndarray  # of each feature in the lessons ...
+    spread: np.ndarray  # ... and how much it varied
+    unit: np.ndarray  # one step of each move
+    weights: list  # for each network: [w1, b1, w2, b2, w3]
+    about: dict = field(default_factory=dict)
+
+    def gains(self, x: np.ndarray, moves: np.ndarray) -> np.ndarray:
+        """(networks, tries): how many points each network expects from each row of `moves` for the stack with features x."""
+        f = np.clip((x - self.middle) / self.spread, -4, 4)
+        still = np.zeros((1, moves.shape[1]), np.float32)
+        m = np.vstack([still, moves]) / self.unit
+        rows = np.hstack([np.broadcast_to(f, (len(m), len(f))), m]).astype(np.float32)
+        out = np.stack([forward(w, rows)[-1][:, 0] for w in self.weights])
+        return out[:, 1:] - out[:, :1]
+
+    def strange(self, x: np.ndarray) -> np.ndarray:
+        """How unlike the lessons a stack with the features x is (or many, one in each row): 0 not at all; one lesson in
+        twenty is above 0.6."""
+        far = np.abs((x - self.middle) / self.spread)[..., len(KINDS):]
+        return np.sqrt(np.mean(np.maximum(far - 2.0, 0) ** 2, axis=-1))
+
+    def save(self, path: Path) -> None:
+        parts = {f"n{i}_{j}": v.astype(np.float16) for i, w in enumerate(self.weights) for j, v in enumerate(w)}
+        np.savez_compressed(path, middle=self.middle, spread=self.spread, unit=self.unit, about=json.dumps(self.about), **parts)
+
+    @classmethod
+    def load(cls, path: Path) -> Nets:
+        with np.load(path, allow_pickle=False) as d:
+            count = 1 + max(int(k[1:].split("_")[0]) for k in d.files if k.startswith("n"))
+            weights = [[d[f"n{i}_{j}"].astype(np.float32) for j in range(5)] for i in range(count)]
+            return cls(d["middle"], d["spread"], d["unit"], weights, json.loads(str(d["about"])))
+
+
+def forward(w: list, x: np.ndarray) -> list[np.ndarray]:
+    """What each layer gives: [first sum, first, second sum, second, out]."""
+    a = x @ w[0] + w[1]
+    h = np.tanh(a)
+    b = h @ w[2] + w[3]
+    g = np.tanh(b)
+    return [a, h, b, g, g @ w[4]]
+
+
+@lru_cache(maxsize=1)
+def nets() -> Nets | None:
+    """What was learned; None when the file is not there."""
+    return Nets.load(FILE) if FILE.exists() else None
+
+
+# --- the best settings --------------------------------------------------------------------------------------------------------
+DOUBT = 2.0  # where the networks do not agree, so many times their spread is taken off
+EFFORT = 0.10  # points that moving a control from one end of its usual range to the other must bring
+LEAST = 1.0  # points of 100: with less to win, the recipe's settings stay (on unseen recordings such small steps won nothing)
+STRANGE = (0.7, 1.3)  # (`Nets.strange`) from here on it goes only a part of the way; and from here on it moves nothing
+
+
+def best_moves(x: np.ndarray, net: Nets, colours: bool = True, doubt: float = DOUBT) -> tuple[dict, float]:
+    """The moves that the networks think best for a stack, and the points they expect from them. One control after the other is
+    tried at every place, until none of them wants to move."""
+    names = [n for n in NAMES if colours or n != "saturation"]
+    grid = {n: np.append(np.arange(MOVES[n][0], MOVES[n][1] + 1e-6, MOVES[n][2]), 0.0).astype(np.float32) for n in names}
+    reach = np.array([MOVES[n][1] - MOVES[n][0] for n in NAMES], np.float32)
+
+    def worth(m: np.ndarray) -> np.ndarray:
+        g = net.gains(x, m)
+        return g.mean(axis=0) - doubt * g.std(axis=0) - EFFORT * np.abs(m / reach).sum(axis=1)
+    starts = [np.zeros(len(NAMES), np.float32)]
+    rng = np.random.default_rng(0)  # (always the same: the same stack gets the same answer)
+    lo, hi = (np.array([MOVES[n][i] for n in NAMES], np.float32) for i in (0, 1))
+    some = rng.uniform(0.6 * lo, 0.6 * hi, (400, len(NAMES))).astype(np.float32)
+    if not colours:
+        some[:, NAMES.index("saturation")] = 0
+    starts += list(some[np.argsort(-worth(some))[:3]])
+    found = []
+    for now in starts:
+        value = float(worth(now[None])[0])
+        for _ in range(12):
+            before = value
+            for n in names:
+                k = NAMES.index(n)
+                tries = np.repeat(now[None], len(grid[n]), axis=0)
+                tries[:, k] = grid[n]
+                w = worth(tries)
+                if w.max() > value + 1e-4:
+                    value, now = float(w.max()), tries[int(np.argmax(w))]
+            if value - before < 1e-3:
+                break
+        found.append((value, now))
+    value, now = max(found, key=lambda v: v[0])
+    if value <= 0:
+        return {}, 0.0
+    moves = {n: round(float(v), 4) for n, v in zip(NAMES, now) if abs(v) > 1e-6}
+    return moves, float(net.gains(x, now[None]).mean())
+
+
+# --- for the rest of the program ----------------------------------------------------------------------------------------------
+SETS = ("strength", "psf_fwhm", "denoise", "local_contrast", "saturation", "gamma", "black", "white")  # what the user reads about
+
+
+class CannotSay(ValueError):
+    """The AI has not learned this kind of picture; the text says so."""
+
+
+def can_say(stack: Stack | None) -> str:
+    """Why the AI cannot set the controls for this stack; "" when it can."""
+    if stack is None:
+        return "Stack the recording first."
+    if stack.meta.get_value("object") == "sun":
+        return "The AI knows the planets and the Moon. It has not learned the Sun yet."
+    if nets() is None:
+        return "The file with what the AI has learned (ai.npz) is missing in this copy of the program."
+    from ..mosaic.large import is_large
+    return "This mosaic is too large for the AI. Set the controls yourself." if is_large(stack) else ""
+
+
+def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job=None, moves: dict | None = None) -> Advice:
+    """The controls for this stack. look: the recipe for the object, which says how colourful and hard the user likes it, and
+    all that the AI leaves alone. The same stack and the same recipe always give the same answer. finisher: one that has the
+    stack already. moves: do not ask, take these (for the recordings of one night: the same steps away from what is found on
+    each). CannotSay."""
+    from ..jobs import Job
+    from .which import finisher_for
+    if why := can_say(stack):
+        raise CannotSay(why)
+    job = job or Job()
+    look = look or recipe.built_in(stack.meta.get_value("object")).finish
+    # (what belongs to one picture alone is found anew)
+    asked = replace(look, auto=True, method="wiener", layers=None, psf_fwhm=None, black=None, white=None)
+    f = finisher or finisher_for(stack)
+    start = f.finish(asked, job.part(0.0, 0.9))
+    job.step(0.9, "Asking the AI")
+    gain, note = 0.0, ""
+    if moves is None:
+        x = features(stack, start)
+        moves, gain = best_moves(x, nets(), start.image.ndim == 3)
+        if gain < LEAST:
+            moves, gain = {}, 0.0
+        part = float(np.clip((STRANGE[1] - nets().strange(x)) / (STRANGE[1] - STRANGE[0]), 0, 1))
+        if part < 1 and moves:
+            moves, gain = {k: round(v * part, 4) for k, v in moves.items() if v * part}, gain * part
+            note = "This stack is unlike those the AI has learned from, so it " + (
+                "moved the controls only a part of the way." if part > 0.05 else "left them alone.")
+            moves = moves if part > 0.05 else {}
+    settings, was = typed(start, moves, asked), typed(start, {}, asked)
+    changed = [(n, numbers.shown(n, was, stack), numbers.shown(n, settings, stack)) for n in SETS
+               if getattr(was, n) != getattr(settings, n)]
+    job.step(1.0)
+    return Advice(settings, start.settings, gain, moves, changed, note)

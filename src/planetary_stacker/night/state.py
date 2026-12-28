@@ -40,6 +40,8 @@ def key_of(p: Piece, options, store=None) -> str:
     files += {i.uses[k] for i in p.sources for k in use if k in i.uses and i.uses[k].exists()}
     settings = {"what": p.what, "stack": stacking.to_json(), "finish": r.finish.to_json(), "keep": sorted(p.keep),
                 "same look": options.same_look if p.look else "each"}
+    if options.ai:
+        settings["ai"] = True
     if p.what == "animation":
         settings["animation"] = {k: v for k, v in asdict(options).items() if k.startswith("anim_")}
     said = {i.path.name: d for i in p.sources if (d := {k: v for k, v in (options.said.get(i.path) or {}).items()
@@ -221,8 +223,13 @@ class State:
         rec = self.looks.get(name)
         return rec["finish"] if rec and rec.get("recipe") == recipe_mark(recipe) else None
 
-    def keep_look(self, name: str, recipe, finish) -> None:
-        self.looks[name] = {"recipe": recipe_mark(recipe), "finish": finish.to_json(), "found": time.time()}
+    def moves(self, name: str) -> dict | None:
+        """How far the AI went from that look (finish/ai.py), None when it was not asked."""
+        return (self.looks.get(name) or {}).get("moves")
+
+    def keep_look(self, name: str, recipe, finish, moves: dict | None = None) -> None:
+        self.looks[name] = {"recipe": recipe_mark(recipe), "finish": finish.to_json(), "found": time.time(),
+                            **({} if moves is None else {"moves": moves})}
         self.save()
 
 

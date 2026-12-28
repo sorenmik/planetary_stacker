@@ -22,7 +22,7 @@ import cv2
 import numpy as np
 
 from .. import __version__
-from ..model import Meta
+from ..model import FinishSettings, Meta
 
 PROGRAM = f"Planetary Stacker {__version__}"
 JPEG_QUALITY = 95
@@ -219,13 +219,21 @@ def _write_tiff(f: BinaryIO, a: np.ndarray, description: str = "") -> None:
     f.write(b"\0" * (a.nbytes & 1) + struct.pack("<H", len(entries)) + table + b"\0\0\0\0" + extra)
 
 
-def save_picture(path: str | Path, image: np.ndarray, bits: int = 16, meta: Meta | None = None) -> Path:
+def save_picture(path: str | Path, image: np.ndarray, bits: int = 16, meta: Meta | None = None,
+                 made: FinishSettings | None = None) -> Path:
     """Save a finished picture (0..1, (h, w) or (h, w, 3) red, green, blue) as PNG, TIFF (8 or 16 bit) or JPEG, by the name's
-    ending. Returns the file really written: an existing one is left alone and the new one gets another name."""
+    ending. Returns the file really written: an existing one is left alone and the new one gets another name.
+    made: the settings that the picture was made with. A PNG keeps them all, and every kind says when a trained network took
+    out the noise."""
     path = Path(path)
-    end, about = path.suffix.lower(), describe(meta)
+    end, about, settings = path.suffix.lower(), describe(meta), ""
+    if made is not None:
+        from ..finish.numbers import as_options
+        settings = "Settings: " + (as_options(made).replace("--set ", "") or "as usual")
+        if made.trained_noise:
+            about += f"{', ' if about else ''}noise taken out by a trained network"
     if end == ".png":
-        data = _png(_whole_numbers(image, bits), {"Description": about, "Software": PROGRAM})
+        data = _png(_whole_numbers(image, bits), {"Description": about, "Software": PROGRAM, "Comment": settings})
         return write_new(path, lambda f: f.write(data))
     if end in (".tif", ".tiff"):
         a = _whole_numbers(image, bits)
@@ -294,11 +302,20 @@ def save_linear(path: str | Path, image: np.ndarray, meta: Meta | None = None) -
 def load_picture(path: str | Path) -> tuple[np.ndarray, Meta]:
     """A picture from a file as float32, (h, w) or (h, w, 3) red, green, blue, and what its file says about it. 8 and 16 bit
     become 0..1; numbers with a decimal point stay as they are."""
-    from .pictures import _from_cards, read_stored
-    from .recording import Recording, RecordingError
+    from .pictures import read_stored
+    from .recording import RecordingError
     a, fits = read_stored(path)
     if a.ndim == 3 and a.shape[2] != 3:
         raise RecordingError(f"{Path(path).name} holds {a.shape[0]} pictures: open it as a recording")
+    if a.dtype != np.float32:
+        a = a.astype(np.float32) / (255.0 if a.dtype == np.uint8 else 65535.0)
+    return a, header_says(path, fits)
+
+
+def header_says(path: str | Path, fits) -> Meta:
+    """What the header of a picture's file says about it. fits: its header (fits.Fits); None: a file that has none."""
+    from .pictures import _from_cards
+    from .recording import Recording
     holder = Recording(path)
     if fits is not None:
         _from_cards(holder, fits.cards)
@@ -310,9 +327,7 @@ def load_picture(path: str | Path) -> tuple[np.ndarray, Meta]:
             holder.meta.put(name, t, "file")
         scale = fits.cards.get("SCALE")
         holder.meta.put("scale", float(scale) if isinstance(scale, (int, float)) and scale > 0 else None, "file")
-    if a.dtype != np.float32:
-        a = a.astype(np.float32) / (255.0 if a.dtype == np.uint8 else 65535.0)
-    return a, holder.meta
+    return holder.meta
 
 
 # --- settings beside a result -------------------------------------------------------------------------------------------------

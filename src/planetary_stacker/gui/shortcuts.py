@@ -39,6 +39,7 @@ KEYS = (
     Key(("Ctrl+S",), "Ctrl + S", "save", "Save the picture"),
     Key(("S",), "S", "sharper", "Sharper", hold=True, group="The picture"),
     Key(("Shift+S",), "Shift + S", "softer", "Softer", hold=True, group="The picture"),
+    Key(("A",), "A", "ask_ai", "Ask the AI: it sets the controls", group="The picture"),
     Key(("P",), "P", "more_frames", "Use more frames", hold=True, group="The picture"),
     Key(("Shift+P",), "Shift + P", "fewer_frames", "Use fewer frames", hold=True, group="The picture"),
     Key(("F",), "F", "next_frame", "Look at the frames: the next one", hold=True, group="The picture"),
@@ -172,6 +173,9 @@ class Shortcuts(QObject):
 
     def save(self) -> None:
         self.win.save_tab.save()
+
+    def ask_ai(self) -> None:
+        self.win.ask_ai()
 
     def _sharpness(self, d: float) -> None:
         p = self.win.session.current

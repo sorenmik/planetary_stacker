@@ -1,0 +1,147 @@
+"""The AI that sets the controls: it never touches the picture, says the same every time, and what it says can be repeated."""
+import json
+import math
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from planetary_stacker import cli, pipeline
+from planetary_stacker.finish import ai, numbers
+from planetary_stacker.finish.finish import Finisher
+from planetary_stacker.finish.recipe import built_in
+from planetary_stacker.finish.trial import Blur, observed, planet
+from planetary_stacker.model import FinishSettings
+
+
+@pytest.fixture(scope="module")
+def stack():
+    truth, outline, scale = planet("jupiter", 45, (120, 130))
+    s = observed(truth, Blur(4.0), outline=outline)
+    s.scale = scale
+    s.meta.put("object", "jupiter", "typed in")
+    return s
+
+
+@pytest.fixture(scope="module")
+def advice(stack):
+    return ai.suggest(stack)
+
+
+def test_the_file_with_what_it_has_learned(stack):
+    net = ai.nets()
+    pic = Finisher(stack).finish(built_in("jupiter").finish)
+    x = ai.features(stack, pic)
+    assert net is not None and len(net.weights) >= 3
+    assert x.shape == net.middle.shape and np.isfinite(x).all()
+    assert net.weights[0][0].shape[0] == len(x) + len(ai.NAMES)
+    assert ai.FILE.stat().st_size < 1_000_000
+    still = net.gains(x, np.zeros((1, len(ai.NAMES)), np.float32))
+    assert np.abs(still).max() < 1e-5  # (leaving everything as it is brings nothing)
+
+
+def test_every_number_is_one_that_its_control_can_show(stack, advice):
+    pic = Finisher(stack).finish(built_in("jupiter").finish)
+    rng = np.random.default_rng(3)
+    for _ in range(200):
+        moves = {n: float(rng.uniform(lo, hi)) for n, (lo, hi, _step) in ai.MOVES.items()}
+        s = ai.typed(pic, moves, built_in("jupiter").finish)
+        for name, step in ai.STEPS.items():
+            v = getattr(s, name)
+            for x in v or [] if name == "balance" else [v + (s.black if name == "white" else 0)]:
+                assert math.isclose(x / step, round(x / step), abs_tol=2e-3), (name, x)
+        assert s.auto and s.layers is None and s.white > 0
+        # (as the Colour tab puts them together again from what it shows)
+        black, white = round(float(f"{100 * s.black:.2f}") / 100, 5), float(f"{100 * (s.black + s.white):.2f}") / 100
+        assert s.black == black and s.white == round(white - black, 5)
+    s = advice.settings
+    assert None not in (s.psf_fwhm, s.black, s.white, s.gamma) and s.balance is None
+
+
+def test_the_same_stack_gets_the_same_answer(stack, advice):
+    again = ai.suggest(stack, built_in("jupiter").finish)
+    assert again.settings == advice.settings and again.gain == advice.gain
+    small = [n for n, was, now in advice.changed if was == now]
+    assert not small and {n for n, *_ in advice.changed} <= set(ai.SETS)
+
+
+def test_the_picture_is_made_from_the_controls_alone(stack, advice, tmp_path):
+    picture, said = pipeline.finish_with_ai(stack, built_in("jupiter").finish)
+    assert said.settings == advice.settings
+    typed = FinishSettings.from_json(json.loads(json.dumps(advice.settings.to_json())))
+    assert np.array_equal(picture.image, pipeline.finish_stack(stack, typed).image)
+    # the same from the words for the command line
+    words = numbers.as_options(advice.settings).split()
+    assert words[::2] == ["--set"] * (len(words) // 2)
+    by_hand = cli._changed(FinishSettings(), words[1::2])
+    assert by_hand == typed and np.array_equal(picture.image, pipeline.finish_stack(stack, by_hand).image)
+
+
+def test_what_it_leaves_alone(stack):
+    look = replace(built_in("jupiter").finish, even_limb=0.4, clean_limb=False, balance=[1.1, 1.0, 0.9], linked=True)
+    s = ai.suggest(stack, look).settings
+    assert (s.even_limb, s.clean_limb, s.balance, s.linked) == (0.4, False, [1.1, 1.0, 0.9], True)
+
+
+def test_the_others_of_a_night_follow(stack, advice):
+    darker = replace(stack, image=stack.image * 0.6, half_a=stack.half_a * 0.6, half_b=stack.half_b * 0.6)
+    s = ai.suggest(darker, moves=advice.moves).settings
+    assert (s.strength, s.gamma, s.local_contrast) == tuple(getattr(advice.settings, k) for k in
+                                                          ("strength", "gamma", "local_contrast"))
+    assert s.white == pytest.approx(0.6 * advice.settings.white, rel=0.03)  # what is white belongs to each
+
+
+def test_it_is_careful_with_what_it_does_not_know(stack, advice, monkeypatch):
+    net = ai.nets()
+    x = ai.features(stack, Finisher(stack).finish(built_in("jupiter").finish))
+    assert net.strange(net.middle) == 0 and net.strange(np.stack([x, x])).shape == (2,)
+    monkeypatch.setattr(ai, "best_moves", lambda *a: ({"strength": 0.4, "gamma": 0.2}, 4.0))
+    said = {}
+    for much in (0.0, 1.0, 5.0):
+        monkeypatch.setattr(ai.Nets, "strange", lambda self, x, much=much: much)
+        said[much] = ai.suggest(stack)
+    assert said[0.0].moves == {"strength": 0.4, "gamma": 0.2} and not said[0.0].note
+    assert 0.1 < said[1.0].moves["strength"] < 0.3 and "part of the way" in said[1.0].note
+    assert not said[5.0].moves and not said[5.0].changed and "left them alone" in said[5.0].note
+    assert "unlike" in pipeline.finished(stack, built_in("jupiter"), ai=True)[2][0]
+
+
+def test_what_it_has_not_learned(stack, monkeypatch):
+    sun = replace(stack, meta=type(stack.meta)(stack.meta))
+    sun.meta.put("object", "sun", "typed in")
+    assert "Sun" in ai.can_say(sun) and "Stack" in ai.can_say(None) and ai.can_say(stack) == ""
+    with pytest.raises(ai.CannotSay, match="Sun"):
+        ai.suggest(sun)
+    recipe = built_in("sun")
+    _, same, notes = pipeline.finished(sun, recipe, ai=True)
+    assert same is recipe and "Sun" in notes[0]
+    monkeypatch.setattr(ai, "nets", lambda: None)
+    assert "missing" in ai.can_say(stack)
+
+
+def test_the_settings_in_words(stack, advice):
+    text = numbers.as_text(advice.settings, Finisher(stack).finish(advice.settings).settings, stack)
+    for k, _was, now in advice.changed:
+        assert f"  {numbers.NAME[k]}: {now}" in text.splitlines()
+    assert text.count("auto") == 1 and "White balance: auto (red " in text and "Prominences" not in text and "Dark side" not in text
+    usual = built_in("jupiter").finish
+    pic = Finisher(stack).finish(usual)
+    assert f"Blur: auto ({pic.settings.psf_fwhm:.2f}″)" in numbers.as_text(usual, pic.settings, stack)
+    assert {k for k, *_ in numbers.CONTROLS} == set(FinishSettings.__dataclass_fields__)
+    hand = replace(usual, auto=False, layers=[[2.0, 0.5]] * 6)
+    text = numbers.as_text(hand, None, stack)
+    assert "How sharp: By hand" in text and "2.00 (noise out 0.50)" in text and "Sharpness" not in text
+
+
+def test_from_the_command_line(stack, tmp_path, capsys):
+    path = pipeline.save_project(tmp_path / f"a{pipeline.PROJECT}", stack, built_in("jupiter"), [])
+
+    def finish(folder, *more):
+        from planetary_stacker.__main__ import main
+        assert main(["finish", str(path), "-o", str(tmp_path / folder), *more]) == 0
+        return next((tmp_path / folder).glob("*.png")).read_bytes(), capsys.readouterr().out
+    made, said = finish("ai", "--ai")
+    settings = said.split("The same picture again: ")[1].split()
+    again, _ = finish("hand", *settings)
+    assert again == made
+    assert finish("plain")[0] != made or not ai.suggest(stack).changed

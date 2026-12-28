@@ -5,7 +5,7 @@ import html
 from dataclasses import replace
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 
 from ...model import FinishSettings
@@ -28,6 +28,12 @@ SOFTER_SHARPER = ("A little softer or sharper than the program found. The middle
                   "softer")
 BLUR = ("How wide a star would look on this stack, at half its height. That blur is taken out. Auto: measured on the planet's "
         "edge and on the detail.")
+
+
+ASK_AI = ("An AI looks at the stack and sets the controls, here and on the Colour tab: sharpness, blur, noise, contrast, "
+          "colours, black and white. It never touches the picture. That is made from the controls as always, so the same "
+          "numbers set by hand give exactly the same picture, and you can change each of them afterwards.\nIt runs on this "
+          "computer, nothing is sent anywhere.\nKey: A")
 
 
 class SharpenTab(Tab):
@@ -63,10 +69,13 @@ class SharpenTab(Tab):
         self.how.changed.connect(self._how)
         self.eye_b = button("Choose by eye…", "Six versions beside each other: click the one that looks best.",
                             self.start_choosing)
-        c.add(self.how, None, self.eye_b)
+        self.ai_b = button("Ask the AI", ASK_AI, self.session.ask_ai)
+        c.add(self.how, None, self.ai_b, self.eye_b)
         self.strength = Slider(-1, 1, 0, SOFTER_SHARPER, 0.02)
         self.strength.moved.connect(lambda x: self.session.change("Sharpness", finish={"strength": round(x, 2)}))
-        c.add(note("Softer"), self.strength, note("Sharper"), stretch=(0, 1, 0))
+        c.add(note("Softer"), self.strength, note("Sharper"), self.strength.number(), stretch=(0, 1, 0, 0))
+        self.ai_note = note("", muted=False)
+        c.add(self.ai_note)
         self.about = note("", muted=False)
         c.add(self.about)
 
@@ -155,6 +164,18 @@ class SharpenTab(Tab):
                                "Save these settings as a recipe: the next recordings of this object with this telescope and "
                                "camera begin with them.", self.win.save_recipe)
         c.add(self.night_b, self.recipe_b, None)
+        self.copy_b = button("Copy the settings",
+                             "Copies every setting of this picture as text, by the names of the controls: to write down, or to "
+                             "send to somebody. Whoever sets the same controls to the same numbers for this stack gets the "
+                             "same picture.", self._copy)
+        c.add(self.copy_b, None)
+
+    def _copy(self) -> None:
+        p = self.piece
+        if p is not None:
+            QGuiApplication.clipboard().setText(backend.settings_text(p.finish_settings, p.picture.settings if p.picture else None,
+                                                                      p.stack))
+            self.win.say("The settings are copied")
 
     def _build_eye(self, v: QVBoxLayout) -> None:
         c = self._card(v, "Choose by eye")
@@ -347,6 +368,10 @@ class SharpenTab(Tab):
         self.strength.set(s.strength)
         self._by_what(s.auto or p is not None and p.object == "sun")
         self.eye_b.setEnabled(p is not None and p.stack is not None)
+        why = backend.ai_cannot(p.stack if p is not None else None)
+        self.ai_b.setEnabled(not why)
+        tip(self.ai_b, ASK_AI if not why else f"{why}\n\n{ASK_AI}")
+        self._show_advice(p)
         detail = pic.detail_arcsec if pic is not None else None
         if pic is None:
             self.about.setText("Stack the recording first; then every change here is shown at once." if p is not None
@@ -376,10 +401,24 @@ class SharpenTab(Tab):
         n = len(self.session.same_object())
         self.night_b.setEnabled(p is not None and n > 1)
         self.recipe_b.setEnabled(p is not None)
+        self.copy_b.setEnabled(p is not None)
         name = backend.body_name(p.object) if p is not None else ""
         self.eye_night.setVisible(n > 1)
         name = f"the {name}" if p is not None and p.object in ("sun", "moon") else name
         self.eye_recipe.setText(f"Remember it for {name or 'such recordings'} with this telescope and camera")
+
+    def _show_advice(self, p) -> None:
+        """What the AI has moved, as long as its settings stand: from where to where."""
+        there = p is not None and p.advice is not None and p.finish_settings == p.advice.settings
+        self.ai_note.setVisible(there)
+        if there:
+            name = backend.part("finish.numbers", "The settings").NAME
+            rows = "".join(f"<tr><td>{name[k]}</td><td align='right'>&nbsp;&nbsp;{old}</td><td>&nbsp;→&nbsp;</td>"
+                           f"<td align='right'><b>{new}</b></td></tr>" for k, old, new in p.advice.changed)
+            self.ai_note.setText("The AI has set these controls, here and on the Colour tab. The rest is as the recipe has "
+                                 f"it.{' ' + p.advice.note if p.advice.note else ''}<table cellspacing='0'>{rows}</table>" if rows else
+                                 "The AI would leave the controls where the recipe has them."
+                                 + (f" {p.advice.note}" if p.advice.note else ""))
 
     def _by_what(self, auto: bool) -> None:
         """By hand the layers do all the sharpening: the slider and the blur would change nothing."""

@@ -1,0 +1,83 @@
+"""Every setting behind a finished picture in words: by the name of its control, on which tab, with the number that the control
+shows. Whoever sets the same controls to the same numbers gets the same picture (what says "auto" stays on Auto).
+
+`as_text` is what "Copy the settings" copies; `as_options` is the same for the command line."""
+from __future__ import annotations
+
+import json
+
+from ..model import FinishSettings, Stack
+
+# (the setting, the control's name, the tab), in the order of the window
+CONTROLS = (
+    ("auto", "How sharp", "Sharpen"), ("strength", "Sharpness", "Sharpen"), ("psf_fwhm", "Blur", "Sharpen"),
+    ("method", "Method", "Sharpen"), ("layers", "Layers", "Sharpen"), ("linked", "Linked", "Sharpen"),
+    ("denoise", "Noise out, all", "Sharpen"), ("trained_noise", "Trained noise remover", "Sharpen"),
+    ("clean_limb", "No bright or dark ring at the limb", "Sharpen"),
+    ("sun_light", "The Sun", "Colour"), ("sun_colour", "Colour", "Colour"), ("prominences", "Prominences", "Colour"),
+    ("invert", "The disk as a negative", "Colour"),
+    ("balance", "White balance", "Colour"), ("align_colours", "Lay red and blue onto green", "Colour"),
+    ("smear", "Take out the smear in each colour", "Colour"), ("saturation", "Strength of the colours", "Colour"),
+    ("black", "Black", "Colour"), ("white", "White", "Colour"), ("gamma", "Middle tones", "Colour"),
+    ("local_contrast", "Local contrast", "Colour"), ("even_limb", "Even the edge", "Colour"),
+    ("terminator", "Dark side", "Colour"))
+NAME = {k: name for k, name, _tab in CONTROLS}
+TAB = {k: tab for k, _name, tab in CONTROLS}
+_SUN = ("sun_light", "sun_colour", "prominences", "invert")
+_NOT_SUN = ("trained_noise", "auto", "method", "layers", "linked", "clean_limb", "balance", "align_colours", "smear")
+_COLOUR = ("balance", "align_colours", "smear", "saturation")
+WORDS = {"wiener": "Deconvolution, then layers", "richardson-lucy": "Deconvolution in steps (Richardson-Lucy)",
+         "none": "Layers only", "halpha": "H-alpha", "white": "White light"}
+
+
+def shown(name: str, s: FinishSettings, stack: Stack | None = None) -> str:
+    """One setting as its control shows it."""
+    v = getattr(s, name)
+    if name == "auto":
+        return "Auto" if v else "By hand"
+    if v is None:
+        return "auto"
+    if name in ("black", "white"):  # (`white` is how far above black it lies; the control shows its level)
+        return f"{100 * (v + ((s.black or 0.0) if name == 'white' else 0.0)):.2f} %"
+    if name == "psf_fwhm":
+        return f"{v:.2f}″" if stack is not None and (stack.scale or stack.meta.get_value("scale")) else f"{v:.2f} px"
+    if name == "balance":
+        return "red {:.2f}, green {:.2f}, blue {:.2f}".format(*v)
+    if name == "layers":
+        return "; ".join(f"{a:.2f} (noise out {d:.2f})" for a, d in v)
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if isinstance(v, str):
+        return {"auto": "As usual", "none": "None"}.get(v, v.capitalize()) if name == "sun_colour" else WORDS.get(v, v)
+    return f"{v:.2f}"
+
+
+def as_text(asked: FinishSettings, used: FinishSettings | None = None, stack: Stack | None = None) -> str:
+    """All settings that count for this picture, one to a line, tab by tab. used: with what the program found by itself, which
+    is told behind "auto"."""
+    kind = stack.meta.get_value("object") if stack is not None else None
+    sun, moon = kind == "sun", kind == "moon"
+    colour = stack is None or stack.colour
+    out, tab = [], ""
+    for name, words, where in CONTROLS:
+        if (name in (_NOT_SUN if sun else _SUN) or name == "terminator" and not moon or name in _COLOUR and not colour
+                and not sun or name in ("strength", "psf_fwhm") and not asked.auto and not sun or name == "layers" and asked.auto):
+            continue
+        if where != tab:
+            tab = where
+            out.append(f"{tab}:")
+        v = shown(name, asked, stack)
+        if v == "auto" and used is not None and getattr(used, name) is not None:
+            v = f"auto ({shown(name, used, stack)})"
+        out.append(f"  {words}: {v}")
+    return "\n".join(out)
+
+
+def as_options(s: FinishSettings) -> str:
+    """The same for the command line, "--set strength=0.16 --set ..."; what is as usual is left out."""
+    usual, out = FinishSettings(), []
+    for name, v in s.to_json().items():
+        if v != getattr(usual, name):
+            word = str(v).lower() if isinstance(v, bool) else json.dumps(v).replace(" ", "") if isinstance(v, list) else str(v)
+            out.append(f"--set {name}={word}")
+    return " ".join(out)

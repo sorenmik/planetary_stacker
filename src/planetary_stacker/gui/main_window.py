@@ -585,6 +585,9 @@ class MainWindow(QMainWindow):
                 if p.night_look and p.given is not None and p.finish_settings == p.given:
                     box.addItem("The night's look", ("night", ""))  # (found by the whole night, typed by nobody)
                     now = box.count() - 1
+                elif p.recipe_name == self.session.AI_NAME:
+                    box.addItem(p.recipe_name, ("ai", ""))
+                    now = box.count() - 1
                 elif now < 0:
                     box.addItem("By hand", ("hand", ""))
                     now = box.count() - 1
@@ -600,7 +603,7 @@ class MainWindow(QMainWindow):
 
     def _recipe_picked(self, d) -> None:
         p = self.session.current
-        if p is None or d is None or d[0] in ("hand", "night"):
+        if p is None or d is None or d[0] in ("hand", "night", "ai"):
             return
         r = (self.session.recipe_of(p) if d[0] == "best" else self.session.recipes().get(d[1]) if d[0] == "own" else
              next((s for s in backend.built_in_recipes(p.object) if s.name == d[1]), None))
@@ -609,6 +612,16 @@ class MainWindow(QMainWindow):
             stack = dict(r.stack.__dict__) if p.kind == "recording" else None
             p.given = r.finish
             self.session.change("Recipe", stack=stack, finish=dict(r.finish.__dict__), recipe_name=d[1])
+
+    def ask_ai(self) -> None:
+        """The key A: as the button on the Sharpen tab, which comes up to show what was set."""
+        p = self.session.current
+        if why := backend.ai_cannot(p.stack if p is not None else None):
+            self.say(f"The AI: {why[0].lower() + why[1:] if why.startswith('Stack') else why}")
+            return
+        if self.tab not in (self.sharpen, self.colour):
+            self.show_tab(self.sharpen)
+        self.session.ask_ai()
 
     def _fill_gear(self) -> None:
         m, p = self.gear_menu, self.session.current

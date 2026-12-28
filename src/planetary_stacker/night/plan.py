@@ -45,6 +45,7 @@ class Options:
     make_mosaic: bool = True  # mosaic tiles: one mosaic
     # "object": settings found once for each object, on its best recording | "each": for every recording
     same_look: str = "object"
+    ai: bool = False  # the AI sets the controls (finish/ai.py); the Sun keeps its recipe
     watch: bool = False  # go on with what is new in the folder
     slow_down: bool = True  # while a recording is being made
     results: str = ""  # a folder; "": beside the recordings, in "stacked"
@@ -370,7 +371,9 @@ def _fill(row: Row, night: Night, options: Options) -> None:
 
 def _look(row: Row, optics: tuple, what: str, options: Options) -> str:
     """A name for the settings that these pictures share, the same in every run."""
-    return f"{row.id}|{what}|{hashlib.sha256(repr(optics).encode()).hexdigest()[:8]}" if options.same_look == "object" else ""
+    if options.same_look != "object":
+        return ""
+    return f"{row.id}|{what}|{hashlib.sha256(repr(optics).encode()).hexdigest()[:8]}{'|ai' if options.ai else ''}"
 
 
 def _name_of(i: Item) -> str:

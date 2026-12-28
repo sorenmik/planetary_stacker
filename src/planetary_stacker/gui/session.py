@@ -64,6 +64,7 @@ class Piece:
     tiles: list = field(default_factory=list)  # of a mosaic: picture.Tile
     moon_note: str = ""  # why its place on the Moon is not known
     moon_tried: bool = False
+    advice: object | None = None  # finish.ai.Advice: where the AI has set the controls
 
     @property
     def file_name(self) -> str:
@@ -430,11 +431,14 @@ class Session(QObject):
             u = p.picture.settings
             finish = replace(finish, **{k: getattr(finish, k) if getattr(finish, k) is not None else getattr(u, k)
                                         for k in ("psf_fwhm", "layers", "balance", "gamma")})
+        if p.recipe_name == self.AI_NAME:  # (these it has set for this picture alone: the others have their own)
+            finish = replace(finish, black=None, white=None, psf_fwhm=None)
         others = {}
         for q in self.same_object():
             if q is not p and q.finish_settings != finish:
                 was = (q.stack_settings, q.finish_settings, q.recipe_name)
-                q.finish_settings, q.recipe_name, q.picture = replace(finish), p.recipe_name, None
+                q.finish_settings, q.picture = replace(finish), None
+                q.recipe_name = p.recipe_name if p.recipe_name != self.AI_NAME else ""
                 q.unsaved = q.stack is not None
                 others[q.key] = (was, (q.stack_settings, q.finish_settings, q.recipe_name))
         now = (p.stack_settings, p.finish_settings, p.recipe_name)
@@ -747,6 +751,40 @@ class Session(QObject):
 
         self.work.preview("finish", run, done, lambda text: self.told.emit("⚠ " + text), title="Sharpening",
                           patience_s=2.0)
+
+    AI_NAME = backend.AI_NAME  # what the Recipe list says then
+
+    def ask_ai(self) -> None:
+        """The AI sets the controls for the picture. One step for Undo; the picture is then made from the controls alone."""
+        p = self.current
+        if p is None or p.stack is None:
+            return
+        if why := backend.ai_cannot(p.stack):
+            self.told.emit(why)
+            return
+        ai, r, now = backend.part("finish.ai", "The AI"), self.recipe_of(p), p.finish_settings
+        usual = r.finish if r is not None else FinishSettings()
+        # (it begins at the recipe every time, so that it says the same when it is asked again. What it never sets stays as it is)
+        look = replace(now, **{k: getattr(usual, k) for k in ai.SETS})
+        engine = p.look = p.look or backend.Look(p.stack)
+
+        def done(advice) -> None:
+            p.advice = advice
+            if p is self.current:
+                self.change("The AI", finish=advice.settings.to_json(), recipe_name=self.AI_NAME)
+                self.settings_changed.emit()  # (also when all of them stood there already)
+                self.told.emit(self._what_ai_did(p))
+
+        self.work.preview("ai", lambda job: engine.advise(look, job), done, lambda text: self.told.emit("⚠ " + text),
+                          title="The AI looks at the stack")
+
+    @staticmethod
+    def _what_ai_did(p: Piece) -> str:
+        name = backend.part("finish.numbers", "The settings").NAME
+        what = ", ".join(f"{name[k]} {new}" for k, _old, new in p.advice.changed)
+        said = (f"{p.title}: the AI has set {what}. Everything else is as the recipe has it" if what else
+                f"{p.title}: the AI would leave all controls where the recipe has them")
+        return f"{said}. {p.advice.note}" if p.advice.note else said
 
     # -- opening a picture again --------------------------------------------------------------------
     def load_project(self, p: Piece, path: Path) -> None:

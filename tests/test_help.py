@@ -299,7 +299,7 @@ def test_links_and_search(dialog):
     assert at > 0 and dialog.guide.back_b.isEnabled()
     dialog.guide.back()
     assert dialog.guide.view.verticalScrollBar().value() == 0
-    dialog.guide.view.anchorClicked.emit(QUrl("how-it-works.md#13-known-limits"))
+    dialog.guide.view.anchorClicked.emit(QUrl("how-it-works.md#14-known-limits"))
     assert dialog.page() == "How it works" and dialog.how.view.verticalScrollBar().value() > 0
     dialog.how.view.anchorClicked.emit(QUrl("user-guide.md"))
     assert dialog.page() == "User guide"

@@ -158,6 +158,35 @@ def finish_stack(stack: Stack, settings: FinishSettings, job: Job | None = None)
     return finisher_for(stack).finish(settings, job)
 
 
+def finish_with_ai(stack: Stack, look: FinishSettings, job: Job | None = None, moves: dict | None = None):
+    """As `finish_stack`, with the controls where the AI sets them (finish/ai.py). Returns (Picture, Advice); the picture is
+    the one that `advice.settings` make by themselves. ai.CannotSay when it has not learned this kind of picture."""
+    from .finish import ai
+    from .finish.which import finisher_for
+    job = job or Job()
+    f = finisher_for(stack)
+    advice = ai.suggest(stack, look, f, job.part(0.0, 0.7), moves)
+    return f.finish(advice.settings, job.part(0.7, 1.0)), advice
+
+
+def finished(stack: Stack, recipe, ai: bool = False, job: Job | None = None):
+    """(Picture, the recipe that makes it, notes). ai: with the controls where it sets them; when it cannot, a note says why."""
+    if not ai:
+        picture = finish_stack(stack, recipe.finish, job)
+        return picture, recipe, list(picture.info.get("notes", []))
+    from .finish import ai as advisor
+    from .finish import numbers
+    try:
+        picture, advice = finish_with_ai(stack, recipe.finish, job)
+    except advisor.CannotSay as e:
+        picture = finish_stack(stack, recipe.finish, job)
+        return picture, recipe, [f"{e} Finished as the recipe says.", *picture.info.get("notes", [])]
+    return (picture, replace(recipe, name=advisor.NAME, finish=advice.settings),
+            [*([advice.note] if advice.note else []),
+             f"The AI has set the controls. The same picture again: {numbers.as_options(advice.settings)}",
+             *picture.info.get("notes", [])])
+
+
 # --- the project file: a picture that can be opened again ---------------------------------------------------------------------
 
 
@@ -218,16 +247,17 @@ def look_at(stack: Stack) -> list[str]:
 
 
 def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None = None, job: Job | None = None,
-                      keep: Sequence[str] = KEEP, analysis=None, extra: dict | None = None) -> Made:
-    """One recording from the file to the finished picture. extra: more to remember in the project file (the batch's key)."""
+                      keep: Sequence[str] = KEEP, analysis=None, extra: dict | None = None, ai: bool = False) -> Made:
+    """One recording from the file to the finished picture. extra: more to remember in the project file (the batch's key).
+    ai: it sets the controls, as far as it has learned the object."""
     t0 = time.perf_counter()
     job, path = job or Job(), Path(path)
     recipe = recipe or recipe_for(path)
     stack, notes = stack_file(path, recipe.stack, job.part(0.0, 0.9), analysis)
     notes = look_at(stack) + notes
     job.step(0.9, "Sharpening")
-    picture = finish_stack(stack, recipe.finish, job.part(0.9, 0.97))
-    made = Made([path], stack, picture, notes=notes)
+    picture, recipe, more = finished(stack, recipe, ai, job.part(0.9, 0.97))
+    made = Made([path], stack, picture, notes=notes + more)
     job.step(0.97, "Saving")
     write_results(made, recipe, Path(out_dir) if out_dir else results_folder(path), name_of(path), keep, extra)
     made.seconds = time.perf_counter() - t0
@@ -242,7 +272,8 @@ def write_results(made: Made, recipe, folder: Path, stem: str, keep: Sequence[st
     stem = free_stem(folder, stem)
     stack, picture = made.stack, made.picture
     if "picture" in keep and picture is not None:
-        made.files["picture"] = save.save_picture(folder / f"{stem}.png", picture.image, bits=16, meta=stack.meta)
+        made.files["picture"] = save.save_picture(folder / f"{stem}.png", picture.image, bits=16, meta=stack.meta,
+                                                  made=picture.settings)
     if "stack" in keep:
         made.files["stack"] = save.save_picture(folder / f"{stem}-stack.tif", for_other_programs(stack), bits=16,
                                                 meta=stack.meta)

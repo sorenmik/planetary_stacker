@@ -135,8 +135,12 @@ class Tab(QWidget):
         return p.finish_settings if p is not None else FinishSettings()
 
     def from_recipe(self, name: str) -> bool:
-        """This setting of the finish is as the recipe for the object has it."""
+        """This setting of the finish is as the recipe for the object has it (True), as the whole night found it ("night"), or
+        where the AI has set it ("ai")."""
         p = self.piece
+        if p is not None and (p.recipe_name == self.session.AI_NAME or p.advice is not None and
+                              getattr(p.advice.settings, name) == getattr(p.finish_settings, name)):
+            return "ai"
         same = p is not None and p.given is not None and getattr(p.given, name) == getattr(p.finish_settings, name)
         return "night" if same and p.night_look else same
 

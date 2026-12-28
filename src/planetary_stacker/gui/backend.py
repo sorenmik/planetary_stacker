@@ -546,6 +546,12 @@ class Look:
             self._finisher = part("finish.which", "Sharpening").finisher_for(self.stack)
         return _call(self._finisher.finish, settings, job=job)
 
+    def advise(self, look: FinishSettings, job: Job | None = None):
+        """Where the AI would set the controls: finish.ai.Advice."""
+        if self._finisher is None:
+            self._finisher = part("finish.which", "Sharpening").finisher_for(self.stack)
+        return part("finish.ai", "The AI").suggest(self.stack, look, self._finisher, job)
+
     def plain(self, settings: FinishSettings) -> Picture:
         """Without sharpening: only its light, made fit for the screen."""
         img = np.asarray(self.stack.image, np.float32)
@@ -586,6 +592,18 @@ class Look:
                 pic, name, sett = v, v.info.get("name", ""), v.settings
             out.append((name, sett, pic))
         return out
+
+
+AI_NAME = "Set by the AI"  # (finish.ai.NAME)
+
+
+def ai_cannot(stack: Stack | None) -> str:
+    """Why the AI cannot set the controls for this stack, "" when it can."""
+    return part("finish.ai", "The AI").can_say(stack) if has("finish.ai") else "The AI is not in this version."
+
+
+def settings_text(asked: FinishSettings, used: FinishSettings | None, stack: Stack | None) -> str:
+    return part("finish.numbers", "The settings").as_text(asked, used, stack)
 
 
 def clean(st: Stack) -> float | None:
@@ -836,10 +854,10 @@ def save_results(stack: Stack, picture: Picture | None, recipe, sources: Sequenc
         if k == "fits32":
             files.append(Path(save.save_linear(path, light_of(stack, None), own_meta(stack))))
         elif picture is not None:
-            files.append(Path(save.save_picture(path, picture.image, 8 if k == "jpg" else 16, stack.meta)))
+            files.append(Path(save.save_picture(path, picture.image, 8 if k == "jpg" else 16, stack.meta, picture.settings)))
     if named and picture is not None and (image := with_names(picture, stack, *named)) is not None:
         path = pipe.free_stem(folder, f"{stem}-names")
-        files.append(Path(part("io.save", "Saving").save_picture(folder / f"{path}.png", image, 16, stack.meta)))
+        files.append(Path(part("io.save", "Saving").save_picture(folder / f"{path}.png", image, 16, stack.meta, picture.settings)))
     return files
 
 

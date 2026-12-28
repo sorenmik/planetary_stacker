@@ -406,6 +406,8 @@ class Frames:
         self.gains = np.float32(shot.sensor.level) * colours
         if self.channels == 1 and scene.channels == 3:
             scene = _OnePlane(scene, 0 if shot.light in ("R", "IR") else 2 if shot.light == "B" else 1)
+        elif self.channels == 3 and scene.channels == 1:
+            scene = _ThreePlanes(scene)
         self.scene = scene
         self.scene_shape = (self.canvas[1] * ZOOM, self.canvas[0] * ZOOM) + ((3,) if self.channels == 3 else ())
         self.every = math.inf if scene.surface and shot.mount == "eq" else shot.every
@@ -635,6 +637,21 @@ class _OnePlane:
 
     def picture(self, t: float, look: Look) -> np.ndarray:
         return self.scene.picture(t, look)[..., self.plane].copy()
+
+    def view(self, t: float):
+        return self.scene.view(t)
+
+
+class _ThreePlanes:
+    """The grey Moon with a colour camera."""
+
+    channels = 3
+
+    def __init__(self, scene) -> None:
+        self.scene, self.surface = scene, scene.surface
+
+    def picture(self, t: float, look: Look) -> np.ndarray:
+        return np.repeat(self.scene.picture(t, look)[..., None], 3, axis=2)
 
     def view(self, t: float):
         return self.scene.view(t)

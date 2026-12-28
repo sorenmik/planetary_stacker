@@ -13,7 +13,7 @@ import pytest
 
 os.environ.setdefault("PLANETARY_STACKER_THREADS", "4")
 
-from planetary_stacker.bench import cli, recipes, run, simulate  # noqa: E402
+from planetary_stacker.bench import cli, recipes, run, scenes, simulate  # noqa: E402
 from planetary_stacker.bench.score import SEAM, Score, Truth, align, compare, halves, load_picture, score  # noqa: E402
 from planetary_stacker.io.recording import open_recording  # noqa: E402
 from planetary_stacker.model import Stack, StackSettings  # noqa: E402
@@ -120,6 +120,18 @@ def test_the_same_seed_makes_the_same_frames(ser):
     assert not np.array_equal(a, other.make(4, drawing[0], drawing[1], 0.0)[0])
     with open_recording(ser) as rec:
         assert np.abs(rec.raw(4).astype(int) - a.astype(int)).mean() < 1.0  # (the planet turned a little less than in the file)
+
+
+def test_the_grey_moon_with_a_colour_camera(tmp_path):
+    shot = replace(recipes.tiny(), scene=lambda: scenes.Moon(9.6, -20.1), key="moon", target="Moon", start="2026-12-18T21:00:00",
+                   seconds=0.2, sensor=simulate.Sensor(level=2.0))
+    got = simulate.make_recording(shot, tmp_path, workers=1)[0]
+    with open_recording(tmp_path / got["ser"]) as rec:
+        assert rec.bayer and rec.raw(0).std() > 0
+    at = Truth.load(tmp_path / got["ser"])
+    assert at.surface and at.perfect.ndim == 3
+    lit = at.perfect[at.perfect.min(axis=2) > 0.1 * at.perfect.max()]
+    assert np.std(lit / lit.mean(axis=1, keepdims=True), axis=0).max() < 0.01  # (one colour everywhere: the camera's)
 
 
 def test_a_recording_is_made_once(out, monkeypatch):

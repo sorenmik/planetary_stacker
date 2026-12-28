@@ -72,9 +72,9 @@ def test_one_damaged_recording_is_told_and_does_not_stop_the_others(how, monkeyp
     good = _small_recording(tmp_path / "b-good.ser")
     done = []
 
-    def process(path, recipe, out, job, keep):
+    def process(path, recipe, out, job, keep, ai):
         done.append(path)
-        return pipeline.Made([path], SimpleNamespace(frames_used=3, frames_total=3, scale=None),
+        return pipeline.Made([path], SimpleNamespace(frames_used=3, frames_total=3, scale=None, info={}),
                              SimpleNamespace(detail_arcsec=None))
 
     monkeypatch.setattr(pipeline, "process_recording", process)

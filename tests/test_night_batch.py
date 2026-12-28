@@ -60,10 +60,11 @@ class Fakes:
         import types
 
         from planetary_stacker.animate.make import AnimationSettings
+        from planetary_stacker.mosaic.make import MosaicOptions
         for name, what in {
             "geometry.derotate": {"derotate_if_it_helps": self.derotate}, "geometry.mono": {"combine_filters": self.combine},
             "animate.make": {"AnimationSettings": AnimationSettings, "animate_projects": self.animate},
-            "mosaic.make": {"make_mosaic": self.make_mosaic},
+            "mosaic.make": {"make_mosaic": self.make_mosaic, "MosaicOptions": MosaicOptions},
         }.items():
             module = types.ModuleType(f"planetary_stacker.{name}")
             module.__dict__.update(what)
@@ -126,7 +127,8 @@ class Fakes:
         path.write_bytes(b"GIF89a")
         return path
 
-    def make_mosaic(self, files, out, job):
+    def make_mosaic(self, files, out, job, options=None):
+        self.mosaic_options = options
         assert files[0].suffix == ".json" and all(f.exists() for f in files)
         self.films.append(len(files) - 1)
         picture = Picture(np.zeros((4, 4)), FinishSettings(), 0.7)
@@ -469,6 +471,45 @@ def test_a_recording_that_is_gone(folder, fakes):
     paths[1].unlink()
     report = run_plan(plan, recording_now=lambda: False)
     assert len(report.failed) == 1 and "not there any more" in report.failed[0].problem and fakes.joined == [2]
+
+
+def test_the_ai_sets_the_controls_of_a_night(folder, fakes, monkeypatch):
+    """Asked about the best recording; the others go the same way from what is found on each. A film's pictures then match."""
+    from planetary_stacker.finish import ai
+    asked = []
+
+    def finish_with_ai(stack, look, job=None, moves=None):
+        asked.append((look, moves))
+        n = 1 + len(asked) / 100  # (what is found differs from stack to stack)
+        start = replace(look, white=0.7 * n, black=0.1, psf_fwhm=3.0 * n, balance=look.balance or [n, 1, 1])
+        new = replace(start, strength=0.2, white=0.6 * n)
+        return Picture(stack.image, new, detail_arcsec=0.5), ai.Advice(new, start, 3.0, moves or {"strength": 0.2}, [])
+    monkeypatch.setattr(pipeline, "finish_with_ai", finish_with_ai)
+    sequence(folder, 3)
+    options = Options(ai=True, page=False, make_derotated=False)
+    report, _ = run(folder, options)
+    assert len(report.made) == 3 and not fakes.finished
+    assert [m for _, m in asked] == [None, {"strength": 0.2}, {"strength": 0.2}]
+    assert asked[0][0].balance is None and all(look.balance == [1.01, 1, 1] and look.white is None for look, _ in asked[1:])
+    for k, p in enumerate(report.made, 1):  # each file has the settings that make its picture again
+        head = pipeline.read_project_head(p.files["project"])["recipe"]
+        assert head["name"] == ai.NAME and head["finish"]["strength"] == 0.2
+        assert head["finish"]["white"] == pytest.approx(0.6 * (1 + k / 100))
+    assert len(run(folder, options)[0].before) == 3 and len(asked) == 3  # nothing is made twice ...
+    assert len(run(folder, replace(options, ai=False))[0].made) == 3 and len(fakes.finished) == 3  # ... but it is without the AI
+    assert Options.from_json(options.to_json()).ai
+
+    asked.clear()
+    assert len(run(folder, replace(options, same_look="each"))[0].made) == 3
+    assert [(look.balance, m) for look, m in asked] == [(None, None)] * 3  # asked about every one
+
+
+def test_the_ai_and_what_it_does_not_know(folder, fakes, monkeypatch):
+    monkeypatch.setattr(pipeline, "finish_with_ai", lambda *_a, **_k: pytest.fail("asked all the same"))
+    monkeypatch.setattr("planetary_stacker.finish.ai.can_say", lambda _s: "It has not learned the Sun yet.")
+    sequence(folder, 2)
+    report, _ = run(folder, Options(ai=True, page=False, make_derotated=False))
+    assert len(report.made) == 2 and not report.failed and len(fakes.finished) == 2
 
 
 def test_one_look_for_the_night(folder, fakes):

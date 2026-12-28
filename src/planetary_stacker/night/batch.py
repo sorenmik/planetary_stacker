@@ -26,6 +26,7 @@ from pathlib import Path
 from ..io.save import below, full_text, is_full
 from ..jobs import Job, Stopped
 from ..model import FinishSettings, Stack
+from ..finish import ai
 from . import judge
 from .items import plural
 from .plan import SPARE, WORK, Piece, Plan, Row, free_bytes, recipe_of, size_text, stacking_of, time_text
@@ -353,10 +354,11 @@ class _Run:
             p.notes.append(f"{len(p.needs) - len(there)} of {len(p.needs)} pictures are missing in it")
 
     def _mosaic(self, p: Piece, job: Job, state: State, key: str) -> None:
-        from ..mosaic.make import make_mosaic
+        from ..mosaic.make import MosaicOptions, make_mosaic
         tiles = [q for q in p.needs if q.project is not None]
         files = [p.mosaic.file] if p.mosaic is not None and p.mosaic.file is not None else []
-        made = make_mosaic([*files, *(q.project for q in tiles)], p.folder, _late(job, 0.8, 0.1))
+        made = make_mosaic([*files, *(q.project for q in tiles)], p.folder, _late(job, 0.8, 0.1),
+                           MosaicOptions(ai=self.plan.options.ai))
         for kind in set(made.files) - set(p.keep):  # (it writes them all)
             made.files.pop(kind).unlink(missing_ok=True)
         p.files = _renamed({k: Path(f) for k, f in made.files.items()}, self._mosaic_name(p, made.stack))
@@ -389,11 +391,21 @@ class _Run:
     def _finish(self, p: Piece, job: Job, state: State, key: str, stack: Stack, recipe, notes: list[str]) -> None:
         from .. import pipeline
         job.step(0.0, "Sharpening")
-        picture = pipeline.finish_stack(stack, recipe.finish, job.part(0.0, 0.7))
         plain = recipe_of(p.sources[0], self.store)
-        if p.look and state.look(p.look, plain) is None and "picture" in p.keep:
-            recipe = replace(recipe, finish=_shared(recipe.finish, picture.settings))
-            state.keep_look(p.look, plain, recipe.finish)
+        first = bool(p.look) and state.look(p.look, plain) is None and "picture" in p.keep
+        if self._ai_sets(p, stack):
+            # (one look for the night: on every recording the same steps away from what is found there)
+            moves = state.moves(p.look) if p.look and not first else None
+            picture, advice = pipeline.finish_with_ai(stack, recipe.finish, job.part(0.0, 0.7), moves)
+            if first:
+                state.keep_look(p.look, plain, _shared(recipe.finish, advice.start), advice.moves)
+            recipe = replace(recipe, name=ai.NAME, finish=advice.settings)
+            notes = [*notes, advice.note] if advice.note else notes
+        else:
+            picture = pipeline.finish_stack(stack, recipe.finish, job.part(0.0, 0.7))
+            if first:
+                recipe = replace(recipe, finish=_shared(recipe.finish, picture.settings))
+                state.keep_look(p.look, plain, recipe.finish)
         problems = [t for t in judge.look_at_stack(stack) if not any(t.kind == q.kind for i in p.sources for q in i.problems)]
         for i in p.sources if p.what == "picture" else ():
             i.problems += problems
@@ -412,6 +424,10 @@ class _Run:
             pipeline.write_results(made, recipe, p.folder / WORK, p.stem, ("project",), about)
             p.project = made.files["project"]
         job.step(1.0)
+
+    def _ai_sets(self, p: Piece, stack: Stack) -> bool:
+        """Not for a mosaic's tiles: it is asked about the whole, once they are joined."""
+        return self.plan.options.ai and not p.tile and not ai.can_say(stack)
 
     def _clear_work(self) -> None:
         """Stacks that were only needed on the way, once everything made from them is there."""

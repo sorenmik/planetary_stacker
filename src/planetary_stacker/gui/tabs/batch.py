@@ -50,6 +50,11 @@ class BatchTab(Tab):
         c.field("Settings", self.look)
         self.look_note = note()
         c.add(self.look_note)
+        self.ai = check("Let the AI set the controls",
+                        "As “Ask the AI” on the Sharpen tab: it sets sharpness, blur, noise, contrast, colours, black and white, "
+                        "and never touches the picture. With one look for each object it is asked about the best recording, and "
+                        "the others follow. The Sun keeps its recipe.", s.ai, lambda on: self._set("ai", on))
+        c.add(self.ai)
 
         c = self.card("By itself")
         self.watch = check("Watch the folder: process what is new",
@@ -124,13 +129,13 @@ class BatchTab(Tab):
         for w in (self.folder_label, self.folder, self.change):
             w.setVisible(s.results == FOLDER)
         for w, on in ((self.watch, s.watch), (self.slow, s.slow_down), (self.off, s.shut_down),
-                      (self.clock, "time" in s.anim_text)):
+                      (self.clock, "time" in s.anim_text), (self.ai, s.ai)):
             tick(w, on)
         self.watch.setEnabled(backend.has("night.watch") and not self.session.running)
         self.off.setEnabled(not s.watch)
         tip(self.off, "When everything is finished, this time only. You can still say no within a minute." if not s.watch else
             "Not while the folder is watched: that goes on until you press Stop, so there is no end to shut down at.")
-        for w in (*self.makes, self.look, self.where, self.keep, self.change):  # (the night that runs has taken them already)
+        for w in (*self.makes, self.look, self.ai, self.where, self.keep, self.change):  # (the night that runs has taken them already)
             w.setEnabled(not self.session.running)
         self.clock.setEnabled(s.make_animation and not self.session.running)
 

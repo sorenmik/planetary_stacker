@@ -19,9 +19,10 @@ How to use the program is in the [user guide](user-guide.md).
 9. [Animations](#9-animations)
 10. [Mosaics of the Moon](#10-mosaics-of-the-moon)
 11. [The Sun](#11-the-sun)
-12. [The numbers you see](#12-the-numbers-you-see)
-13. [Known limits](#13-known-limits)
-14. [Papers](#14-papers)
+12. [The two trained networks](#12-the-two-trained-networks)
+13. [The numbers you see](#13-the-numbers-you-see)
+14. [Known limits](#14-known-limits)
+15. [Papers](#15-papers)
 
 ## 1. The idea
 
@@ -63,13 +64,13 @@ all three. This is "drizzle", made for the Hubble telescope.
 Measured, simulated: detail lies within 0.02 to 0.03 pixels of its true place. The patches bring 2 to 13 points of 100 over
 moving whole frames. Letting each place choose its frames brings about 1 point, raw colour 0.2 to 0.5.
 
-## 4. Two halves: what is real?
 With **Stack on the graphics card** in the settings the same steps are worked out for many frames at once. 12,000 frames
 took 36 to 53 seconds instead of 150 to 230 on the laptop where it was measured (AMD Radeon 860M, with other work going on).
 Finding the sharp frames stays with the processor. The picture is the same: 99.9 % of the pixels agree to 0.002 % of the
 brightness. The program does not take that for granted. It stacks the first frames of every recording both ways and compares
 them. When they differ, or the card stops, the processor does the work, and a note says so.
 
+## 4. Two halves: what is real?
 
 ![How well the two halves agree](media/agreement.webp)
 
@@ -202,7 +203,49 @@ the equator than near the poles, so that spots stay in place.
 
 The colour is painted on. A picture through an H-alpha filter has only one colour, and gold is a custom, not a measurement.
 
-## 12. The numbers you see
+## 12. The two trained networks
+
+Neither of them draws anything. One moves the controls, the other says how much of the noise to take away. Both are small, work
+on your computer, and have learned from simulated stacks only: planets and pieces of the Moon whose true look is known, spoiled
+as a telescope, the air, haze and a camera would.
+
+### The AI that sets the controls
+
+**Ask the AI** does what somebody with much practice would do: look at the stack, and turn the controls. It is told 73 numbers
+about the stack: how much the two halves agree at each size of detail, the noise, the blur, how bright and how colourful the
+picture is, how much light lies beside the planet. It never gets the picture, and it gives no picture back. Its answer is eight
+numbers, each one that the control can show.
+
+It has learned like this. A simulated stack is finished with 48 different settings, and each result is compared with the truth
+finished in the look of the recipe. The network learns how many points each setting wins or loses. For your stack it is asked
+about many settings, and the best answer counts. There are five networks, taught apart from each other. Where they do not agree,
+the controls stay near the recipe.
+
+On 144 simulated stacks, from 48 recordings that it had never seen, the finished picture went from 70.2 to 73.4 points of 100 on
+average: 49 % got better, 35 % stayed the same, and 16 % got worse, by 8.6 points at most. Mars (8.4), Uranus (5.8) and the Moon
+(5.2) gain most, Saturn 1.8. Jupiter gains almost nothing (0.2): there the recipe is already near the best that these controls can
+do. On the 11 recordings of the test bench the average went from 73.3 to 73.9. So look at the result, and press **Undo** when you
+like the recipe better.
+
+It holds back in two cases. Where it expects to win less than one point, the recipe's settings stay. And on a stack that is very
+different from all it has learned from, it goes only a part of the way, or leaves the controls where they are, and says so.
+
+### The trained noise remover
+
+It is off, and stays off until you tick it on the **Sharpen** tab. The picture is split into layers by the size of the detail,
+as always. The usual remover works out from one formula how much of a layer is noise at each place. The trained one gets the
+same measurements and some more: is there detail in the finer and the coarser layer too, does the pattern run in one direction
+as an edge does, how large is it beside the blur? It answers with a number from 0 (take it away) to 1 (keep it all), and the
+layer is multiplied by it. So it can only take away. A pattern that is not in the stack cannot appear.
+
+On 100 simulated stacks that it had never seen, the finished picture won 0.3 points of 100 on average against the usual remover:
+better on 48, worse on 18, and never more than 1.3 points worse. Jupiter gains most (0.5), Saturn, Mars and the Moon about 0.2.
+That is little, because a noise remover cannot bring more: one that knew the truth would win about 1 point on average. In a
+noisy stack you see it most, as less grain between the belts. On the 11 recordings of the test bench it made no difference.
+
+A picture made with it says so: in the file's description, and in its settings.
+
+## 13. The numbers you see
 
 | Number | What it is | How it is found |
 |---|---|---|
@@ -215,7 +258,7 @@ The colour is painted on. A picture through an H-alpha filter has only one colou
 
 Rest the pointer on a value on the **Quality** tab to read whether it was written by the imager, measured, or typed in by you.
 
-## 13. Known limits
+## 14. Known limits
 
 ### What the program cannot do
 
@@ -250,7 +293,7 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 
 If you find a recording that goes wrong, press **Report a problem** at the bottom of the window.
 
-## 14. Papers
+## 15. Papers
 
 The methods were written from these papers, not from other programs.
 

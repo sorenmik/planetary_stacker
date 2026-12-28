@@ -63,6 +63,7 @@ class Settings:
     make_colour: bool = True
     make_mosaic: bool = True
     same_look: str = "object"  # "object" (found once for each object) | "each" (for every recording)
+    ai: bool = False  # the AI sets the controls for the whole night
     watch: bool = False
     slow_down: bool = True
     shut_down: bool = False
