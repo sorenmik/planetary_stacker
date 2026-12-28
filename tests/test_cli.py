@@ -151,6 +151,31 @@ def test_a_folder_of_pictures_made_earlier_for_finish_and_animate(tmp_path):
         cli._files([str(tmp_path / "empty")], made=True)
 
 
+def _project(path, *sources, **more):
+    import json
+    import zipfile
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("project.json", json.dumps({"sources": sources, **more}))
+    return path
+
+
+def test_derotating_a_folder_takes_every_recording_once(tmp_path):
+    """Its .png and -stack.tif are the same picture as its .stacker, and what was derotated before has the same frames in it."""
+    import os
+    for k, name in enumerate(("a", "a_2", "b")):
+        for end in (".png", "-stack.tif"):
+            (tmp_path / (name + end)).write_bytes(b"")
+        os.utime(_project(tmp_path / f"{name}.stacker", f"{name[0]}.ser"), (1000 + k, 1000 + k))
+    both = _project(tmp_path / "2026-12-26-2134_5-Jupiter-derotated.stacker", "a.ser", "b.ser")
+    assert cli._stacks_in(tmp_path) == [tmp_path / "a_2.stacker", tmp_path / "b.stacker"]
+    (tmp_path / "only").mkdir()
+    both.rename(tmp_path / "only" / both.name)
+    with pytest.raises(cli.Problem, match="made from several recordings"):
+        cli._stacks_in(tmp_path / "only")
+    _small_recording(tmp_path / "c.ser")  # (a folder with recordings stands for those)
+    assert cli._stacks_in(tmp_path) == [] == cli._stacks_in(tmp_path / "c.ser")
+
+
 @pytest.mark.parametrize("how", [[], ["-q"]])
 def test_a_night_that_could_not_be_done_is_told(how, monkeypatch, capsys, tmp_path):
     """Another run works in the results folder: that is no success, and said also when quiet."""

@@ -103,7 +103,7 @@ def derotate(a: argparse.Namespace) -> int:
     from .geometry.derotate import derotate as turn_together
     from .io import singles
     from .io.ready import is_ready
-    paths = _files(a.files, lights=True)
+    paths = [p for name in a.files for p in _stacks_in(Path(name)) or _files([name], lights=True)]
     if len(paths) == 1 and paths[0].is_dir():  # (one folder of single pictures: finished stacks, then)
         paths = _pictures(paths[0])
     if len(paths) < 2:
@@ -435,6 +435,20 @@ def _files(names: list[str], also: tuple[str, ...] = (), lights: bool = False, m
         else:
             raise Problem(f"There is no file {p}")
     return out
+
+
+def _stacks_in(folder: Path) -> list[Path]:
+    """The pictures made earlier (.stacker) in a folder without recordings, the newest of each recording. Those made from several
+    recordings are not among them: they have the same frames in them."""
+    from .pipeline import PROJECT, read_project_head
+    inside = list(folder.iterdir()) if folder.is_dir() else []
+    made = sorted((q for q in inside if q.suffix.lower() == PROJECT), key=lambda q: q.stat().st_mtime)
+    if not made or any(q.suffix.lower() in VIDEOS for q in inside):
+        return []
+    of_one = {names[0]: q for q in made if len(names := read_project_head(q).get("sources") or [q.name]) == 1}
+    if not of_one:
+        raise Problem(f"In {folder} there are only pictures made from several recordings")
+    return sorted(of_one.values())
 
 
 def _pictures(folder: Path) -> list[Path]:
