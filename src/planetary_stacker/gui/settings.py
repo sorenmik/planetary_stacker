@@ -37,6 +37,7 @@ class Settings:
     save_at_once: bool = True  # write the files as soon as a recording is stacked
     measure_at_once: bool = True  # measure a recording's frames as soon as it is chosen
     end_sound: bool = True
+    look_for_impacts: bool = True  # a flash on a planet (core/impact.py)
     # a newer version (update.py)
     check_updates: bool = True
     update_checked_at: float = 0.0

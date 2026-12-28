@@ -14,7 +14,7 @@ import numpy as np
 from ..io.recording import Recording
 from ..jobs import Job
 from ..model import Outline, StackSettings
-from . import align
+from . import align, impact
 from .frames import Source, each_frame
 
 SMALL = 160  # the long side of the small picture used to find the planet
@@ -214,6 +214,7 @@ class _Measure:
         self.count, self.unit = 0, 1.0
         self.lock = threading.Lock()
         self.near: tuple[float, float] | None = None  # of two objects of about the same size, the one nearest to here
+        self.watch: impact.Watch | None = None  # looks for flashes on the planet
 
     def small(self, lum: np.ndarray) -> np.ndarray:
         return cv2.resize(lum[:self.sh * self.f, :self.sw * self.f], (self.sw, self.sh), interpolation=cv2.INTER_AREA)
@@ -233,7 +234,7 @@ class _Measure:
         small = self.small(lum)
         lo, hi = _levels(small, self.surface)
         span = hi - lo
-        bad = (i, np.nan, 0.0, np.nan, np.nan, span, False, 0.0, np.nan, crc, None, 0.0, lo, None, None, None)
+        bad = (i, np.nan, 0.0, np.nan, np.nan, span, False, 0.0, np.nan, crc, None, 0.0, lo, None, None, None, None)
         if span <= 1e-6:
             return bad
         h, w = lum.shape
@@ -312,7 +313,9 @@ class _Measure:
         k = max(1, c // q) | 1
         light = cv2.warpAffine(cv2.blur(gs, (k, k), borderType=cv2.BORDER_REPLICATE), to_frame, (self.gx, self.gy),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
-        return i, energy, brightness, cx, cy, span, cut, _tear(part), sigma, crc, local, answer, lo, light, mid, other
+        planet = self.watch.small(lum, cx, cy, lo, brightness) if self.watch is not None and not cut else None
+        return (i, energy, brightness, cx, cy, span, cut, _tear(part), sigma, crc, local, answer, lo, light, mid, other,
+                planet)
 
 
 HOT_SHARE = 0.05  # a pixel that is always wrong stands out from its neighbours by at least this share of their brightness
@@ -479,11 +482,14 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     first = list(each_frame([(int(i), False) for i in some], probe, job.part(0, 0.03), "Looking at the recording"))
     spans = np.array([r[5] for r in first])
     typical = float(np.median(spans))
-    shares = []
+    shares, sizes = [], []
     for i in some[spans > 0.3 * typical][:16]:
         s = probe.small(src.luma(src.frame(int(i))))
         lo, hi = _levels(s, False)
-        shares.append(_border_share(s > lo + 0.25 * (hi - lo)))
+        mask = s > lo + 0.25 * (hi - lo)
+        shares.append(_border_share(mask))
+        if (b := _biggest(mask)) is not None:
+            sizes.append(max(b[2] - b[0], b[3] - b[1]) * probe.f)
     share = float(np.median(shares)) if shares else 0.0
     known = str(rec.meta.get_value("object", "") or "").lower()
     surface = settings.surface if settings.surface is not None else share > (0.1 if known in SURFACE_OBJECTS else 0.2)
@@ -514,6 +520,8 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
 
     measure = _Measure(src, surface, x0, y0, cell, anchor)
     measure.near = near
+    if impact.LOOK and not surface and sizes:
+        measure.watch = impact.Watch(x0, y0, float(np.median(sizes)), rec.times, n, rec.meta.get_value("fps"))
     every = max(1, n // 2000)
     energy, brightness = np.full(n, np.nan, np.float32), np.zeros(n, np.float32)
     x, y = np.full(n, np.nan, np.float32), np.full(n, np.nan, np.float32)
@@ -531,6 +539,8 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
             local[i], light[i] = r[10], r[13]
         if r[15] is not None:
             others.append(r[15])
+        if r[16] is not None:
+            measure.watch.add(i, r[16], r[2])
 
     # which frames cannot be used
     why = [""] * n
@@ -585,6 +595,8 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
                           noise_level / measure.count ** 0.5)
         src.set_hot(hot)
 
+    impacts = impact.find(src, measure.watch, x, y, good, brightness, low) if measure.watch is not None else None
+
     order = np.argsort(-quality * good)
     use = order[: int(np.clip(round(0.05 * good.sum()), 8, 48))]
     use = use[good[use]]
@@ -606,6 +618,8 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
             "reference_frames": int(len(use)), "left_out": {t: why.count(t) for t in sorted(set(why)) if t},
             "tear_limit": round(tear_limit, 3), "noise_to_detail": round(band_noise, 4),
             "crossed_frames": int(crossed.reshape(n, -1).any(1).sum())}
+    if impacts is not None:  # (no entry: not looked for)
+        info["impacts"] = impacts if rec.times is not None else [{**e, "time": None} for e in impacts]
     if len(others) > 0.1 * n:
         dx, dy = float(np.median([o[0] for o in others])), float(np.median([o[1] for o in others]))
         which = ("left" if dx > 0 else "right") if abs(dx) >= abs(dy) else ("upper" if dy > 0 else "lower")

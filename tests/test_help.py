@@ -224,6 +224,8 @@ def test_links_lead_somewhere(text):
     links = re.findall(r"(?<!!)\[[^\]]+\]\(([^)]+)\)", text)
     assert len(links) >= 10
     for link in links:
+        if re.match(r"https?://", link):  # (opens in the browser)
+            continue
         name, _, heading = link.partition("#")
         target = there[name] if name else text
         if heading:

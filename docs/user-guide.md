@@ -21,6 +21,7 @@ You need no knowledge of stacking to begin. Everything has an automatic setting,
 10. [The command line](#10-the-command-line)
 11. [What the program never does](#11-what-the-program-never-does)
 12. [Words](#12-words)
+13. [A possible impact](#13-a-possible-impact)
 
 ## 1. First steps
 
@@ -157,7 +158,8 @@ The card **Recording details** shows what is known about the recording, most of 
 **Scale**, **Camera**, **North** and **Telescope**. Rest the pointer on a value to read where it comes from. A
 satellite, a plane or a bird that flies through the picture makes the light jump in one place. A line says in how many frames
 that happened, and these places are left out of the stack. Press **Look at them** to go through these frames, with a mark around
-the place. In a long recording a few of them are nearly always only the air.
+the place. In a long recording a few of them are nearly always only the air. When something flashed on a planet, a line with
+**Show the frames** and **Play the animation** says so: see [A possible impact](#13-a-possible-impact).
 
 ### Align
 
@@ -370,7 +372,8 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
 
 The finished pictures of the chosen object are shown below the table as they are made, and the animations too. The small icon in
 the corner says what each one is: sheets on each other for a single stack, a planet with an arrow around it for a derotated
-picture, a screen for an animation, three circles for a colour picture made through filters, four squares for a mosaic.
+picture, a screen for an animation, three circles for a colour picture made through filters, four squares for a mosaic, a flash
+for a [possible impact](#13-a-possible-impact).
 
 The pieces of a long recording lie on one pile. Click the pile to lay them out, and click it again to put them back.
 
@@ -538,6 +541,7 @@ finished are written anew by the next run.
 | `NAME-pieces/DATE-TIME-OBJECT-piece-01.png` … | The pieces of a long recording, each as a finished picture, 16 bit. Only when you ticked it on the **Batch** tab |
 | `DATE-TIME-OBJECT-derotated` … | The same three, from several recordings derotated to one moment |
 | `DATE-TIME-OBJECT-animation.webp` | The animation, or another ending for another kind of file |
+| `NAME-impact-HHMMSS.webp` | A small animation of a [possible impact](#13-a-possible-impact), with the time (UTC) at which it was brightest |
 | `DATE-TIME-OBJECT-animation.webp.json` | What it was made from: the recordings, the times, what was left out or filled in |
 | `night-DATE.html` | The night report, a page for your browser. It is one file with everything in it, and it does not name your folders or your place |
 | `planetary-stacker-night.json` | What a batch has finished, so that it can go on |
@@ -615,7 +619,7 @@ In the menu behind **⚙**:
 * **This is …** and **The time it was recorded…** correct what the files say.
 * **Settings…** opens the program's own settings: **Measure a recording as soon as it is chosen**, **Save the files after
   stacking**, **Open the last night at the start**, **A sound when long work is done**, **Look for a newer version once a day**,
-  **Stack on the graphics card**, and **Show how high the planet stood** with **Latitude** and
+  **Look for impacts on planets**, **Stack on the graphics card**, and **Show how high the planet stood** with **Latitude** and
   **Longitude**. The place stays on your computer. It is never written into a picture.
 
 **Stack on the graphics card** is off at first. On a long recording it can be about four times as fast, with [the same
@@ -662,6 +666,7 @@ Some examples:
 * `--ai` lets the AI set the controls (`stack`, `finish`, `derotate`, `mosaic` and `night`). For a single picture it prints
   the settings. With `finish` and these settings instead of `--ai` you get the same picture again.
 * `piece=60` and `every=60` are seconds: a long recording is cut into pieces of one minute, and a new one begins every minute.
+* `--no-impacts` does not look for [impacts](#13-a-possible-impact).
 * `--json` prints the result for other programs (`info` and `stack`).
 * `planetary-stacker stack --help` lists all settings of a command. `anim_text=none` writes no date and time in a night's
   animations.
@@ -695,5 +700,35 @@ A batch that was stopped goes on where it was. Finished work is not done again.
 | Rotation limit | How long one recording may last before the planet's rotation smears its finest detail |
 | Scale | How much sky one pixel shows, in arc seconds |
 | UTC | Universal time, the same everywhere on Earth. Recordings and pictures use it |
+
+## 13. A possible impact
+
+Now and then a body of some ten metres hits Jupiter and burns up. From the Earth it is a small round flash of one or two seconds.
+Most of those that are known were found by amateurs in their own recordings. So the program looks at every frame of a planet for
+such a flash while it measures or stacks the recording.
+
+When it finds one, a window comes up by itself. It says when it happened and where on the planet, and plays a small animation:
+once at the real speed, then three times slower. Four short lines point at the place, and the curve below the picture shows how
+bright it was. **Show the frames** leads to the frames on the **Quality** tab, with the place marked. The same is said there
+under **Recording details**, in the notes of the picture, in the log and in the night report. When the results are saved, the
+animation is saved beside them. On the **Batch** tab it has a small flash as its icon.
+
+**It is only a possible impact.** A satellite that flashes in the sunlight while it seems to stand in front of the planet can look
+just the same. What to do now:
+
+1. Keep the recording, all of it. The frames are the proof, the animation is not.
+2. Look at the frames. An impact is a round spot that gets bright within a few frames, fades more slowly, and stays at one
+   place of the planet, while the picture trembles. A spot that wanders is a satellite or a plane.
+3. Note the time in UTC, as exactly as you can, and whether the clock of your computer was right.
+4. Ask whether others recorded the planet at that second. A flash seen from two places far from each other was on the planet. A
+   satellite is seen in front of it from one place only.
+5. Report it soon, for example to the project [DeTeCt](http://www.astrosurf.com/planetessaf/doc/project_detect.php), which
+   collects impacts and looks through recordings for them. Others can then look for a mark on the planet in the next days. The
+   program itself sends nothing.
+
+No flash found does not mean that there was none: a faint one is lost in the trembling of the air, and one at the very edge of
+the planet is not looked for. How it is done, and how faint a flash is still found, is in [How it
+works](how-it-works.md#flashes-of-impacts). If you do not want it, switch off **Look for impacts on planets** in the settings
+(⚙).
 
 How all this is done, and how well, is on the page [How it works](how-it-works.md).

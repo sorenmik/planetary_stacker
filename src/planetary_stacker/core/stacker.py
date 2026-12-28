@@ -869,6 +869,8 @@ class _Made:
             "seconds": self.seconds, "threads": threads() if run.workers is None else min(threads(), run.workers),
             "derotated": self.geometry is not None and times is not None, "graphics_card": run.card,
         }
+        if analysis.info.get("impacts"):
+            info["impacts"] = [dict(e) for e in analysis.info["impacts"]]
         st = Stack(image=image, half_a=half_a, half_b=half_b, weight=weight,
                    time=(a.time + b.time) / tw if tw > 0 else None,
                    first=float(times[good].min()) if times is not None and good.any() else None,

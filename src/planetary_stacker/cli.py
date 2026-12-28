@@ -231,6 +231,7 @@ def add_commands(sub) -> None:
             p.add_argument("files", nargs="+", metavar="FILE", help=files)
         p.add_argument("-q", "--quiet", action="store_true", help="no progress")
         if name in ("stack", "derotate", "night", "animate", "mosaic"):
+            p.add_argument("--no-impacts", action="store_true", help="do not look for flashes of impacts on planets")
             p.add_argument("--graphics-card", action="store_true", help="stack on the graphics card: faster, the same picture. The "
                                                                         "processor takes over when the card cannot be used")
         return p
@@ -292,6 +293,9 @@ def add_commands(sub) -> None:
 
 
 def run(a: argparse.Namespace) -> int:
+    if getattr(a, "no_impacts", False):
+        from .core import impact
+        impact.LOOK = False
     if getattr(a, "graphics_card", False):
         from .core import gpu
         gpu.USE = "on"

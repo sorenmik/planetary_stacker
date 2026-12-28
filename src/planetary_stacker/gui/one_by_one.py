@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 KEPT = 60  # finished ones, for the screen
 MOST = 0.6e9  # bytes: no more of them are kept, and when all of them take more, only those that are looked at are made
 AT_ONCE = 3  # more at a time are not faster
+AHEAD = "single"  # what their work in the background is called: nothing else is stopped with it
 
 
 class OneByOne(QObject):
@@ -161,7 +162,8 @@ class OneByOne(QObject):
         if look is None or not self.here() or (self.at is None and not all_wanted):
             return
         n, (settings, name) = len(some), look
-        self.win.work.stop_ahead(lambda key: not key.startswith(f"{id(some)} {name} "))  # (what is of no use any more)
+        mine = f"{AHEAD} {id(some)} {name} "  # (what is of no use any more is stopped)
+        self.win.work.stop_ahead(lambda key: key.startswith(AHEAD) and not key.startswith(mine))
         # (each has its picture, that before the sharpening, and how certain it is)
         size = 3 * self.session.current.after.nbytes if self.session.current.after is not None else 0
         all_of_them = n <= KEPT and n * size <= MOST
@@ -199,8 +201,8 @@ class OneByOne(QObject):
                 self._making.discard(key)
                 self._go_ahead()
 
-        if not self.win.work.ahead(f"{key[0]} {key[2]} {k}", lambda job: backend.single(some, k, settings, job), done, failed,
-                                   ended):
+        if not self.win.work.ahead(f"{AHEAD} {key[0]} {key[2]} {k}", lambda job: backend.single(some, k, settings, job), done,
+                                   failed, ended):
             return False
         self._making.add(key)
         return True
@@ -230,7 +232,7 @@ class OneByOne(QObject):
     def forget(self) -> None:
         """Something else is in the picture."""
         self.leave(redraw=False)
-        self.win.work.stop_ahead()
+        self.win.work.stop_ahead(lambda key: key.startswith(AHEAD))
         self._made.clear()
         self._cannot.clear()
         self._listed = None

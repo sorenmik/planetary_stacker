@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 
 VIDEOS = (".mp4", ".webm")
 AT_ONCE = 0.3e9  # bytes: so much is unpacked in one go
+HELD = 100  # times: no picture is repeated more often than this
 
 
 class CannotOpenError(ValueError):
@@ -42,6 +43,7 @@ class Opened(Sequence):
         self.fps, self.end = 24.0, "again"
         self.n = 0
         self._shelf = Shelf(0.6e9)
+        self._order: list[int] | None = None  # which picture comes when, if some are shown longer than others
 
     def __len__(self) -> int:
         return self.n
@@ -49,7 +51,8 @@ class Opened(Sequence):
     def __getitem__(self, i):
         if isinstance(i, slice):
             return [self[k] for k in range(*i.indices(self.n))]
-        return self._shelf.get(range(self.n)[i])
+        k = range(self.n)[i]
+        return self._shelf.get(k if self._order is None else self._order[k])
 
     def close(self) -> None:
         self._shelf.close()
@@ -68,16 +71,23 @@ def open_animation(path: str | Path, job: Job | None = None) -> Opened:
             once = max(order) - min(order) + 1  # ("there and back" has nearly every picture twice)
             out.times = out.times[min(order):max(order) + 1]
             out.fps, out.end = float(s.fps), s.end
+        held: list[float] = []  # how long each is shown, s
         for img, seconds in _pictures(path, once):
             job.step(min(1.0, out.n / once) if once else 0.5, "Opening the animation")
             if out.n == 0 and s is None and seconds:
                 out.fps = min(60.0, max(1.0, 1.0 / seconds))
             out._shelf.put(out.n, img)
             out.n += 1
+            held.append(seconds)
             if out.n == once:
                 break
         if not out.n:
             raise CannotOpenError(f"{path.name} cannot be read. Is it damaged?")
+        if s is None and held[0] > 0:  # (a slower part, a pause: the window plays all at one speed)
+            often = [min(HELD, max(1, round(t * out.fps))) for t in held]
+            if max(often) > 1:
+                out._order = [k for k, m in enumerate(often) for _ in range(m)]
+                out.n = len(out._order)
     except BaseException:
         out.close()
         raise

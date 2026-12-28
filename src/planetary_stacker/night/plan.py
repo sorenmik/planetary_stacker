@@ -129,11 +129,13 @@ class Piece:
     # filled in by run_plan
     state: str = "waiting"  # "waiting" | "running" | "done" | "before" (made in an earlier run) | "failed" | "left out"
     problem: str = ""  # why it failed or was left out
-    # those that are kept: "picture", "stack", "project"; "animation"; of the pieces of a recording each by its time, "23:18:06"
+    # those that are kept: "picture", "stack", "project"; "animation"; "impact", "impact_2" ...; of the pieces of a recording
+    # each by its time, "23:18:06"
     files: dict[str, Path] = field(default_factory=dict)
     project: Path | None = None  # the stack for the pieces made from it, kept or not
     notes: list[str] = field(default_factory=list)
     derotated: bool = False  # a picture of one long recording, made of its pieces
+    impacts: list[dict] = field(default_factory=list)  # possible impacts in this recording (core/impact.py)
     detail: float | None = None  # the finest detail that is real, arcsec (px when `detail_px`)
     detail_px: bool = False
     took: float = 0.0  # seconds
@@ -148,6 +150,11 @@ class Piece:
     def work(self) -> str:
         """The name its speed is remembered by (speed.py): stacking many pieces is another work than turning finished stacks."""
         return "film" if self.cut else self.what
+
+    @property
+    def flashes(self) -> list[Path]:
+        """The small animations of possible impacts."""
+        return [f for k, f in self.files.items() if k.startswith("impact")]
 
     @property
     def pictures(self) -> list[tuple[str, Path]]:
@@ -229,8 +236,8 @@ class Row:
         return at, f"{DOING[now.what]} {same.index(now) + 1} of {len(same)}"
 
 
-DOING = {"picture": "Stacking", "pieces": "Pictures of the pieces", "colour": "Colour picture", "derotated": "Derotating", "animation": "Animation",
-         "mosaic": "Mosaic"}
+DOING = {"picture": "Stacking", "pieces": "Pictures of the pieces", "colour": "Colour picture",
+         "derotated": "Derotating", "animation": "Animation", "mosaic": "Mosaic"}
 
 
 @dataclass

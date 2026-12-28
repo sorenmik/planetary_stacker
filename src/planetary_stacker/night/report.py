@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import html
+import itertools
 import math
 import re
 import time
@@ -17,6 +18,7 @@ import cv2
 import numpy as np
 
 from .. import __version__
+from ..core import impact
 from ..long import told as in_pieces
 from .items import SERIOUS, Item, Night, plural, utc_date, utc_hm
 from .judge import rank, score
@@ -153,11 +155,32 @@ def _row(r: Row, n: Night) -> str:
     head = f"<h2>{_t(r.name)}{'' if r.mosaic is None else ' (mosaic)'}</h2>"
     when = f"{r.night}, {r.when} UTC" if r.start is not None else ""
     out = [head, f"<p class=muted>{_t(' · '.join(t for t in (when, r.recorded, size_text(r.size), r.becomes) if t))}</p>"]
+    out.append(_impacts(r))
     out.append(_pictures(r))
     if r.start is not None:
         out.append(f"<h3>The recordings</h3><div class='card wide'>{timeline(r, of)}{_legend(r.items, of)}</div>")
     out.append(f"<div class='card wide' style='margin-top:10px'>{_table(r.items, of, r.clock)}</div>")
     return "\n".join(t for t in out if t)
+
+
+def _film(path: Path) -> str | None:
+    """An animation as text for the page. None: browsers do not play it like a picture, it is too large, or not there any more."""
+    kind = {".webp": "webp", ".gif": "gif", ".png": "png", ".apng": "png"}.get(path.suffix.lower())
+    if kind is None or not path.is_file() or path.stat().st_size > FILM_BYTES:
+        return None
+    return f"data:image/{kind};base64,{base64.b64encode(path.read_bytes()).decode()}"
+
+
+def _impacts(r: Row) -> str:
+    """Something may have hit the planet: that comes before everything else."""
+    out = []
+    for p in r.pieces:
+        for e, f in itertools.zip_longest(p.impacts, p.flashes):
+            text = _t(impact.told(e) if e is not None else p.title)
+            src = _film(f) if f is not None else None
+            out.append(f"<figure><img src=\"{src}\" alt=\"{text}\"><figcaption>{text}</figcaption></figure>" if src else
+                       f"<p><b>{text}</b></p>")
+    return f"<h3 class=bad>Possible impact</h3><div class=pics>{''.join(out)}</div>" if out else ""
 
 
 def _pictures(r: Row) -> str:
@@ -169,9 +192,7 @@ def _pictures(r: Row) -> str:
     out = []
     for p in films:
         f = next(iter(p.files.values()))
-        if f.suffix.lower() in (".webp", ".gif", ".png", ".apng") and f.is_file() and f.stat().st_size <= FILM_BYTES:
-            kind = {".webp": "webp", ".gif": "gif"}.get(f.suffix.lower(), "png")
-            src = f"data:image/{kind};base64,{base64.b64encode(f.read_bytes()).decode()}"
+        if src := _film(f):
             out.append(_figure(src, p, "large"))
         else:
             out.append(f"<figure><figcaption>{_t(p.title)}: {_t(f.name)}, too large for this page</figcaption></figure>")

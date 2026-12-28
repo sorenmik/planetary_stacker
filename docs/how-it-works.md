@@ -65,6 +65,32 @@ This is how it went for one minute and 46 seconds of a real Jupiter, 6,350 frame
 A long recording of a planet is stacked in pieces (chapter 8), and each piece chooses for itself. If the best number were more
 than twice the first guess, Auto would not find it. The scores usually change little around the best one, so that costs little.
 
+### Flashes of impacts
+
+A body that hits Jupiter or Saturn is a round flash of one or two seconds at one place of the planet. The air makes every place of
+a planet flicker all the time, and at the edges of dark belts most of all. So brightness alone says nothing. For planets the
+program looks in two steps, while the frames are measured:
+
+1. **In small.** Every frame is made small, about 64 cells across the planet, laid on the planet's middle, and averaged over an
+   eighth of a second. Each cell is compared with what it usually shows in the 24 seconds around, and with the ring of cells
+   around it, because haze and gusts change more than one cell. What is left is counted in units of the cell's own flicker. A
+   cell that goes beyond 7 of them, for a quarter of a second to two seconds, is looked at more closely.
+2. **In full.** The frames around that moment are read again. It is told only when a round spot comes and goes, stays at its place
+   on the planet while the picture trembles, does not sit on one pixel of the camera, and lasts 0.2 to 8 seconds.
+
+A long recording is stacked in pieces, and nine seconds on each side of every cut are looked at once more.
+
+**How faint a flash it finds.** Flashes were added to real and simulated recordings, each as bright as a part of the planet's
+disk. The first step finds:
+
+| Brightness of the flash | 5 % | 8 % | 12 % | 20 % |
+|---|---|---|---|---|
+| Found | 9 % | 68 % | 84 % | 98 % |
+
+**False alarms.** There was none in the 16 real recordings of Jupiter and Saturn it was tried on, one of them of half an hour with
+107,965 frames. No recording of a real impact has been tried yet, only simulated ones. The search takes about 0.4 thousandths of a
+second for each frame, and does not change the stack.
+
 ## 3. Laying the frames on each other
 
 First the whole frame is moved to its place. Then it is divided into small squares, the patches, and each is compared with a
@@ -348,6 +374,7 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 
 ### What has not been tested enough
 
+* The search for impacts was tried on simulated flashes only. On real recordings it was tried for false alarms.
 * Mono recordings through red, green and blue filters, and mosaics with the imager's list of tiles, were tried on simulated
   recordings only.
 * The results have not been compared with those of WinJUPOS yet.
@@ -366,6 +393,13 @@ The methods were written from these papers, not from other programs.
   Soc. Am. 56, 1372
 * J. P. Lewis 1995, "Fast normalized cross-correlation", Vision Interface
 * A. S. Fruchter, R. N. Hook 2002, "Drizzle: a method for the linear reconstruction of undersampled images", PASP 114, 144
+
+### Impacts
+
+* R. Hueso and others 2010, "First Earth-based detection of a superbolide on Jupiter", Astrophysical Journal Letters 721, L129
+* R. Hueso and others 2018, "Small impacts on the giant planet Jupiter", Astronomy & Astrophysics 617, A68
+* K. Arimatsu and others 2022, "Detection of an extremely large impact flash on Jupiter by high-cadence multiwavelength
+  observations", Astrophysical Journal Letters 933, L5
 
 ### What is real, and sharpening
 

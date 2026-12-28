@@ -126,6 +126,7 @@ class Session(QObject):
     # the folder was watched, and that is over: there may be recordings that the timeline has not seen  # what was made from
     # several recordings: another list
     watched = Signal()
+    impact = Signal(object, object)  # possible impacts were found: (the recording's piece, a list of them)
     _soon = Signal(object)  # a function to call on the window's thread
 
     def __init__(self, settings: Settings, work: Work, parent: QObject | None = None) -> None:
@@ -588,6 +589,8 @@ class Session(QObject):
                 self.told.emit(f"{p.title}: {t}")
             if p is self.current:
                 self.measured_changed.emit()
+            if m.impacts:
+                self.impact.emit(p, m.impacts)
 
         self.work.start(f"Measuring the frames of {p.title}", run, done, self._failed(p, quiet), key=f"measure {p.key}")
 
@@ -639,6 +642,8 @@ class Session(QObject):
                 try:
                     recipe = backend.make_recipe(p.object, settings, finish, name)
                     files = backend.save_results(stack, picture, recipe, [p.path], where, stem, self.keep())
+                    films, told = backend.save_impacts(stack, p.path, where, stem, job.part(0.97, 1.0))
+                    files, notes = files + films, notes + told
                 except (OSError, ValueError) as e:  # (the picture is worth more than its file: it stays)
                     not_saved = plain(e)
             self.working.discard(p.key)
@@ -654,6 +659,8 @@ class Session(QObject):
                 p.saved_finish = finish
                 self._saved[p.key] = (signature, list(files))
             self._tell_stack(p, files)
+            if stack.info.get("impacts"):
+                self.impact.emit(p, stack.info["impacts"])
             if not_saved:
                 self.told.emit(f"⚠ {p.title} is stacked, but not saved: {not_saved} Choose another folder on the Save tab, "
                                "then press Save")
@@ -1179,6 +1186,8 @@ class Session(QObject):
             if e.kind == "failed":
                 one.error = p.problem
             self.states_changed.emit()
+        if e.kind == "done" and one is not None and p.impacts:
+            self.impact.emit(one, p.impacts)
         if e.kind == "done" and p is not None and p.what != "picture":
             self.look_for_made()  # (its bar on the timeline)
         if e.kind != "start":

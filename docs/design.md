@@ -139,6 +139,7 @@ src/planetary_stacker/
     stacker.py      the halves, the references, the choice of frames, the adding up
     agree.py        how well two pictures agree at each size of detail
     moons.py        moons beside the planet, followed by themselves
+    impact.py       flashes of impacts on a planet
     frames.py       frames made ready; the work shared out over threads; free memory
     gpu.py, gpu_chip.py, gpu_shaders.py    the stacking pass on the graphics card
   finish/
@@ -152,7 +153,7 @@ src/planetary_stacker/
   geometry/         planet.py, fit.py, limb.py, derotate.py, winds.py, moons.py, saturn.py, mono.py, maps.py, frames.py
   mosaic/           place.py, light.py, blend.py, moonmap.py, names.py, lunar_light.py, large.py, make.py
   sun/              limb.py, light.py, finish.py, rotation.py, series.py
-  animate/          choose.py, shots.py, steady.py, paint.py, make.py, pieces.py, text.py, save.py, opened.py
+  animate/          choose.py, shots.py, steady.py, paint.py, make.py, pieces.py, text.py, save.py, opened.py, flash.py
   night/            scan.py, groups.py, judge.py, plan.py, batch.py, state.py, watch.py, live.py, report.py, speed.py ...
   gui/              the window: main_window.py, session.py, backend.py, work.py, timeline.py, picture.py, tabs/ ...
   help.py           finds the user guide and "How it works" for the Help window: in `docs/`, or packed with the download
@@ -265,6 +266,12 @@ flowchart LR
 `analyse` reads every frame once: where the object is, how sharp it is place by place, the noise. Empty, double, torn, clouded and
 cut-off frames are left out, and so are the cells of a frame that a satellite or a bird flew through. A rare jump of the air is taken for one too: in a real
 Jupiter 5 of 107,965 frames were marked, and nothing flew through any of them.
+
+**Impacts.** During the same pass `core/impact.py` keeps a small picture of every frame of a planet and looks for a round flash that comes and goes at
+one place of it ([how](how-it-works.md#flashes-of-impacts)). What it finds is in `info["impacts"]` of the analysis and of the stack: frames, time,
+place on the picture, brightness, and longitude and latitude once the outline is known. `long.py` joins what the pieces found and looks at the cuts
+again. `animate/flash.py` writes the small animation. The limit (7 times a cell's own flicker) was chosen on made-up flashes in real and simulated
+recordings: at 9 the search misses a third of those with 8 % of the disk's brightness, at 6 there are twice as many wrong candidates to look at.
 
 **Every frame is moved once.** The move of the whole frame, the bending by the air, the colour shift and the enlargement are added up
 into one map, and the raw frame is resampled with it a single time.
@@ -578,7 +585,7 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 | Files | Cover |
 |---|---|
 | `test_io_*`, `test_ready` | Every kind of file, whole and damaged; settings files and times; flats and darks; nothing replaced or half written |
-| `test_core*`, `test_gpu`, `test_moons`, `test_long`, `test_singles` | Alignment and stacking against a known truth; the processor taking over from the card; moons; long recordings and their pieces |
+| `test_core*`, `test_gpu`, `test_moons`, `test_impact`, `test_long`, `test_singles` | Alignment and stacking against a known truth; the processor taking over from the card; moons; flashes of impacts, and what is none; long recordings and their pieces |
 | `test_finish*`, `test_which`, `test_beyond_smear`, `test_ai`, `test_trained_noise` | Sharpening against a known truth, the hard cases, recipes and undo; the AI only moves controls; the noise remover only takes away |
 | `test_geometry*` | Every sign and convention against the imager's renderer; the outline; winds, moons, rings, filters, maps |
 | `test_mosaic*`, `test_sun*` | Tiles, seams, the Moon's map; the Sun's edge, prominences and series |
@@ -620,4 +627,5 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **Saturn** | Small marks stay between the globe and the rings |
 | **Moons** | In poor seeing they stay further from the truth than the planet. Close to the limb they are left as they are. Saturn's are not drawn as points |
 | **Filters** | The imager does not write the filter yet. With its recordings it is taken from the file's name |
+| **Impacts** | No recording of a real one was tried. The Moon's dark side, where impacts flash too, is not looked at |
 | **Long recordings** | The size of the pieces was tried on Jupiter only |

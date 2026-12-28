@@ -100,6 +100,7 @@ More: [user guide](docs/user-guide.md#batch)
 
 ### And also
 
+* **Impacts**: every frame of a planet is searched for the flash of a body that hits it. When there is one, you are told at once.
 * **Live**: the recording that is being made right now, as a picture that gets better every ten seconds.
 * **Finished stacks of other programs**, such as AutoStakkert: open them to sharpen, colour and save them.
 * **Every setting can be repeated**: a box for the exact number beside each slider, *Copy the settings*, recipes for each object, undo without limit.

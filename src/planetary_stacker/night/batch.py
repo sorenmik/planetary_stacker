@@ -32,6 +32,7 @@ from ..io.singles import Singles
 from ..long import SAID, derotated, told
 from ..model import FinishSettings, Stack
 from ..finish import ai
+from ..core import impact
 from . import judge
 from .items import plural, utc_hm
 from .plan import (PIECES, SPARE, WORK, Piece, Plan, Row, _pieces_in, bytes_on_the_way, free_bytes, recipe_of, size_text, stacking_of,
@@ -216,7 +217,7 @@ class _Run:
             return False  # (the others were not kept: the older one with fewer in it stays)
         self.again.add(id(p))
         self.report.before.remove(p)
-        p.files, p.notes, p.derotated = {}, [], False
+        p.files, p.notes, p.derotated, p.impacts = {}, [], False, []
         return True
 
     def _state(self, p: Piece) -> State:
@@ -277,6 +278,7 @@ class _Run:
         if not self.pacer.slowed:
             self.speeds.learn(p.work, p.units, p.took)
         said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else told(p.notes))
+        said = [impact.told(e) for e in p.impacts] + said
         self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({p.took:.0f} s)", *said]), p)
 
     def _takes(self, p: Piece) -> float:
@@ -331,7 +333,13 @@ class _Run:
         i, recipe = p.sources[0], self._recipe(p, state)
         recipe = replace(recipe, stack=stacking_of(p, self.store))
         stack, notes = pipeline.stack_file(i.path, recipe.stack, job.part(0.0, 0.9), known=self.plan.options.known(i))
-        self._finish(p, job.part(0.9, 1.0), state, key, stack, recipe, notes)
+        self._finish(p, job.part(0.9, 0.99), state, key, stack, recipe, notes)
+        p.impacts = [dict(e) for e in stack.info.get("impacts") or []]
+        if p.impacts:  # (worth a file, whatever else is kept)
+            made = pipeline.Made([i.path], stack)
+            pipeline.write_impacts(made, p.folder, p.stem, job.part(0.99, 1.0))
+            p.files |= made.files
+            p.notes += made.notes
 
     def _pieces(self, p: Piece, job: Job, state: State, key: str) -> None:
         """A picture of each of the single stacks that a long recording was turned and added up from: finished by itself, in

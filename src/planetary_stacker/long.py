@@ -152,6 +152,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
         return None, [f"{said}. It has too few frames to be cut into pieces"]
     one = replace(settings, derotate="off")
     stacks, notes, lost = [], [], 0
+    seen: list[tuple[int, list[dict]]] = []  # possible impacts: (first frame of the piece, what was found in it)
     for k, p in enumerate(parts):
         now = job.part(0.92 * k / len(parts), 0.92 * (k + 1) / len(parts))
         now.step(0.0, f"Piece {k + 1} of {len(parts)}")
@@ -162,6 +163,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
             lost += 1
             continue
         why = place(st)
+        seen.append((p.start, st.info.pop("impacts", None) or []))
         if st.outline is None or not st.info.get("outline"):
             lost += 1
             notes += [n for n in why if n not in notes]
@@ -177,12 +179,33 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     result, helped = derotate_if_it_helps(stacks, job=job.part(0.93, 0.99))
     singles.keep(result, stacks)
     _tell_all(result, rec, settings, stacks, len(parts))
+    result.info["impacts"] = _impacts(rec, parts, seen, one, calibration, job.part(0.99, 1.0))
     text = f"{said}{MADE}{len(parts)} pieces, "
     text += (TURNED if helped is None or helped.helped else
              "but adding them up did not help. This is the best of them")
     if lost:
         text += f" ({lost} of them could not be used)"
     return result, [text, *([helped.sentence] if helped is not None else []), *way]
+
+
+CUT_S = 9.0  # seconds before and after a cut that are looked at once more for impacts
+
+
+def _impacts(rec: Recording, parts: list[Part], seen: list[tuple[int, list[dict]]], settings: StackSettings, calibration,
+             job: Job) -> list[dict]:
+    """The possible impacts of the whole recording: those found in its pieces, and those that a cut went through."""
+    from .core import impact
+    from .core.analyse import analyse
+    if not impact.LOOK:
+        return []
+    t = np.asarray(rec.times, np.float64)
+    for k, p in enumerate(parts[1:]):
+        job.step(k / len(parts), "Looking for impacts where the recording was cut")
+        a, b = np.searchsorted(t, (t[p.start] - CUT_S, t[p.start] + CUT_S))
+        if b - a >= 50:
+            found = analyse(Part(rec, int(a), int(b)), settings, calibration=calibration)
+            seen = [*seen, (int(a), found.info.get("impacts") or [])]
+    return impact.joined(seen)
 
 
 def _tell_all(result: Stack, rec: Recording, settings: StackSettings, stacks: list[Stack], count: int) -> None:

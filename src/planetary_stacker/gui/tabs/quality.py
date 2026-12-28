@@ -16,6 +16,7 @@ from ..widgets import Choice, button, note, small, tip
 from .base import Shown, Tab
 
 HOW = "how-it-works.md#how-auto-chooses-the-number-of-frames"
+FRAMES, PLAY = "Show the frames", "Play the animation"  # of a possible impact
 HIGHEST = 300  # px, of a graph: they share the room that the window has, up to this
 AUTO_TIP = ("More frames take away noise, but they are less sharp, so they add blur.\n"
             "1. Every frame is measured: how much fine detail does it show? From that comes a first guess.\n"
@@ -104,6 +105,10 @@ class QualityTab(Tab):
                                    "The frames are shown with a mark around the place. ▦ on the picture (key O) hides it.")
         self.crossed.linkActivated.connect(lambda _: self.win.look_through("crossed"))
         self.known.add(self.crossed)
+        self.impact = tip(note("", muted=False), "A round spot that lit up and went out again at one place of the planet. The "
+                                                 "search for them is switched on and off in the settings (⚙).")
+        self.impact.linkActivated.connect(self._impact_link)
+        self.known.add(self.impact)
         self.problems = note()
         self.known.add(self.problems)
 
@@ -259,6 +264,11 @@ class QualityTab(Tab):
                              "bird, or only the air. These places are left out of the stack. "
                              f'<a href="look" style="color:{theme.ORANGE_HI}">{"Look at them" if n != 1 else "Look at it"}</a>')
         self.crossed.setVisible(n > 0)
+        hits = backend.impacts_of(p.stack, p.measured) if p is not None and p.path is not None else []
+        link = f'style="color:{theme.ORANGE_HI}"'
+        self.impact.setText("<br>".join(f"⚠ {html.escape(backend.impact_text(e))}." for e in hits)
+                            + f' <a href="look" {link}>{FRAMES}</a> · <a href="play" {link}>{PLAY}</a>')
+        self.impact.setVisible(bool(hits))
         problems = [str(x) for x in getattr(p.info, "problems", [])] if p is not None else []
         bad = p.measured.why if p is not None and p.measured is not None else []
         if bad and not problems:
@@ -266,6 +276,15 @@ class QualityTab(Tab):
             problems = [f"{left:,} frames are left out"] if left else []
         self.problems.setText("<br>".join(f'<span style="color:#ff9d9d">{html.escape(x)}</span>' for x in problems))
         self.problems.setVisible(bool(problems))
+
+    def _impact_link(self, what: str) -> None:
+        p = self.piece
+        if p is None:
+            return
+        if what == "look":
+            self.win.show_impact_frames(p.key)
+        else:
+            self.win.show_impact(p, backend.impacts_of(p.stack, p.measured), again=True)
 
     def picture(self) -> Shown:
         return self.reference()

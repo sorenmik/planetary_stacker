@@ -1,4 +1,4 @@
-"""The settings that belong to no tab: what happens by itself, the graphics card, where the telescope stands."""
+"""The settings that belong to no tab: what happens by itself, impacts, the graphics card, where the telescope stands."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
@@ -29,6 +29,14 @@ class SettingsDialog(QDialog):
                  "Asks GitHub which version is the newest. Nothing else is sent.")):
             self.boxes[name] = check(text, t, getattr(settings, name))
             c.add(self.boxes[name])
+        lay.addWidget(c)
+        c = Card("IMPACTS")
+        self.boxes["look_for_impacts"] = check(
+            "Look for impacts on planets",
+            "A small body that hits Jupiter or Saturn is seen as a flash of one or two seconds. Every frame is looked at for "
+            "such a flash while it is measured or stacked, which takes hardly any time. When there is one, you are told, and "
+            "shown the frames and a small animation.", settings.look_for_impacts)
+        c.add(self.boxes["look_for_impacts"])
         lay.addWidget(c)
         c = Card("SPEED")
         why = backend.no_graphics_card()

@@ -27,6 +27,7 @@ from . import backend
 from .batch_view import BatchView
 from .choose import ChooseView
 from .help_dialog import HelpDialog
+from .impact import ImpactWindow
 from .live import Live
 from .moon import OnTheMoon
 from .one_by_one import OneByOne
@@ -62,7 +63,8 @@ MEASURE_AFTER_MS = 700  # a recording is measured by itself when it stayed in th
 THUMB_PX = 96
 THUMBS_AT_ONCE = 6
 SOUND_AFTER_S = 30.0
-ORDERS = {"sharp": ", sharpest first", "crossed": " with a jump of light"}  # said behind the number of frames
+# said behind the number of frames
+ORDERS = {"sharp": ", sharpest first", "crossed": " with a jump of light", "lit": " around a possible impact"}
 OPEN = "__open__"  # the last entry of the Night list
 
 
@@ -72,6 +74,7 @@ class MainWindow(QMainWindow):
         collector.only_on_this_thread()
         self.settings = settings
         backend.use_graphics_card(settings.graphics_card)
+        backend.look_for_impacts(settings.look_for_impacts)
         self.setWindowTitle(f"Planetary Stacker {update.version_text()}")
         self.resize(1600, 900)
         self.setAcceptDrops(True)
@@ -82,7 +85,8 @@ class MainWindow(QMainWindow):
         self.thumbs: dict[str, np.ndarray | None] = {}
         self.frame: int | None = None  # the frame in the picture, None: not looking at frames
         self._frame_time = ""  # when it was made
-        self._order = "time"  # how the slider goes through the frames: "time" | "sharp" | "crossed"
+        self._order = "time"  # how the slider goes through the frames: "time" | "sharp" | "crossed" | "lit"
+        self._lit_wanted = ""  # the recording whose frames around a possible impact are shown as soon as it is measured
         self._in_order: tuple | None = None  # (what was measured, the order, the frames' numbers in it)
         self._frame_picture: np.ndarray | None = None
         self._frame_stretch = None
@@ -123,6 +127,7 @@ class MainWindow(QMainWindow):
         self.player, self.frames = Player(self.view), FrameBar(self.view)
         self.singles = OneByOne(self)
         self._viewer: Viewer | None = None
+        self._impact: ImpactWindow | None = None
         self.live = Live(self)
         self.choose_view = ChooseView()
         self.stage = QStackedWidget()
@@ -304,6 +309,8 @@ class MainWindow(QMainWindow):
         s.film_changed.connect(self._shown_changed)
         s.made_changed.connect(self._show_made)
         s.watched.connect(self.refresh_night)
+        s.impact.connect(self.show_impact)
+        s.measured_changed.connect(self._lit_measured)
         t.made_picked.connect(self.show_made)
         t.current_changed.connect(self._timeline_picked)
         self.live.changed.connect(self._live_changed)
@@ -736,6 +743,7 @@ class MainWindow(QMainWindow):
         if d.exec():
             self.settings.save()
             backend.use_graphics_card(self.settings.graphics_card)
+            backend.look_for_impacts(self.settings.look_for_impacts)
             if self.session.opened:
                 self.refresh_night()
 
@@ -810,6 +818,37 @@ class MainWindow(QMainWindow):
         if self._viewer is None:
             self._viewer = Viewer(self)
         self._viewer.look_at(items, file)
+
+    def show_impact(self, p, events, again: bool = False) -> None:
+        """Something may have hit the planet: the window with the animation comes up."""
+        if self._closing:
+            return
+        if self._impact is None:
+            self._impact = ImpactWindow(self)
+        self._impact.tell(p, events, again)
+
+    def show_impact_frames(self, key: str) -> None:
+        """The frames around the possible impacts of this recording, on the Quality tab. It is measured first if need be."""
+        s = self.session
+        if s.current_key != key:
+            s.show(key)
+        self.show_tab(self.quality)
+        p = s.current
+        if p is None:
+            return
+        if p.measured is None:
+            self._lit_wanted = key
+            self.say("The frames are measured first")
+            s.measure(p)
+            return
+        self.look_through("lit")
+
+    def _lit_measured(self) -> None:
+        p = self.session.current
+        if p is not None and p.key == self._lit_wanted and p.measured is not None:
+            self._lit_wanted = ""
+            if p.measured.lit and self.tab is self.quality:
+                self.look_through("lit")
 
     @staticmethod
     def project_of(path: Path) -> Path | None:
@@ -1109,11 +1148,11 @@ class MainWindow(QMainWindow):
         p = self.session.current
         m = p.measured if p is not None else None
         if (self._order == "time" or m is None or len(m.quality) != (getattr(p.info, "frames", 0) or 0)
-                or self._order == "crossed" and not m.crossed):
+                or self._order == "crossed" and not m.crossed or self._order == "lit" and not m.lit):
             return None
         if self._in_order is None or self._in_order[0] is not m or self._in_order[1] != self._order:
-            self._in_order = m, self._order, (np.array(sorted(m.crossed)) if self._order == "crossed"
-                                               else backend.sharpest_first(m))
+            some = {"crossed": m.crossed, "lit": m.lit}.get(self._order)
+            self._in_order = m, self._order, backend.sharpest_first(m) if some is None else np.array(sorted(some))
         return self._in_order[2]
 
     def _place(self, i: int) -> int:
@@ -1190,13 +1229,15 @@ class MainWindow(QMainWindow):
             self.quality.show_place(self.frame)
 
     def _frame_marks(self, p: Piece | None) -> Marks:
-        """Where something may have flown through this frame."""
-        at = p.measured.crossed.get(self.frame) if p is not None and p.measured is not None else None
+        """Where something may have flown through this frame, or hit the planet."""
+        m = p.measured if p is not None else None
+        hit = m is not None and self.frame in m.lit
+        at = None if m is None else m.lit[self.frame] if hit else m.crossed.get(self.frame)
         if at is None:
             return Marks()
         x0, y0, x1, y1 = (v - 0.5 for v in at)
         return Marks(seams=[np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])],
-                     legend=[("box", AXIS, "The light jumped here")])
+                     legend=[("box", AXIS, "Possible impact" if hit else "The light jumped here")])
 
     def _frame_title(self, p: Piece | None) -> str:
         """ "Frame 53,983 · sharper than 97 % of the frames" """
@@ -1249,7 +1290,7 @@ class MainWindow(QMainWindow):
         if self.frame is None:
             return
         self.frame, self._frame_picture = None, None
-        if self._order == "crossed":  # (only a look: the slider has all frames again)
+        if self._order in ("crossed", "lit"):  # (only a look: the slider has all frames again)
             self._order = "time"
             self._refresh_tab()
         self._show_frame_bar()
@@ -1603,9 +1644,11 @@ class MainWindow(QMainWindow):
             return
         self._closing = True
         report.on_error = None
-        for w in (self._help, self._viewer):
+        for w in (self._help, self._viewer, self._impact):
             if w is not None:
                 w.close()
+        if self._impact is not None:
+            self._impact.clean_up()
         self._measure_soon.stop()
         self.player.stop()
         if self._side_dragged:

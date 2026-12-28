@@ -119,7 +119,7 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
         stack, why = _in_pieces(rec, settings, job.part(0.02, 0.97), calibration)
         if stack is not None:
             job.step(1.0)
-            return stack, notes + why
+            return stack, impacts_told(stack) + notes + why
         if settings.derotate == "off":  # (as it was asked for)
             notes += why
         else:  # (told by `look_at`, with what else is wrong with the stack)
@@ -142,7 +142,13 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
     notes += [n for n in stack.info.get("notes", []) if n not in notes]  # (frames of another place, two objects ...)
     notes += place(stack)
     job.step(1.0)
-    return stack, notes
+    return stack, impacts_told(stack) + notes
+
+
+def impacts_told(stack: Stack) -> list[str]:
+    """A sentence for every possible impact that was seen in the recording (core/impact.py)."""
+    from .core.impact import told
+    return [told(e) for e in stack.info.get("impacts") or []]
 
 
 def _in_pieces(rec, settings: StackSettings, job: Job, calibration) -> tuple[Stack | None, list[str]]:
@@ -182,6 +188,9 @@ def place(stack: Stack) -> list[str]:
         if stack.scale is None:
             stack.scale = found.scale
     stack.info["outline"] = found.to_json()
+    if stack.info.get("impacts"):
+        from .core.impact import place_on
+        place_on(stack)
     return list(found.notes)
 
 
@@ -360,7 +369,9 @@ def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None 
     picture, recipe, more = finished(stack, recipe, ai, job.part(0.9, 0.97))
     made = Made([path], stack, picture, notes=notes + more)
     job.step(0.97, "Saving")
-    write_results(made, recipe, Path(out_dir) if out_dir else results_folder(path), name_of(path), keep, extra)
+    folder = Path(out_dir) if out_dir else results_folder(path)
+    write_results(made, recipe, folder, name_of(path), keep, extra)
+    write_impacts(made, folder, name_of(path))
     made.seconds = time.perf_counter() - t0
     job.step(1.0, "Done")
     return made
@@ -380,6 +391,29 @@ def write_results(made: Made, recipe, folder: Path, stem: str, keep: Sequence[st
                                                 meta=stack.meta)
     if "project" in keep:
         made.files["project"] = save_project(folder / f"{stem}{PROJECT}", stack, recipe, made.sources, picture, extra)
+
+
+def write_impacts(made: Made, folder: Path, stem: str, job: Job | None = None) -> None:
+    """A small animation of every possible impact in the recording (animate/flash.py), beside its other results: "...-impact.webp".
+    One that is there already is not made again. A film that cannot be made is told, and stops nothing."""
+    events = (made.stack.info.get("impacts") or []) if made.stack is not None and len(made.sources) == 1 else []
+    if not events:
+        return
+    from .animate.flash import film
+    from .core.impact import mark
+    from .io.recording import open_recording
+    job = job or Job()
+    folder.mkdir(parents=True, exist_ok=True)
+    for k, e in enumerate(events):
+        path = folder / f"{stem}-impact-{mark(e)}.webp"
+        key = "impact" if k == 0 else f"impact_{k + 1}"
+        try:
+            if not path.exists():
+                with open_recording(made.sources[0]) as rec:
+                    path = film(rec, e, path, job=job.part(k / len(events), (k + 1) / len(events)))
+            made.files[key] = path
+        except (OSError, ValueError) as error:
+            made.notes.append(f"The animation of the possible impact could not be made: {error}")
 
 
 def free_stem(folder: Path, stem: str) -> str:

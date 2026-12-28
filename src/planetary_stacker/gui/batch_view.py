@@ -2,6 +2,7 @@
 picture is while the Batch tab is up."""
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from itertools import groupby
 from pathlib import Path
@@ -28,7 +29,8 @@ MOST = 60  # so many of them are shown, the last ones
 BADGE = 22  # px: the small icon in the corner of each, which says what it is
 KINDS = {"single": "A single stack", "derotated": "Derotated: several stacks, derotated to one moment and stacked",
          "animation": "An animation", "colour": "A colour picture, joined from recordings through different filters",
-         "mosaic": "A mosaic, joined from several tiles"}
+         "mosaic": "A mosaic, joined from several tiles",
+         "impact": "A possible impact on the planet: a small animation of the flash"}
 
 
 class Output(NamedTuple):
@@ -130,6 +132,11 @@ def draw_badge(p: QPainter, kind: str, corner: QPointF) -> None:
         for (x, y), c in zip(((8, 5.4), (5.2, 10.2), (10.8, 10.2)), ("#ff6b5e", "#6fd66f", "#6fa8ff")):
             p.setPen(QPen(QColor(c), 1.4))
             p.drawEllipse(QPointF(x, y), 3.9, 3.9)
+    elif kind == "impact":  # a flash
+        for k in range(8):
+            a, r0 = math.pi * k / 4, 2.6 if k % 2 else 0.0
+            p.drawLine(QPointF(8 + r0 * math.cos(a), 8 + r0 * math.sin(a)),
+                       QPointF(8 + (5.2 if k % 2 else 7) * math.cos(a), 8 + (5.2 if k % 2 else 7) * math.sin(a)))
     elif kind == "mosaic":  # tiles
         for x, y in ((1.8, 1.8), (8.8, 1.8), (1.8, 8.8), (8.8, 8.8)):
             p.drawRect(QRectF(x, y, 5.4, 5.4))
@@ -510,7 +517,7 @@ class BatchView(QWidget):
 
     def _show_finished(self) -> None:
         r = self._row()
-        done = [p for p in r.pieces if p.state in ("done", "before") and (p.pictures or p.files.get("animation"))
+        done = [p for p in r.pieces if p.state in ("done", "before") and (p.pictures or p.flashes or p.files.get("animation"))
                 ] if r is not None else []
         # (first the single ones, then what was made from several of them; the pieces of a recording are its first)
         done.sort(key=lambda p: (p.what not in ("pieces", "picture"), p.sources[0].start or 0.0, p.what != "pieces"))
@@ -528,11 +535,12 @@ class BatchView(QWidget):
                 there.append((f, f"piece {n + 1} · {when[:5]}" if n is not None else p.what if p.what != "picture" else
                               f"{utc_hm(p.sources[0].mid)}{' derotated' if p.derotated else ''}", kind_of(p),
                               str(f.parent) if n is not None else ""))
+            there += [(f, "possible impact", "impact", "") for f in p.flashes]
         items = []
         for path, text, kind, pile in there[-MOST:]:
             f = str(path)
             if f not in self.pictures:
-                self.pictures[f] = self._load_film(path) if kind == "animation" else self._load(path, bool(pile))
+                self.pictures[f] = self._load_film(path) if kind in ("animation", "impact") else self._load(path, bool(pile))
             items.append(Output(f, text, self.pictures[f], kind, pile, self.near.get(f)))
         if items != self.finished.items:
             self.finished.set_items(items)

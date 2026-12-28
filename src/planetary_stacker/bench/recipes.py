@@ -16,7 +16,7 @@ from pathlib import Path
 from ..jobs import Job
 from .scenes import Moon, Planet, Sun
 from .seeing import LAYERS, Layer, Telescope
-from .simulate import VERSION, Sensor, Shot, make_recording
+from .simulate import VERSION, Flash, Sensor, Shot, make_recording
 
 OUT = Path(__file__).resolve().parents[3] / "out" / "bench"
 INFO = "bench.json"
@@ -84,6 +84,15 @@ STANDARD = (
                  drift=(8.0, -5.0), seed=190),)),
     Recipe("clouds-and-trouble", "Jupiter with clouds, torn and doubled frames, jumps, cut off at the edge",
            (replace(_JUPITER, seconds=50.0, fps=40.0, seeing=1.4, trouble=True, seed=200, sensor=Sensor(hot=12)),)),
+    Recipe("jupiter-impact", "Something hits Jupiter: a clear flash of 1.2 s",
+           (replace(_JUPITER, seconds=30.0, seeing=1.1, seed=220, flashes=(Flash(16.0, 0.6, 1.2, x=7.0, y=-5.0),)),)),
+    Recipe("jupiter-impact-faint", "A faint, short flash near Jupiter's edge, poor seeing",
+           (replace(_JUPITER, seconds=30.0, seeing=1.6, seed=221, flashes=(Flash(11.0, 0.22, 0.7, x=-13.0, y=4.0),)),)),
+    Recipe("saturn-impact", "A flash of 2 s on Saturn's dim disk",
+           (Shot(partial(Planet, "saturn", supersample=2), "saturn", "Saturn", "2029-10-20T01:00:00", 40.0, 30.0, 25.0,
+                 (560, 320), 0.13, 1.2, telescope=C11,
+                 sensor=Sensor(bits=14, file_bits=8, full_e=420.0, read_e=1.0, level=0.5, hot=20, colour=(0.95, 1.0, 0.7)),
+                 north_deg=-10.0, moments=3, every=8.0, seed=222, flashes=(Flash(20.0, 0.5, 2.0, x=3.0, y=3.5),)),)),
     Recipe("empty-disk", "A Jupiter without any markings: whatever a program finds there it has invented",
            (replace(_JUPITER, scene=partial(Planet, "jupiter", plain=True), seconds=40.0, seeing=1.3, seed=210,
                     sensor=Sensor(full_e=600.0, hot=25)),)),
@@ -98,7 +107,7 @@ def tiny(**kw) -> Shot:
 
 
 def _key(recipe: Recipe, quick: bool) -> str:
-    shots = [{k: v for k, v in asdict(s).items() if k != "scene"} for s in recipe.shots]
+    shots = [{k: v for k, v in asdict(s).items() if k != "scene" and not (k == "flashes" and not v)} for s in recipe.shots]
     return hashlib.sha256(json.dumps([VERSION, quick, shots], sort_keys=True).encode()).hexdigest()[:16]
 
 

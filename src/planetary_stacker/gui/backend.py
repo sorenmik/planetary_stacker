@@ -360,6 +360,9 @@ class Measured:
     # the frames in which the light jumped in one place, as when something flies through: number -> where in the frame
     # (left, top, right, bottom)
     crossed: dict[int, tuple[float, float, float, float]] = field(default_factory=dict)
+    # the frames around possible impacts, in the same way; and what is known about each (core/impact.py)
+    lit: dict[int, tuple[float, float, float, float]] = field(default_factory=dict)
+    impacts: list[dict] = field(default_factory=list)
 
 
 def measured(a) -> Measured:
@@ -378,10 +381,12 @@ def measured(a) -> Measured:
         if good.any():  # (how many of the frames are nearly as sharp there as its best ones)
             top = np.quantile(at[good].astype(np.float32), 0.98, axis=0)
             rows[:, 3] = np.clip((at[good] > 0.6 * top).mean(axis=0) * 2, 0, 1)
+    lit = lit_at(a)
     return Measured(np.where(good, q, np.nan) if len(good) == len(q) else q, good, list(getattr(a, "why", []) or []),
                     getattr(a, "suggested_percent", None), rows, getattr(a, "outline", None), shown,
                     int(getattr(a, "info", {}).get("reference_frames") or 0), list(getattr(a, "notes", []) or []), at,
-                    crossed=crossed_at(a))
+                    crossed={i: v for i, v in crossed_at(a).items() if i not in lit}, lit=lit,
+                    impacts=list(getattr(a, "info", {}).get("impacts") or []))
 
 
 def crossed_at(a) -> dict[int, tuple[float, float, float, float]]:
@@ -398,6 +403,53 @@ def crossed_at(a) -> dict[int, tuple[float, float, float, float]]:
                (rows.max() + 1) * a.cell + dy)
         out[int(i)] = tuple(float(min(max(v, 0), most)) for v, most in zip(box, (a.width, a.height) * 2))
     return out
+
+
+def lit_at(a) -> dict[int, tuple[float, float, float, float]]:
+    """Measured.lit from an Analysis: also some frames before and after, so that the light is seen coming and going."""
+    out = {}
+    for e in getattr(a, "info", {}).get("impacts") or []:
+        more, r = max(5, (e["last"] - e["first"]) // 2), max(8.0, 1.8 * e["size"])
+        for i in range(max(0, e["first"] - more), min(a.n, e["last"] + more + 1)):
+            if np.isfinite(a.x[i]) and np.isfinite(a.y[i]):
+                x, y = float(a.x[i]) + e["dx"], float(a.y[i]) + e["dy"]
+                out[i] = (x - r, y - r, x + r, y + r)
+    return out
+
+
+def look_for_impacts(on: bool) -> None:
+    from ..core import impact
+    impact.LOOK = on
+
+
+def impacts_of(stack: Stack | None, m: Measured | None) -> list[dict]:
+    """The possible impacts in a recording, as far as it was measured or stacked."""
+    found = list(stack.info.get("impacts") or []) if stack is not None else []
+    return found or (m.impacts if m is not None else [])
+
+
+def impact_text(e: dict) -> str:
+    from ..core.impact import told
+    return told(e)
+
+
+def impact_film(path: Path, e: dict, folder: Path, stem: str, scratch: Path, job: Job) -> Path:
+    """The small animation of an impact: the one beside the results, else a new one in the scratch folder."""
+    from ..core.impact import mark
+    name = f"{stem}-impact-{mark(e)}.webp"
+    for there in (folder / name, scratch / name):
+        if there.is_file():
+            return there
+    with open_file(path) as rec:
+        return part("animate.flash", "Making animations").film(rec, e, scratch / name, job=job)
+
+
+def save_impacts(stack: Stack, path: Path, folder: Path, stem: str, job: Job) -> tuple[list[Path], list[str]]:
+    """The animations of the impacts in a stacked recording, beside its results. Also what went wrong."""
+    pipe = part("pipeline", "Saving")
+    made = pipe.Made([path], stack)
+    pipe.write_impacts(made, folder, stem, job)
+    return list(made.files.values()), made.notes
 
 
 def patch_rows(p) -> np.ndarray | None:
@@ -468,6 +520,8 @@ def about_frame(m: Measured | None, i: int) -> str:
     """How sharp this frame is among the others, or why it is left out."""
     if m is None or not 0 <= i < len(m.quality):
         return ""
+    if i in m.lit:
+        return "a possible impact inside the mark"
     if i in m.crossed:
         return "the light jumped inside the mark"
     if not m.good[i]:

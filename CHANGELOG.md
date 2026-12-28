@@ -29,6 +29,8 @@ same recordings.
 * **Ask the AI** sets the controls of the *Sharpen* and *Colour* tabs for the stack at hand. It never touches the picture: the same numbers
   typed in by hand give the same picture. Every slider has a box for the exact number, and *Copy the settings* writes them all out.
 * **A trained noise remover**, which can only take away. It is off until you tick it.
+* **Impacts on planets**: every frame is searched for the flash of a body that hits Jupiter or Saturn. When there is one, a window tells you, plays
+  a small animation and leads to the frames. It can be switched off in the settings.
 * **Stacking on the graphics card**, when you switch it on in the settings: about four times as fast on the computer it was measured on, with
   the same picture.
 

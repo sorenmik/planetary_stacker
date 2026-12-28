@@ -68,6 +68,9 @@ python -m planetary_stacker.bench check --baseline          # before a change: k
 python -m planetary_stacker.bench check                     # after it: exit code 1 when something is worse
 ```
 
+Three of the recordings have an impact, to try the alert with: `python -m planetary_stacker.bench make jupiter-impact` (or
+`jupiter-impact-faint`, `saturn-impact`) writes one to `out/bench/`. Open it in the window like any other recording.
+
 `python -m planetary_stacker.bench --quick run …` uses short recordings of 200 frames. All recordings in full length need 6 GB and more than an
 hour the first time.
 

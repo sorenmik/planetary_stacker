@@ -79,6 +79,23 @@ class Sensor:
 
 
 @dataclass(frozen=True)
+class Flash:
+    """Something hits the planet: a point of light that comes quickly and goes a little slower."""
+
+    at: float  # s from the beginning: its brightest moment
+    peak: float  # how bright, 1.0 = as bright again as the disk, when blurred to the seeing's FWHM
+    seconds: float = 1.2  # how long it is brighter than half of that
+    x: float = 0.0  # arcsec from the planet's middle on the picture, to the right ...
+    y: float = 0.0  # ... and down
+
+    def light(self, t: float) -> float:
+        """0..1, t seconds after the recording's beginning."""
+        rise, fall = 0.42 * self.seconds, 0.95 * self.seconds
+        u = t - self.at
+        return math.exp(-(u / rise) ** 2) if u < 0 else math.exp(-(u / fall) ** 1.4)
+
+
+@dataclass(frozen=True)
 class Shot:
     """One recording (cut into files if `segment_s` says so)."""
 
@@ -111,6 +128,7 @@ class Shot:
     segment_s: float | None = None
     flare: float = 0.015  # light scattered far around
     trouble: bool = False
+    flashes: tuple[Flash, ...] = ()
     dropped: float = 0.0  # share of the frames lost on the way
     moments: int = 2  # of each exposure
     every: float = 4.0  # s between drawings of the turning planet
@@ -452,6 +470,8 @@ class Frames:
         t = self.times[i] - self.first
         moments = [t + self.exposure * (m + 0.5) / shot.moments for m in range(shot.moments)]
         img = before if mix == 0 else cv2.addWeighted(before, 1 - mix, after, mix, 0)
+        for flash in shot.flashes:
+            img = self.lit(img, flash, float(np.mean(moments)))
         shift = np.mean([air.shift(m, self.nodes.field) for m in moments], axis=0)
         bent = seeing.bend(img, self.nodes.dense(shift), ZOOM, tuple(self.xy[i] - (np.array(self.canvas) - 1) / 2))
         top = shot.sensor.level
@@ -471,6 +491,28 @@ class Frames:
             row = int(r.uniform(0.25, 0.75) * h)
             data[row:] = np.roll(data[row:], int(r.integers(12, 60)) * 2, axis=1)
         return data, strehl, *self.moved(i)
+
+    def lit(self, img: np.ndarray, flash: Flash, t: float) -> np.ndarray:
+        """The scene (a drawing, ZOOM times finer) with the light of an impact at this moment."""
+        now = flash.light(t)
+        if now < 1e-4:
+            return img
+        shot = self.shot
+        middle = (np.array(self.canvas) - 1) / 2 + self.scene_offset + np.array([flash.x, flash.y]) / shot.scale
+        x, y = (middle + 0.5) * ZOOM - 0.5
+        top = np.percentile(img[::8, ::8].reshape(-1, self.channels), 90, axis=0) if self.channels == 3 \
+            else np.percentile(img[::8, ::8], 90)
+        light = flash.peak * now * 1.133 * (shot.seeing / shot.scale * ZOOM) ** 2  # all of it, in pixels as bright as the disk
+        sigma = 0.6 * ZOOM
+        r = int(4 * sigma) + 1
+        x0, y0 = int(round(x)) - r, int(round(y)) - r
+        yy, xx = np.mgrid[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1]
+        spot = np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * sigma ** 2))
+        spot = (spot * light / spot.sum()).astype(np.float32)
+        img = img.copy()
+        img[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1] += spot[..., None] * top.astype(np.float32) if self.channels == 3 \
+            else spot * np.float32(top)
+        return img
 
     def moved(self, i: int) -> tuple[np.ndarray, np.ndarray]:
         """(where the middle of the true picture is seen in frame i, how far the air moves the coarse places), px."""
