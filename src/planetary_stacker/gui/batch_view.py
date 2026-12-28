@@ -311,7 +311,8 @@ class BatchView(QWidget):
 
     def _show_finished(self) -> None:
         r = self._row()
-        done = [p for p in r.pieces if p.state in ("done", "before") and p.files.get("picture")] if r is not None else []
+        done = [p for p in r.pieces if p.state in ("done", "before") and (p.files.get("picture") or p.files.get("animation"))
+                ] if r is not None else []
         done.sort(key=lambda p: (p.what != "picture", p.sources[0].start or 0.0))
         done = done[-40:]
         self.done_head.setText(f"{r.name.upper()}: FINISHED SO FAR" if r is not None else "")
@@ -321,10 +322,12 @@ class BatchView(QWidget):
 
         items = []
         for p in done:
-            f = str(p.files["picture"])
+            film = p.files.get("animation")
+            f = str(film or p.files["picture"])
             if f not in self.pictures:
-                self.pictures[f] = self._load(p.files["picture"])
-            items.append((f, utc_hm(p.sources[0].mid) if p.what == "picture" else p.what, self.pictures[f]))
+                self.pictures[f] = self._load_film(film) if film else self._load(p.files["picture"])
+            items.append((f, utc_hm(p.sources[0].mid) if p.what == "picture" else "▶ animation" if film else p.what,
+                          self.pictures[f]))
         if items != self.finished.items:
             self.finished.set_items(items)
             bar = self.scroll.horizontalScrollBar()
@@ -336,6 +339,12 @@ class BatchView(QWidget):
         except (OSError, cv2.error):
             return None
         return None if img is None else pixmap(cv2.cvtColor(img, cv2.COLOR_BGR2RGB), SMALL, self.devicePixelRatioF())
+
+    def _load_film(self, path: Path) -> QPixmap | None:
+        from ..animate.save import first_picture
+
+        img = first_picture(path)
+        return None if img is None else pixmap(img, SMALL, self.devicePixelRatioF())
 
     # -- what the user does ----------------------------------------------------------------------
     def _switch(self, id_: str, on: bool) -> None:

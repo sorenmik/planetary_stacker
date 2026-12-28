@@ -104,11 +104,12 @@ class Cut:
 
 
 def stack_pieces(files: Sequence[Path], settings, folder: Path, job: Job | None = None, choice: StackSettings | None = None,
-                 known: dict | None = None) -> Cut:
+                 known: dict[Path, dict] | None = None) -> Cut:
     """All the pieces of these recordings, stacked. The stacks are kept in `folder`, a temporary one.
 
     settings: make.AnimationSettings. choice: how they are stacked (None: as the recipe for the object says); how many frames
-    are used is found on the first piece and then kept. known: what the files do not say, as for pipeline.stack_file."""
+    are used is found on the first piece and then kept. known: for each file what it does not say itself, as for
+    pipeline.stack_file."""
     from ..core.stacker import stack_recording
     from ..io.calibrate import find_calibration
     from ..io.recording import open_recording
@@ -117,7 +118,7 @@ def stack_pieces(files: Sequence[Path], settings, folder: Path, job: Job | None 
     try:
         for f in files:
             recs.append(open_recording(f))
-            tell(recs[-1], known or {})
+            tell(recs[-1], (known or {}).get(f, {}))
         choice = replace(choice or recipe_for(files[0]).stack, derotate="off")
         parts = []
         for r in join(recs, 0.25 * settings.piece):

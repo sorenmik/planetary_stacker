@@ -60,6 +60,7 @@ class Settings:
     make_pictures: bool = True
     make_derotated: bool = True
     make_animation: bool = True
+    make_long_animation: bool = True
     make_colour: bool = True
     make_mosaic: bool = True
     same_look: str = "object"  # "object" (found once for each object) | "each" (for every recording)

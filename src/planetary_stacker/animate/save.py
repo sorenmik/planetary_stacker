@@ -146,6 +146,23 @@ def save_animation(path: str | Path, pictures: Sequence[np.ndarray], play: Play,
     return path
 
 
+def first_picture(path: str | Path) -> np.ndarray | None:
+    """The first picture of a saved animation, uint8 red, green, blue; None when it cannot be read."""
+    path = Path(path)
+    try:
+        if path.is_dir():  # (single pictures)
+            path = min(path.glob("*.png"))
+        if path.suffix.lower() in (".mp4", ".webm"):
+            film = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
+            img = film.read()[1]
+            film.release()
+        else:
+            img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+    except (OSError, ValueError, cv2.error):
+        return None
+    return None if img is None else cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+
 def _give_name(part: Path, path: Path) -> Path:
     path = free_path(path) if path.exists() else path  # (somebody else may have made one meanwhile)
     part.rename(path)

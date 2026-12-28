@@ -25,4 +25,6 @@ The first version. In development; not yet compared with other programs on the s
   the planet's rotation is cut into pieces by itself, which are turned and added up.
 * Mosaics of the Moon and the Sun; crater names; white light and H-alpha.
 * Animations as GIF, WebP, APNG, MP4, WebM or single pictures, of many recordings or of one long one.
-* A whole night in one go, with a page about it; live stacking while recording; recipes; a command line; a simulated night to try it.
+* A whole night in one go, with a page about it, and with an animation even when there is only one long recording. The *Batch* tab says
+  what is missing for the things a night cannot have.
+* Live stacking while recording; recipes; a command line; a simulated night to try it.

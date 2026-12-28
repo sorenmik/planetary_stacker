@@ -15,10 +15,13 @@ itself tell how far it is (`Row.progress()`, `Piece.state`), and `job` gets the 
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import math
 import os
+import tempfile
 import time
+import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -30,7 +33,8 @@ from ..model import FinishSettings, Stack
 from ..finish import ai
 from . import judge
 from .items import plural
-from .plan import SPARE, WORK, Piece, Plan, Row, free_bytes, recipe_of, size_text, stacking_of, time_text
+from .plan import (SPARE, WORK, Piece, Plan, Row, bytes_on_the_way, free_bytes, recipe_of, size_text, stacking_of,
+                   time_text)
 from .speed import Speeds
 from .state import BusyError, State, by_hand, key_of
 
@@ -267,12 +271,12 @@ class _Run:
         p.state = "done"
         self.report.made.append(p)
         if not self.pacer.slowed:
-            self.speeds.learn(p.what, p.units, p.took)
+            self.speeds.learn(p.work, p.units, p.took)
         said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else told(p.notes))
         self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({p.took:.0f} s)", *said]), p)
 
     def _takes(self, p: Piece) -> float:
-        return self.speeds.seconds(p.what, p.units)
+        return self.speeds.seconds(p.work, p.units)
 
     def _away(self, p: Piece) -> str:
         """Why nothing at all can be read or written any more, "" when it can."""
@@ -348,11 +352,41 @@ class _Run:
 
     def _animation(self, p: Piece, job: Job, state: State, key: str) -> None:
         from ..animate.make import AnimationSettings, animate_projects
+        if p.cut:
+            self._film_of_one(p, job, state)
+            return
         there = sorted((q for q in p.needs if q.project is not None), key=lambda q: q.sources[0].start or 0.0)
         path = animate_projects([q.project for q in there], AnimationSettings.from_window(self.plan.options), p.folder, job)
         p.files = {"animation": Path(path)}
         if len(there) < len(p.needs):
             p.notes.append(f"{len(p.needs) - len(there)} of {len(p.needs)} pictures are missing in it")
+
+    def _film_of_one(self, p: Piece, job: Job, state: State) -> None:
+        """An animation of one long recording, stacked piece by piece: as the picture made from it is stacked and finished."""
+        from ..animate.make import AnimationSettings, animate_projects
+        need, there = bytes_on_the_way(p, self.store), Path(tempfile.gettempdir())
+        free = free_bytes(there)
+        if free is not None and free < need + SPARE / 5:
+            raise CannotError(f"Its pieces need {size_text(need)} for a while, but only {size_text(free)} are free in {there}, "
+                              f"the folder for temporary files")
+        path = Path(animate_projects(
+            [i.path for i in p.sources], AnimationSettings.from_window(self.plan.options), p.folder, job,
+            choice=stacking_of(p, self.store), look=self._finish_of_picture(p, state),
+            known={i.path: self.plan.options.known(i) for i in p.sources}))
+        p.files = {"animation": path}
+        with contextlib.suppress(OSError, ValueError, KeyError):  # (what is worth knowing stands beside it)
+            p.notes += json.loads(path.with_name(path.name + ".json").read_text(encoding="utf-8"))["notes"]
+
+    def _finish_of_picture(self, p: Piece, state: State) -> FinishSettings:
+        """How the picture of the same recording was finished, in this run or an earlier one."""
+        from ..pipeline import read_project_head
+        q = next((q for q in self.row_of[id(p)].pieces if q.what == "picture" and q.sources[0] is p.sources[0]), None)
+        if q is not None and q.finish is not None:
+            return q.finish
+        if q is not None and q.project is not None:
+            with contextlib.suppress(OSError, ValueError, KeyError, zipfile.BadZipFile):
+                return FinishSettings.from_json(read_project_head(q.project)["recipe"]["finish"])
+        return self._recipe(p, state).finish
 
     def _mosaic(self, p: Piece, job: Job, state: State, key: str) -> None:
         from ..mosaic.make import MosaicOptions, make_mosaic
@@ -415,6 +449,7 @@ class _Run:
         p.notes += [*problems, *notes, *picture.info.get("notes", [])]
         p.detail = picture.detail_arcsec if picture.detail_arcsec and math.isfinite(picture.detail_arcsec) else None
         p.detail_px = not stack.scale
+        p.finish = recipe.finish if p.what == "picture" else None
         job.step(0.7, "Saving")
         made = pipeline.Made([i.path for i in p.sources], stack, picture, notes=list(p.notes))
         about = {"night": {"key": key, "what": p.what, "look": p.look}, "notes": list(p.notes)}
@@ -455,7 +490,7 @@ class _Run:
     def _tell(self, kind: str, text: str, p: Piece | None = None) -> None:
         if self.on_event is None:
             return
-        left = sum(self.speeds.seconds(q.what, q.units) for q in self.pieces if not q.ended and q.state != "running")
+        left = sum(self._takes(q) for q in self.pieces if not q.ended and q.state != "running")
         self.on_event(Event(kind, text, p, self.row_of.get(id(p)) if p else None, self.at, left))
 
 

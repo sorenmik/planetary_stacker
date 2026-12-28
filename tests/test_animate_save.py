@@ -43,6 +43,17 @@ def test_read_back(tmp_path, kind, quality, least):
         assert cv2.PSNR(np.asarray(img)[..., :3], np.ascontiguousarray(pics[i][..., ::-1])) > least
 
 
+@pytest.mark.parametrize("kind", list(save.FORMATS))
+def test_the_first_picture_of_a_saved_one(tmp_path, kind):
+    if kind in ("mp4", "webm") and not save.can_write_video():
+        pytest.skip("no video on this computer")
+    pics = [p[:, :120] for p in pictures()]  # (video has an even number of pixels)
+    img = save.first_picture(save.save_animation(tmp_path / "a", pics, PLAY, kind))
+    assert img.shape == pics[0].shape and cv2.PSNR(img, pics[0]) > 28 > cv2.PSNR(img, pics[3])
+    (tmp_path / "broken.webp").write_bytes(b"RIFF")
+    assert save.first_picture(tmp_path / "broken.webp") is None and save.first_picture(tmp_path / "gone.gif") is None
+
+
 def test_every_picture_is_packed_once(tmp_path):
     asked = []
 

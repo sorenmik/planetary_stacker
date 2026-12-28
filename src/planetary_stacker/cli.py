@@ -308,9 +308,9 @@ def _names(cls) -> str:
 
 
 # what `night --set` takes, of night.plan.Options
-NIGHT_SETTINGS = ("make_pictures", "make_derotated", "make_animation", "make_colour", "make_mosaic", "same_look", "slow_down",
-                  "page", "anim_between", "anim_each", "anim_fps", "anim_end", "anim_format", "anim_size", "anim_text",
-                  "anim_same", "anim_even", "anim_fill", "anim_hold")
+NIGHT_SETTINGS = ("make_pictures", "make_derotated", "make_animation", "make_long_animation", "make_colour", "make_mosaic",
+                  "same_look", "slow_down", "page", "anim_between", "anim_each", "anim_fps", "anim_end", "anim_format",
+                  "anim_size", "anim_text", "anim_same", "anim_even", "anim_fill", "anim_hold", "anim_piece", "anim_every")
 
 # the words a setting can be, where it is one of a few (model.py)
 WORDS = {("StackSettings", "colour"): ("auto", "debayer", "raw"), ("StackSettings", "derotate"): ("auto", "off", "frames"),

@@ -19,8 +19,10 @@ from .groups import runs
 from .items import NO_TIME, FilterSet, Item, Mosaic, Night, Span, body_name, plural, utc_date, utc_hm
 from .quick import stem_of
 from .speed import Speeds
+from ..model import FinishSettings
 
 ANIMATE = 10  # recordings: from so many an animation is made
+LONG_S = 600.0  # seconds: from so long an animation is made of one recording alone
 # how long the recordings may take together that are turned to one moment and added up, seconds. The faster it turns, the more
 # of one
 # end is out of sight at the other
@@ -41,6 +43,7 @@ class Options:
     make_pictures: bool = True  # a sharpened picture of every recording
     make_derotated: bool = True  # recordings close in time: derotate and add up
     make_animation: bool = True  # an animation of 10 or more recordings
+    make_long_animation: bool = True  # an animation of one long recording, cut into pieces
     make_colour: bool = True  # R, G and B: one colour picture
     make_mosaic: bool = True  # mosaic tiles: one mosaic
     # "object": settings found once for each object, on its best recording | "each": for every recording
@@ -68,6 +71,8 @@ class Options:
     anim_even: bool = True  # brightness and colour the same in every picture
     anim_fill: bool = True  # recordings lost to clouds are filled in
     anim_hold: bool = True  # the planet held still, north up
+    anim_piece: int = 60  # one long recording: seconds of each piece it is cut into ...
+    anim_every: int = 60  # ... and from the start of one to the start of the next
 
     def to_json(self) -> dict:
         return {**asdict(self), "said": {str(p): dict(d) for p, d in self.said.items()}}
@@ -110,6 +115,8 @@ class Piece:
     seconds: float = 0.0  # estimated
     bytes: float = 0.0  # estimated: what it leaves on the disk
     tile: bool = False  # one of a mosaic's: stacked as a surface, whatever is on it
+    # an animation of one long recording: (seconds of each piece it is cut into, from the start of one to that of the next)
+    cut: tuple[float, float] | None = None
     on: bool = True
     waits: str = ""  # why it is not made yet although it is on (watching: more recordings may belong to it)
     # filled in by run_plan
@@ -122,10 +129,16 @@ class Piece:
     detail_px: bool = False
     took: float = 0.0  # seconds
     without: list[str] = field(default_factory=list)  # names (`stem`) of the needed pieces that failed and are not in it
+    finish: FinishSettings | None = None  # a picture: how it was finished
 
     @property
     def ended(self) -> bool:
         return self.state in ("done", "before", "failed", "left out")
+
+    @property
+    def work(self) -> str:
+        """The name its speed is remembered by (speed.py): stacking many pieces is another work than turning finished stacks."""
+        return "film" if self.cut else self.what
 
 
 @dataclass(eq=False)
@@ -310,7 +323,7 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
         r.on = r.id not in options.off
         for p in r.pieces:
             p.units = units_of(p, store)
-            p.seconds = speeds.seconds(p.what, p.units)
+            p.seconds = speeds.seconds(p.work, p.units)
             p.bytes = bytes_of(p, store)
     from .state import mark_finished
     mark_finished(plan, store)
@@ -363,6 +376,8 @@ def _fill(row: Row, night: Night, options: Options) -> None:
         a, b = _together(row, sorted(members, key=_begins), options, _look(row, optics, "derotated", options))
         turned += a
         films += b
+    if options.make_long_animation:
+        films += _long_films(row, night, options, singles, in_sets | {id(i) for p in films for i in p.sources})
     wanted = [p for p in singles.values() if p.keep or any(p in q.needs for q in colours + turned + films)]
     row.pieces = wanted + colours + turned + films
     row.recorded = recorded_text(row, night)
@@ -467,6 +482,51 @@ def _together(row: Row, members: list[Piece], options: Options, look: str) -> tu
                                _stem(items, row, "animation"),
                                ("animation",), list(some)))
     return turned, films
+
+
+def _long_films(row: Row, night: Night, options: Options, singles: dict[int, Piece], used: set[int]) -> list[Piece]:
+    """An animation of each recording that is long enough for one alone. used: those that are in an animation or a colour
+    picture already."""
+    out = []
+    for some in whole_recordings(row, night):
+        if not no_film(some, options) and not all(id(i) in used for i in some):
+            its = singles[id(some[0])]  # (the animation looks like the picture)
+            out.append(Piece("animation", f"{_title(row, some[0])}, animation of {_steps(_lasts(some))}", some, its.folder,
+                             _stem(some, row, "animation"), ("animation",), look=its.look,
+                             cut=(float(options.anim_piece), float(options.anim_every))))
+    return out
+
+
+def whole_recordings(row: Row, night: Night) -> list[list[Item]]:
+    """The row's recordings, each with all its files: the imager cuts a long one into several."""
+    here = {id(i) for i in row.items}
+    cut = [c.items for c in night.captures if all(id(i) in here for i in c.items)]
+    parts = {id(i) for some in cut for i in some}
+    return sorted([*cut, *([i] for i in row.items if id(i) not in parts)], key=lambda some: some[0].start or 0.0)
+
+
+def _lasts(some: list[Item]) -> float:
+    return sum(i.seconds or 0.0 for i in some)
+
+
+def no_film(some: list[Item], options: Options) -> str:
+    """Why no animation can be made of this one recording (in its files), "" when it can."""
+    from ..animate.pieces import FEWEST
+    seconds, piece = _lasts(some), _steps(options.anim_piece)
+    if seconds < 0.98 * LONG_S:  # (a recording set to 10 minutes ends a little before or after them)
+        return f"the longest here lasts {_steps(seconds)}"
+    if not all(_timed(i, options) for i in some):
+        return "it is not known when the longest here was recorded"
+    if _pieces_in(some, (options.anim_piece, options.anim_every)) < 2:
+        return f"the longest here, {_steps(seconds)}, cannot be cut into pieces of {piece}"
+    if sum(i.frames for i in some) * options.anim_piece / seconds < FEWEST:
+        return f"the longest here has too few frames for pieces of {piece}"
+    return ""
+
+
+def _pieces_in(some: list[Item], cut: tuple[float, float]) -> int:
+    from ..animate.pieces import count_of
+    return count_of(_lasts(some), *cut)
 
 
 def _timed(i: Item, options: Options) -> bool:
@@ -616,10 +676,11 @@ def _out_px(i: Item, store) -> float:
 
 def units_of(p: Piece, store=None) -> float:
     """How much work it is: the millions of pixels read, or of numbers in the pictures that go into it."""
-    if p.what == "picture":
-        i = p.sources[0]
-        h, w = i.shape or (1000, 1000)
-        return i.frames * h * w * (3 if i.sensor == "RGB" else 1) / 1e6
+    if p.what == "picture" or p.cut:
+        h, w = p.sources[0].shape or (1000, 1000)
+        read = sum(i.frames for i in p.sources) * h * w * (3 if p.sources[0].sensor == "RGB" else 1) / 1e6
+        # (pieces that overlap are read more than once)
+        return read * max(1.0, _pieces_in(p.sources, p.cut) * p.cut[0] / _lasts(p.sources)) if p.cut else read
     return sum(_out_px(q.sources[0], store) * (3 if q.what == "colour" else 1) for q in p.needs)
 
 
@@ -629,10 +690,16 @@ def bytes_of(p: Piece, store=None) -> float:
     if p.what == "mosaic":
         out *= 0.75 * len(p.needs)  # (they overlap)
     if p.what == "animation":
-        return 0.5 * out * len(p.needs)
+        return 0.5 * out * (_pieces_in(p.sources, p.cut) if p.cut else len(p.needs))
     project = out * 12 + out / (1 if p.sources[0].mono and p.what != "colour" else 3) * 4
     keep = p.keep or ("project",)  # (a stack needed on the way takes the room for a while)
     return sum({"project": project, "stack": 2 * out, "picture": 2 * out}.get(k, 0.0) for k in keep)
+
+
+def bytes_on_the_way(p: Piece, store=None) -> float:
+    """What the stacks of its pieces take for a while, in the computer's folder for temporary files."""
+    out = _out_px(p.sources[0], store) * 1e6
+    return _pieces_in(p.sources, p.cut) * (out * 12 + out / (1 if p.sources[0].mono else 3) * 4) if p.cut else 0.0
 
 
 def _existing(folder: Path) -> Path:

@@ -468,7 +468,7 @@ def test_the_pieces_are_stacked_as_asked_for(long_one, tmp_path):
     s = AnimationSettings(piece=60, every=60, between=1)
     choice = StackSettings(percent=40.0, use_flat=False, use_dark=False)
     known = {"mid": (T0, "typed in"), "north_deg": (90.0, "typed in")}
-    made = pieces.stack_pieces([long_one], s, tmp_path, None, choice, known)
+    made = pieces.stack_pieces([long_one], s, tmp_path, None, choice, {long_one: known})
     assert len(made.files) == 5 and made.names[1].endswith(" +60 s") and not made.notes
     stacks = [Stack.load(f) for f in made.files]
     assert np.allclose([st.time - T0 for st in stacks], [-120, -60, 0, 60, 120], atol=20)

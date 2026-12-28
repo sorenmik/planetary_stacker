@@ -309,9 +309,11 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
 ### Batch
 
 * **What to make**: **A sharpened picture of every recording**; **Recordings close in time: derotate and add up**; **An
-  animation of 10 or more recordings**; **R, G and B: one colour picture**, for a mono camera with filters; **Mosaic tiles: one
-  mosaic**. The animation is made as the **Animate** tab says; **with date and time in the picture** is the same choice as there.
-  The table beside it has one line for each object of the night. Switch off what you do not want.
+  animation of 10 or more recordings**; **An animation of one long recording**, of 10 minutes or more; **R, G and B: one colour
+  picture**, for a mono camera with filters; **Mosaic tiles: one mosaic**. The animations are made as the **Animate** tab says;
+  **with date and time in the picture** is the same choice as there. The table beside it has one line for each object of the
+  night. Switch off what you do not want. Where the night has not the recordings for something, the line below it says what is
+  missing.
 * **The same look**: **Settings** are **Found once for each object**, on its best recording, so that the pictures can be
   compared. Or they are **Found for every recording**. **Let the AI set the controls** does for the whole night what **Ask the
   AI** does for one picture. With one look for each object it is asked about the best recording, and the others follow.
@@ -326,7 +328,7 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
   wrong.
 
 The finished pictures of the chosen object are shown below the table as they are made. Click one to open it in the program,
-to look at it and to change it. An animation opens in the computer's own player.
+to look at it and to change it. An animation stands there too, and opens in the computer's own player.
 
 ### Save
 

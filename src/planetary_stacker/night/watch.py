@@ -131,7 +131,7 @@ class Watcher:
             for p in r.pieces:
                 if any(i.path not in self.arrived for i in p.sources):
                     p.waits = "It is still being written"
-                elif p.needs and why:
+                elif (p.needs or p.cut) and why:
                     p.waits = why
                 elif self.gave_up.get(_name(p)) == _stamps(p):
                     p.on = False

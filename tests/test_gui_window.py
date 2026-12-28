@@ -351,7 +351,44 @@ def test_date_and_time_in_the_animation_is_one_choice_on_two_tabs(app, window):
     assert w.batch.clock.isChecked() and set(s.anim_text) == {"time", "moons"}
     s.make_animation = False
     w.batch.refresh()
+    assert w.batch.clock.isEnabled()  # (the one of a long recording has it too)
+    s.make_long_animation = False
+    w.batch.refresh()
     assert not w.batch.clock.isEnabled()
+
+
+def test_the_batch_tab_says_what_the_night_has_no_recordings_for(app, window):
+    w, tab = window, window.batch
+    w.show_tab(tab)
+    assert pump(app, 1, lambda: w.session.plan is not None and w.work.idle())
+    said = {k: line.text() for k, line in tab.nothing.items() if not line.isHidden()}
+    assert set(said) == {"make_animation", "make_long_animation", "make_colour", "make_mosaic"}  # (four of 40 s: derotated)
+    assert said["make_animation"] == "Not here: it needs 10 or more recordings of one object, and the most is 4."
+    assert "the longest here lasts 39 s" in said["make_long_animation"]  # (from the first frame to the last)
+    box = next(b for b in tab.makes if b.text() == "An animation of one long recording")
+    box.click()  # what is not wanted is not explained
+    assert not w.settings.make_long_animation and tab.nothing["make_long_animation"].isHidden()
+    assert pump(app, 1, w.work.idle) and tab.nothing["make_long_animation"].isHidden()
+    box.click()
+    assert pump(app, 1, lambda: not tab.nothing["make_long_animation"].isHidden())
+
+
+def test_a_finished_animation_stands_among_the_finished_pictures(app, window, tmp_path, monkeypatch):
+    from planetary_stacker.animate.save import save_animation
+    from planetary_stacker.gui import main_window
+    w = window
+    w.show_tab(w.batch)
+    assert pump(app, 1, lambda: w.session.plan is not None and w.work.idle())
+    film = save_animation(tmp_path / "film.webp", [np.full((40, 60, 3), 90 * k, np.uint8) for k in range(1, 3)], [(0, 1), (1, 1)])
+    p = w.session.plan.rows[0].pieces[-1]
+    p.what, p.state, p.files = "animation", "done", {"animation": film}
+    w.batch_view.refresh()
+    file, text, small = w.batch_view.finished.items[-1]
+    assert file == str(film) and text == "▶ animation" and small is not None and not small.isNull()
+    opened = []
+    monkeypatch.setattr(main_window.QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile())))
+    w.show_finished(file)
+    assert opened == [film] and w.tab is w.batch  # (in the computer's own player)
 
 
 @pytest.mark.slow

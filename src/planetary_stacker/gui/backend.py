@@ -1040,7 +1040,8 @@ def cut_up(path: Path, choice: StackSettings, settings, known: dict, of: tuple, 
     pieces = part("animate.pieces", "Making animations")
     folder = tempfile.TemporaryDirectory(prefix="pieces", ignore_cleanup_errors=True)
     try:
-        return CutUp(pieces.stack_pieces([path], film_settings(settings), Path(folder.name), job, choice, known), of, folder)
+        made = pieces.stack_pieces([path], film_settings(settings), Path(folder.name), job, choice, {path: known})
+        return CutUp(made, of, folder)
     except BaseException:
         folder.cleanup()
         raise
@@ -1130,6 +1131,11 @@ def make_plan(night, settings, span=None, said: dict[Path, dict] | None = None, 
     plan = mod.make_plan(night, night_options(settings, said, off), recipes())
     _made_by_hand(plan)
     return plan
+
+
+def nothing_to_make(plan) -> dict[str, str]:
+    """Of what is ticked under "What to make": why nothing comes of it, by the name of the setting."""
+    return part("night.why", "The whole night").nothing_to_make(plan)
 
 
 def _made_by_hand(plan) -> None:

@@ -24,8 +24,9 @@ from planetary_stacker.night.plan import WORK, Options, make_plan
 from planetary_stacker.night.report import write_page
 from planetary_stacker.night.scan import scan_folder
 from planetary_stacker.night.speed import Speeds
-from planetary_stacker.night.state import FILE, LOCK, State
+from planetary_stacker.night.state import FILE, LOCK, State, key_of
 from planetary_stacker.night.watch import Recorder, Watcher, watch
+from planetary_stacker.night.why import nothing_to_make
 
 
 @pytest.fixture(autouse=True)
@@ -120,12 +121,14 @@ class Fakes:
         s.image = s.half_a = s.half_b = np.dstack([s.image] * 3)
         return s
 
-    def animate(self, projects, settings, out, job):
-        assert all(p.suffix == ".stacker" and p.exists() for p in projects)
-        self.films.append(len(projects))
-        self.film_settings = settings
+    def animate(self, projects, settings, out, job, choice=None, look=None, known=None):
+        # (either finished stacks, or the files of one recording and how they are to be stacked and finished)
+        assert all(p.suffix == (".ser" if choice else ".stacker") and p.exists() for p in projects)
+        self.films.append([p.name for p in projects] if choice else len(projects))
+        self.film_settings, self.film_choice, self.film_look, self.film_known = settings, choice, look, known
         path = Path(out) / f"film{len(self.films)}.gif"
         path.write_bytes(b"GIF89a")
+        path.with_name(path.name + ".json").write_text(json.dumps({"notes": ["2 of 30 pieces could not be used"] if choice else ["-"]}))
         return path
 
     def make_mosaic(self, files, out, job, options=None):
@@ -216,6 +219,143 @@ def test_objects_and_recordings_can_be_left_out(folder):
     plan2 = planned(folder, Options(off=[saturn.id], skip=[plan.rows[2].items[0].name]))
     assert not plan2.rows[0].on and plan2.rows[0].seconds == 0 and not any(p in plan2.pieces for p in plan2.rows[0].pieces)
     assert plan2.rows[2].becomes == "35 stacks → 7 derotated and an animation" and plan2.seconds < plan.seconds
+
+
+# --- an animation of one long recording ----------------------------------------------------------------------------------------
+
+
+def test_one_long_recording_becomes_a_picture_and_an_animation(folder):
+    record(folder, T0, 1800, frames=1000)
+    plan = planned(folder)
+    row, film = plan.rows[0], plan.rows[0].pieces[-1]
+    assert row.becomes == "1 stack → an animation" and film.title.endswith(", animation of 30 min")
+    assert film.what == "animation" and film.cut == (60.0, 60.0) and not film.needs and film.look == row.pieces[0].look
+    assert film.units == row.pieces[0].units and film.bytes == 0.5 * 24 * 32 * 3 * 30  # (30 pieces, none twice)
+    # as much work as the pieces overlap, and slower than the picture alone
+    twice = planned(folder, Options(anim_every=30)).rows[0].pieces[-1]
+    assert twice.units == pytest.approx(2 * film.units, rel=0.05) and film.seconds > row.pieces[0].seconds
+    assert planned(folder, Options(make_long_animation=False)).rows[0].becomes == "1 stack"
+    assert planned(folder, Options(make_pictures=False)).rows[0].becomes == "an animation"
+
+
+@pytest.mark.parametrize("seconds, frames, options, why", [
+    (180, 100, {}, "it needs a recording of 10 min or more, and the longest here lasts 3 min"),
+    (1800, 100, {}, "it needs a recording of 10 min or more, and the longest here has too few frames for pieces of 60 s"),
+    (900, 800, {"anim_piece": 900, "anim_every": 900},
+     "it needs a recording of 10 min or more, and the longest here, 15 min, cannot be cut into pieces of 15 min")])
+def test_too_short_for_an_animation_alone(folder, seconds, frames, options, why):
+    record(folder, T0, seconds, frames=frames)
+    plan = planned(folder, Options(**options))
+    assert plan.rows[0].becomes == "1 stack" and nothing_to_make(plan)["make_long_animation"] == f"Not here: {why}."
+
+
+def test_a_recording_in_several_files_is_one_animation(folder):
+    for k in range(3):
+        record(folder, T0 + 300.1 * k, 300, frames=300, name=f"long-{k + 1}", Segment=k + 1)
+    plan = planned(folder)
+    film = plan.rows[0].pieces[-1]
+    assert len(plan.night.captures) == 1 and film.cut and [i.path.stem for i in film.sources] == ["long-1", "long-2", "long-3"]
+    assert sum(bool(p.cut) for p in plan.pieces) == 1 and film.title.endswith("animation of 15 min")
+    # ten long ones become one animation together, and none each
+    for k in range(3, 10):
+        record(folder, T0 + 700.0 * k, 660, frames=400)
+    assert [len(p.sources) for p in planned(folder).pieces if p.what == "animation"] == [10]
+
+
+def test_why_nothing_is_made(folder):
+    record(folder, T0, 1800, frames=1000)
+    plan = planned(folder)
+    assert nothing_to_make(plan) == {
+        "make_derotated": "Not here: it needs 2 or more recordings of one planet. A single long one is derotated by itself.",
+        "make_animation": "Not here: it needs 10 or more recordings of one object, and the most is 1.",
+        "make_colour": "Not here: it needs recordings of a planet through red, green and blue filters.",
+        "make_mosaic": "Not here: it needs the tiles of a mosaic of the Moon or the Sun."}
+    assert list(nothing_to_make(planned(folder, Options(make_animation=False, make_colour=False)))) == ["make_derotated",
+                                                                                                        "make_mosaic"]
+    record(folder, T0 + 9000, 120, frames=60)  # (too long after the first)
+    said = nothing_to_make(planned(folder))
+    assert said["make_derotated"].endswith("made in the same way within 20 min.") and "the most is 2" in said["make_animation"]
+    (folder / "empty").mkdir()
+    assert not nothing_to_make(planned(folder / "empty"))
+
+
+def test_why_nothing_is_made_of_a_mosaic(folder):
+    mosaic(folder, T0)
+    said = nothing_to_make(planned(folder))
+    assert said["make_pictures"] == "Not here: the recordings here are all tiles of a mosaic." and "make_mosaic" not in said
+    assert said["make_derotated"] == "Not here: it needs recordings of a planet."
+    assert said["make_long_animation"] == "Not here: it needs a recording of 10 min or more."
+
+
+def test_nothing_is_missing_in_the_night_of_the_mock_up(folder):
+    the_night(folder)
+    assert list(nothing_to_make(planned(folder))) == ["make_long_animation"]
+
+
+@pytest.mark.parametrize("keep", ["stacks", "pictures"])
+def test_the_animation_of_one_recording_looks_like_its_picture(folder, fakes, keep):
+    path = record(folder, T0, 1800, frames=1000)
+    options = Options(keep=keep, page=False, said={path: {"north_deg": 12.0}})
+    report, events = run(folder, options)
+    assert [p.what for p in report.made] == ["picture", "animation"] and not report.failed and fakes.films == [[path.name]]
+    s = fakes.film_settings
+    assert (s.piece, s.every) == (60, 60) and fakes.film_choice == fakes.settings[path.name]
+    assert fakes.film_look.balance == [1, 1, 1] and fakes.film_look.white is None  # (the found colours; each its own light)
+    assert fakes.film_known == {path: fakes.known[path.name]} and fakes.film_known[path]["north_deg"] == (12.0, "typed in")
+    assert report.made[-1].notes == ["2 of 30 pieces could not be used"] and "2 of 30 pieces" in str(events[-2])
+    # nothing is done twice; with other pieces only the animation is made, and in the same colours
+    assert not run(folder, options)[0].made
+    fakes.film_look = None
+    report, _ = run(folder, replace(options, anim_every=30))
+    assert [p.what for p in report.made] == ["animation"] and len(fakes.stacked) == 1 and fakes.film_look.balance == [1, 1, 1]
+
+
+def test_a_night_finished_by_an_older_version_gets_its_animation(folder, fakes):
+    """Its list does not say how the picture was finished: the picture's own project file does."""
+    record(folder, T0, 1800, frames=1000)
+    run(folder, Options(make_long_animation=False, page=False))
+    file = folder / "stacked" / FILE
+    d = json.loads(file.read_text(encoding="utf-8"))
+    for rec in d["made"].values():
+        assert rec.pop("finish")["balance"] == [1, 1, 1]
+    d["looks"] = {}
+    file.write_text(json.dumps(d), encoding="utf-8")
+    report, _ = run(folder)
+    assert [p.what for p in report.made] == ["animation"] and len(fakes.stacked) == 1 and fakes.film_look.balance == [1, 1, 1]
+
+
+def test_the_animation_of_one_recording_when_its_picture_failed(folder, fakes):
+    path = record(folder, T0, 1800, frames=1000)
+    fakes.bad[path.stem] = ValueError("no planet")
+    report, _ = run(folder)
+    assert [p.what for p in report.failed] == ["picture"] and [p.what for p in report.made] == ["animation"]
+
+
+def test_no_room_for_the_pieces(folder, fakes, monkeypatch, tmp_path):
+    record(folder, T0, 1800, frames=1000)
+    small = tmp_path / "small"
+    monkeypatch.setattr(batch.tempfile, "gettempdir", lambda: str(small))
+    free = batch.free_bytes
+    monkeypatch.setattr(batch, "free_bytes", lambda f: 1000.0 if f == small else free(f))
+    report, _ = run(folder)
+    assert [p.what for p in report.made] == ["picture"] and "are free in" in report.failed[0].problem and not fakes.films
+
+
+def test_older_nights_stay_finished(folder):
+    """How a long recording is cut says nothing about an animation of many."""
+    sequence(folder, 10, frames=30)
+    keys = {key_of(planned(folder).rows[0].pieces[-1], Options(anim_piece=p, make_long_animation=on)) for p in (60, 30)
+            for on in (True, False)}
+    assert len(keys) == 1
+
+
+def test_the_speed_of_a_long_ones_animation(tmp_path):
+    speeds = Speeds(tmp_path / "speed.json")
+    assert speeds.seconds("film", 1000) > speeds.seconds("picture", 1000)
+    speeds.learn("picture", 1000, 25.0)  # (20 s of them for the frames)
+    assert speeds.seconds("film", 1000) == pytest.approx(10 + 26)
+    speeds.learn("film", 1000, 60.0)
+    assert speeds.seconds("film", 1000) == pytest.approx(60)
 
 
 def test_recordings_right_after_each_other(folder):
@@ -926,6 +1066,15 @@ def test_groups_wait_until_they_are_complete(folder):
     assert plan.pieces[-1].waits
     now[0] += 700
     assert not w.look()[0].pieces[-1].waits  # and nothing came for ten minutes
+
+
+def test_the_animation_of_one_recording_waits_for_what_may_still_come(folder):
+    now = [time.time()]
+    record(folder, now[0] - 1810, 1800, frames=1000)
+    w = Watcher(folder, Options(page=False), clock=lambda: now[0])
+    assert [(p.what, bool(p.waits)) for p in w.look()[0].pieces] == [("picture", False), ("animation", True)]
+    now[0] += 700
+    assert not any(p.waits for p in w.look()[0].pieces)
 
 
 def test_watching_from_beginning_to_end(folder, fakes):

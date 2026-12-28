@@ -8,7 +8,9 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 # (seconds that always pass, seconds for each unit) until something was measured. The units: see plan.units_of
-FIRST = {"picture": (5.0, 0.1), "colour": (3.0, 4.0), "derotated": (3.0, 4.0), "animation": (3.0, 3.0), "mosaic": (5.0, 3.0)}
+FIRST = {"picture": (5.0, 0.1), "colour": (3.0, 4.0), "derotated": (3.0, 4.0), "animation": (3.0, 3.0), "mosaic": (5.0, 3.0),
+         "film": (10.0, 0.13)}  # ("film": an animation of one long recording, whose pieces are stacked for it)
+AS = {"film": ("picture", 1.3)}  # until it was measured itself: so many times what the other needs for each unit
 TRUST = 0.3  # how much the newest measurement counts against the older ones
 
 
@@ -38,6 +40,8 @@ class Speeds:
 
     def seconds(self, what: str, units: float) -> float:
         fixed, each = FIRST[what]
+        if what in AS and AS[what][0] in self.per_unit:
+            each = AS[what][1] * self.per_unit[AS[what][0]]
         return fixed + units * self.per_unit.get(what, each)
 
     def learn(self, what: str, units: float, seconds: float) -> None:

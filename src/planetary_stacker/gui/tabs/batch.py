@@ -1,7 +1,7 @@
 """Batch: what is made of the whole night, and how."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import QHBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel
 
 from .. import backend
 from ..widgets import button, check, combo, note, pick, small, tick, tip
@@ -23,23 +23,30 @@ class BatchTab(Tab):
         s = self.settings
         c = self.card("What to make")
         self.makes: list = []
+        self.nothing: dict[str, QLabel] = {}  # under each: why nothing comes of it tonight
         for name, text, t in (
                 ("make_pictures", "A sharpened picture of every recording", "Off: only what is made from several recordings."),
                 ("make_derotated", "Recordings close in time: derotate and add up",
                  "Recordings of a planet within some 20 minutes are turned to one moment and added up."),
                 ("make_animation", "An animation of 10 or more recordings", "A film of the planet's rotation, "
                  "made as the Animate tab says."),
+                ("make_long_animation", "An animation of one long recording",
+                 "A recording of 10 minutes or more is cut into pieces, and they become a film of the planet's rotation, as "
+                 "the Animate tab says. The pieces are stacked for it, so it takes a little longer than the picture does."),
                 ("make_colour", "R, G and B: one colour picture",
                  "Recordings through red, green and blue filters are put together."),
                 ("make_mosaic", "Mosaic tiles: one mosaic", "The tiles of the Moon or the Sun are joined.")):
             self.makes.append(check(text, t, getattr(s, name), lambda on, n=name: self._set(n, on)))
             c.add(self.makes[-1])
-            if name == "make_animation":
+            self.nothing[name] = note()
+            self.nothing[name].setContentsMargins(22, 0, 0, 0)  # (it belongs to the line above)
+            c.add(self.nothing[name])
+            if name == "make_long_animation":
                 self.clock = check("with date and time in the picture",
-                                   "Writes when each picture was taken into a corner of the animation, in UTC. It is the same "
-                                   "choice as on the Animate tab.", "time" in s.anim_text, self._clock)
+                                   "Writes when each picture was taken into a corner of both animations, in UTC. It is the "
+                                   "same choice as on the Animate tab.", "time" in s.anim_text, self._clock)
                 row = QHBoxLayout()
-                row.setContentsMargins(22, 0, 0, 0)  # (it belongs to the line above)
+                row.setContentsMargins(22, 0, 0, 0)
                 row.addWidget(self.clock)
                 c.add(row)
 
@@ -125,6 +132,11 @@ class BatchTab(Tab):
         pick(self.keep, s.keep)
         self.folder.setText(s.results_folder)
         plan = self.session.plan
+        why = backend.nothing_to_make(plan) if plan is not None else {}
+        for name, line in self.nothing.items():
+            text = why.get(name, "") if getattr(s, name) else ""  # (the plan is made anew after each click, a moment later)
+            line.setText(text)
+            line.setVisible(bool(text))
         self.page.setVisible(plan is not None and not self.session.running and backend.night_page(plan) is not None)
         for w in (self.folder_label, self.folder, self.change):
             w.setVisible(s.results == FOLDER)
@@ -137,7 +149,7 @@ class BatchTab(Tab):
             "Not while the folder is watched: that goes on until you press Stop, so there is no end to shut down at.")
         for w in (*self.makes, self.look, self.ai, self.where, self.keep, self.change):  # (the night that runs has taken them already)
             w.setEnabled(not self.session.running)
-        self.clock.setEnabled(s.make_animation and not self.session.running)
+        self.clock.setEnabled((s.make_animation or s.make_long_animation) and not self.session.running)
 
     def progress(self) -> tuple[str, str] | None:
         return self.win.batch_view.summary()

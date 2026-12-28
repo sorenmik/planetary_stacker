@@ -828,9 +828,13 @@ def _about(firsts: list[_First], why: list[str], shots: list[Shot], done: Steadi
 
 
 def animate_projects(files: Sequence[str | Path], settings: AnimationSettings | None = None, out_dir: str | Path | None = None,
-                     job: Job | None = None) -> Path:
+                     job: Job | None = None, choice: StackSettings | None = None, look: FinishSettings | None = None,
+                     known: dict[Path, dict] | None = None) -> Path:
     """The animation of these .stacker files (pictures made earlier). Recordings may be among them: a long one is cut into
-    overlapping pieces, which are stacked first. Returns the file; what each picture was made of is in the .json beside it."""
+    overlapping pieces, which are stacked first. Returns the file; what each picture was made of is in the .json beside it.
+
+    For recordings: choice, how they are stacked, and look, how they are finished (None: as the recipe for the object says);
+    known, for each file what it does not say itself (as for pipeline.stack_file)."""
     from ..io.ready import UNTESTED, is_ready
     from ..pipeline import PROJECT, recipe_for
     from .pieces import VIDEOS, stack_pieces
@@ -844,11 +848,11 @@ def animate_projects(files: Sequence[str | Path], settings: AnimationSettings | 
                              f"programs (.tif, .png, .fits)")
     given: list = [f for f in files if f not in videos]
     share = 0.75 if videos else 0.0
-    look, notes = None, []
+    notes = []
     with tempfile.TemporaryDirectory(prefix="pieces") as pieces:
         if videos:
-            look = recipe_for(videos[0]).finish
-            cut = stack_pieces(videos, s, Path(pieces), job.part(0.0, share))
+            look = look or recipe_for(videos[0]).finish
+            cut = stack_pieces(videos, s, Path(pieces), job.part(0.0, share), choice, known)
             given, notes = given + cut.items(look), cut.notes
         with make_frames(given, s, job.part(share, share + 0.4 * (1 - share)), look) as frames:
             frames.notes[:0] = notes

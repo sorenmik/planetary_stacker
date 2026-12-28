@@ -12,10 +12,10 @@ import logging
 import os
 import re
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
-from ..model import StackSettings
+from ..model import FinishSettings, StackSettings
 from .items import DARK, FLAT
 from .plan import WORK, Piece, Plan, recipe_of, stacking_of
 
@@ -44,7 +44,8 @@ def key_of(p: Piece, options, store=None) -> str:
     if options.ai:
         settings["ai"] = True
     if p.what == "animation":
-        settings["animation"] = {k: v for k, v in asdict(options).items() if k.startswith("anim_")}
+        cutting = () if p.cut else ("anim_piece", "anim_every")  # (they say nothing about one made from finished stacks)
+        settings["animation"] = {k: v for k, v in asdict(options).items() if k.startswith("anim_") and k not in cutting}
     said = {i.path.name: d for i in p.sources if (d := {k: v for k, v in (options.said.get(i.path) or {}).items()
                                                         if v is not None})}
     return work_key(files, {**settings, "said": said} if said else settings)
@@ -53,6 +54,8 @@ def key_of(p: Piece, options, store=None) -> str:
 def _settled(p: Piece, stacking):
     """How its recordings are stacked, with "auto" said plainly: a short recording is the same work as with "off"."""
     from ..long import pieces_for, settled
+    if p.cut:  # (its pieces are too short for the planet to turn in them)
+        return replace(stacking, derotate="off")
     return settled(stacking, max(pieces_for(i.meta, i.object, i.seconds, i.mid) for i in p.sources))
 
 
@@ -200,7 +203,7 @@ class State:
             "what": p.what, "title": p.title, "sources": [i.path.name for i in p.sources],
             "files": {k: self._name(f) for k, f in p.files.items()}, "project": self._name(project) if project else None,
             "made": time.time(), "seconds": round(p.took, 1), "notes": p.notes, "detail": p.detail, "detail_px": p.detail_px,
-            "without": p.without}
+            "without": p.without, **({"finish": p.finish.to_json()} if p.finish is not None else {})}
         self.working = None
         self.save()
 
@@ -223,6 +226,7 @@ class State:
         p.files, p.project = there, project
         p.notes, p.detail, p.detail_px = list(rec.get("notes", [])), rec.get("detail"), bool(rec.get("detail_px"))
         p.took, p.without = float(rec.get("seconds") or 0.0), list(rec.get("without", []))
+        p.finish = FinishSettings.from_json(rec["finish"]) if rec.get("finish") else None
         p.state = "before"
         return True
 
