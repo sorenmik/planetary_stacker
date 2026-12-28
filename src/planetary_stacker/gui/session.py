@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 MERGE_S = 1.2  # changes of the same control within so long are one step for Undo
 KEPT_BYTES = 1_500_000_000  # stacks kept in memory; the oldest go first (they are on the disk)
+BOTH = frozenset({"stack", "finish"})
 
 
 @dataclass
@@ -58,6 +59,7 @@ class Piece:
     project: Path | None = None  # its file, when it was made earlier
     unsaved: bool = False
     saved_finish: FinishSettings | None = None  # the sharpening and colours that are in its file: back at them, nothing is unsaved
+    unread: frozenset = BOTH  # which settings are only the recipe's: its file, when there is one, may say others. Not opened yet
     error: str = ""
     last_used: float = 0.0
     stem: str = ""  # the name of its files; "": that of the recording
@@ -102,8 +104,8 @@ class _Step:
     """One step of Undo: the settings of one piece before and after."""
 
     key: str
-    before: tuple[StackSettings, FinishSettings, str]
-    after: tuple[StackSettings, FinishSettings, str]
+    before: tuple[StackSettings, FinishSettings, str, frozenset]  # Session._state
+    after: tuple[StackSettings, FinishSettings, str, frozenset]
     what: str  # for the message: "Sharpness"
     at: float
     others: dict = field(default_factory=dict)  # key -> (before, after): what else was changed in the same step
@@ -359,13 +361,14 @@ class Session(QObject):
         p = self.current
         if p is None:
             return
-        before = (p.stack_settings, p.finish_settings, p.recipe_name)
+        before = self._state(p)
         p.stack_settings = replace(p.stack_settings, **(stack or {}))
         p.finish_settings = replace(p.finish_settings, **(finish or {}))
         p.recipe_name = recipe_name if recipe_name is not None else ""
-        after = (p.stack_settings, p.finish_settings, p.recipe_name)
-        if after == before:
+        if self._state(p) == before:
             return
+        p.unread -= {name for name, some in (("stack", stack), ("finish", finish)) if some}
+        after = self._state(p)
         now = time.monotonic()
         last = self._undo[-1] if self._undo else None
         if last is not None and last.key == p.key and last.what == what and now - last.at < MERGE_S:
@@ -374,6 +377,33 @@ class Session(QObject):
             self._undo.append(_Step(p.key, before, after, what, now))
         self._redo.clear()
         self._settings_moved(p, before)
+
+    @staticmethod
+    def _state(p: Piece) -> tuple[StackSettings, FinishSettings, str, frozenset]:
+        """What Undo brings back."""
+        return p.stack_settings, p.finish_settings, p.recipe_name, p.unread
+
+    @staticmethod
+    def _put(p: Piece, state: tuple) -> None:
+        p.stack_settings, p.finish_settings, p.recipe_name, p.unread = state
+        if p.stack is not None:
+            p.unread = frozenset()
+
+    def _file_read(self, p: Piece, stack: StackSettings, finish: FinishSettings, name: str) -> None:
+        """What the file of this piece says is known now: it takes the place of the recipe's settings, also in Undo. What was
+        changed before the file was opened stays."""
+        def known(state: tuple) -> tuple:
+            mine, look, called, unread = state
+            if "finish" in unread:
+                look, called = finish, name
+            return stack if "stack" in unread else mine, look, called, frozenset()
+
+        self._put(p, known(self._state(p)))
+        for s in (*self._undo, *self._redo):
+            if s.key == p.key:
+                s.before, s.after = known(s.before), known(s.after)
+            if p.key in s.others:
+                s.others[p.key] = tuple(known(x) for x in s.others[p.key])
 
     def _settings_moved(self, p: Piece, before) -> None:
         self.settings_changed.emit()
@@ -405,12 +435,12 @@ class Session(QObject):
                 continue
             to.append(s)
             s.at = 0.0  # (the next change is a step of its own)
-            was = (p.stack_settings, p.finish_settings, p.recipe_name)
-            p.stack_settings, p.finish_settings, p.recipe_name = s.before if back else s.after
+            was = self._state(p)
+            self._put(p, s.before if back else s.after)
             for key, (before, after) in s.others.items():
                 q = self.pieces.get(key)
                 if q is not None:
-                    q.stack_settings, q.finish_settings, q.recipe_name = before if back else after
+                    self._put(q, before if back else after)
                     q.picture = None
             if s.key != self.current_key:
                 p.picture = None
@@ -445,13 +475,14 @@ class Session(QObject):
             finish = replace(finish, black=None, white=None, psf_fwhm=None)
         others = {}
         for q in self.same_object():
-            if q is not p and q.finish_settings != finish:
-                was = (q.stack_settings, q.finish_settings, q.recipe_name)
-                q.finish_settings, q.picture = replace(finish), None
+            other = q.finish_settings != finish or bool(q.finished_files) and "finish" in q.unread  # (who knows what its file says)
+            if q is not p and other:
+                was = self._state(q)
+                q.finish_settings, q.picture, q.unread = replace(finish), None, q.unread - {"finish"}
                 q.recipe_name = p.recipe_name if p.recipe_name != self.AI_NAME else ""
-                q.unsaved = q.stack is not None
-                others[q.key] = (was, (q.stack_settings, q.finish_settings, q.recipe_name))
-        now = (p.stack_settings, p.finish_settings, p.recipe_name)
+                q.unsaved = q.stack is not None or bool(q.finished_files)
+                others[q.key] = (was, self._state(q))
+        now = self._state(p)
         if others:
             if same_step and self._undo and self._undo[-1].key == p.key and self._undo[-1].after == now:
                 self._undo[-1].others, self._undo[-1].at = others, 0.0
@@ -670,11 +701,15 @@ class Session(QObject):
             if not_saved:
                 self.told.emit(f"⚠ {p.title} is stacked, but not saved: {not_saved} Choose another folder on the Save tab, "
                                "then press Save")
-            if p.project is not None and p.info is not None and p.project not in p.info.finished:
-                p.info.finished = [*p.info.finished, p.project]  # (the whole night does not make it again)
-                self.plan_again()
+            self._has_file(p)
 
         return make, took
+
+    def _has_file(self, p: Piece) -> None:
+        """Its project file is written: it is opened from there again, and the whole night does not make it a second time."""
+        if p.project is not None and p.info is not None and p.project not in p.info.finished:
+            p.info.finished = [*p.info.finished, p.project]
+            self.plan_again()
 
     def _stacks_of(self, pieces: Sequence[Piece], job: Job, named: bool = False) -> list[Stack]:
         """On a thread: the stacks of these recordings, from the memory, from the disk, or made now. named: each says in its
@@ -687,10 +722,7 @@ class Session(QObject):
             if p.stack is not None:
                 out.append(p.stack)
             elif p.finished_files:
-                stack, _recipe, _head = backend.open_stack(p.finished_files[-1])
-                if backend.know(stack, _known(p)):
-                    backend.place(stack)
-                out.append(stack)
+                out.append(_open(p, p.finished_files[-1])[0])
             else:
                 make, took = self._maker(p, save)
                 try:
@@ -730,7 +762,7 @@ class Session(QObject):
         """A new stack for this piece, with its picture."""
         p.stack, p.look, p.picture, p.before, p.after = stack, look, picture, before, after
         p.made_with, p.notes, p.last_used, p.error = made_with, list(notes), time.monotonic(), ""
-        p.moon_tried, p.moon_note, p.first = False, "", None
+        p.moon_tried, p.moon_note, p.first, p.unread = False, "", None, frozenset()
         self._forget_old()
         self.states_changed.emit()
         if p is self.current:
@@ -820,28 +852,27 @@ class Session(QObject):
     # -- opening a picture again --------------------------------------------------------------------
     def load_project(self, p: Piece, path: Path) -> None:
         def run(job: Job):
-            stack, recipe, head = backend.open_stack(path)
-            if backend.know(stack, _known(p)):
-                backend.place(stack)
+            stack, recipe, head = _open(p, path)
             look = backend.Look(stack)
-            finish = recipe.finish if recipe is not None else p.finish_settings
+            finish = recipe.finish if recipe is not None and "finish" in p.unread else p.finish_settings
             picture = look.finish(finish)
-            return (stack, recipe, look, picture, look.before(picture.settings), backend._as_screen(picture.image),
+            return (stack, recipe, look, finish, picture, look.before(picture.settings), backend._as_screen(picture.image),
                     backend.night_look(head))
 
         def done(got) -> None:
-            stack, recipe, look, picture, before, after, from_night = got
+            stack, recipe, look, finish, picture, before, after, from_night = got
             if recipe is not None:
-                p.stack_settings, p.finish_settings = replace(recipe.stack), replace(recipe.finish)
-                p.recipe_name = getattr(recipe, "name", "")
+                self._file_read(p, replace(recipe.stack), replace(recipe.finish), getattr(recipe, "name", ""))
                 if from_night:  # (nobody typed these values: they are the look the whole night found for this object)
                     p.given, p.night_look = replace(recipe.finish), True
             else:
                 p.stack_settings = replace(stack.settings)
-            p.saved_finish = replace(p.finish_settings)
+            p.saved_finish = replace(recipe.finish if recipe is not None else p.finish_settings)
             p.project = path
             p.object = p.object or stack.meta.get_value("object")
-            self.took(p, stack, look, picture, before, after, replace(p.stack_settings))
+            self.took(p, stack, look, picture, before, after, replace(recipe.stack if recipe is not None else p.stack_settings))
+            self._moved_since(p, finish)
+            p.unsaved = p.finish_settings != p.saved_finish  # (changed before it was opened)
             if p is self.current:
                 self.settings_changed.emit()
 
@@ -1196,6 +1227,7 @@ class Session(QObject):
                 self.working.discard(one.key)
             if e.kind == "done" and p.project is not None and p.keep:
                 one.info.finished = [*one.info.finished, p.project]
+                one.unread = BOTH if one.stack is None else one.unread  # (what the night has made is newer than any change)
                 if one is self.current and one.stack is None:
                     self.load_project(one, p.project)
             if e.kind == "failed":
@@ -1213,11 +1245,12 @@ class Session(QObject):
     # -- saving ------------------------------------------------------------------------------------------
     def save(self, p: Piece | None = None, folder: Path | None = None, stem: str = "", keep: Sequence[str] | None = None,
              done: Callable[[list], None] | None = None) -> Task | None:
-        """Write the picture with its settings beside it (never over an older one)."""
+        """Write the picture with its settings beside it (never over an older one). One that was changed with the whole night
+        and has not been opened yet is opened for it."""
         p = p or self.current
-        if p is None or p.stack is None:
+        if p is None or p.stack is None and not p.finished_files:
             return None
-        stack, look = p.stack, p.look or backend.Look(p.stack)
+        in_memory, look, file = p.stack, p.look, p.finished_files[-1] if p.stack is None else None
         settings, finish = replace(p.stack_settings), replace(p.finish_settings)
         where = folder or backend.results_folder(p.sources[0] if p.sources else Path.cwd() / "x", self.settings, self.night)
         stem = stem or p.file_name
@@ -1234,19 +1267,26 @@ class Session(QObject):
             return None
 
         def run(job: Job):
+            stack, read = in_memory, None
+            if file is not None:
+                stack, read, _head = _open(p, file)
             if named and (why := backend.find_on_moon(stack, job.part(0.0, 0.5))):
                 self._soon.emit(lambda: self.told.emit(f"⚠ Saved without names. {why}"))
             job.step(0.5, "Sharpening")
-            picture = look.finish(finish)
+            picture = (look or backend.Look(stack)).finish(finish)
             job.step(0.8, "Saving")
-            recipe = backend.make_recipe(p.object, settings, finish, p.recipe_name)
-            return backend.save_results(stack, picture, recipe, p.sources, where, stem, keep or self.keep(), named, p.kind)
+            recipe = backend.make_recipe(p.object, read.stack if read is not None else settings, finish, p.recipe_name)
+            return read, backend.save_results(stack, picture, recipe, p.sources, where, stem, keep or self.keep(), named, p.kind)
 
-        def saved(files) -> None:
+        def saved(got: tuple) -> None:
+            read, files = got
+            if read is not None and p.stack is None:
+                self._file_read(p, read.stack, read.finish, getattr(read, "name", ""))
             p.saved_finish = finish
             p.unsaved = p.finish_settings != finish  # (changed again while it was written)
             self._saved[p.key] = (signature, list(files))
             p.project = next((f for f in files if f.suffix == backend.PROJECT), p.project)
+            self._has_file(p)
             self.told.emit(f"Saved in {files[0].parent}: " + ", ".join(f.name for f in files))
             if p.kind in backend.SEVERAL:
                 self.look_for_made()
@@ -1255,6 +1295,14 @@ class Session(QObject):
                 done(files)
 
         return self.work.start(f"Saving {p.title}", run, saved, lambda text: self.told.emit("⚠ " + text), key="save")
+
+
+def _open(p: Piece, path: Path) -> tuple:
+    """On a thread: (the finished stack in this file, its recipe, its head), with what the user said about the recording."""
+    stack, recipe, head = backend.open_stack(path)
+    if backend.know(stack, _known(p)):
+        backend.place(stack)
+    return stack, recipe, head
 
 
 def _say(p: Piece) -> None:

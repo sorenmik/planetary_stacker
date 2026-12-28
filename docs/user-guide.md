@@ -291,7 +291,8 @@ joined without the map.
   beside the planet** finishes each moon by itself, as a disk of its known size. It is there when the picture has such a moon.
   The moon's edge is then worked out and not seen, and the picture's notes say so. Switched off, the moons are sharpened like
   the clouds and look like soft blobs. [How it works](how-it-works.md#moons-beside-the-planet).
-* **Reuse these settings**: **Apply to the whole night** gives all recordings of this object the same sharpening and colours.
+* **Reuse these settings**: **Apply to the whole night** gives all recordings of this object the same sharpening and colours,
+  also those stacked on another day that you have not opened yet. When you close the window, you are asked whether to save them.
   **Save as recipe…** keeps them as a [recipe](#9-recipes-and-settings) for other nights. **Copy the settings** copies every
   setting of the picture as text, by the names of the controls. When it says **By hand**, set **Sharpness** and **Blur** first,
   with **Auto**, and then the layers.

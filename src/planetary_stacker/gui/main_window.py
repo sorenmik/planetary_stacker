@@ -1695,7 +1695,7 @@ class MainWindow(QMainWindow):
 
     def unsaved(self) -> list[Piece]:
         """The pictures with changes that are in no file."""
-        return [p for p in self.session.pieces.values() if p.unsaved and p.stack is not None]
+        return [p for p in self.session.pieces.values() if p.unsaved]
 
     def _settle_unsaved(self, then) -> bool:
         """Before the pictures are let go of (closing, another night): ask about those with changes that are not saved.

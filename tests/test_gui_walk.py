@@ -783,3 +783,39 @@ def test_a_control_moved_while_it_is_stacked_counts(app, window, night, monkeypa
     assert p.picture.settings.strength == 1.0 and w.unsaved() == [p], "its file was written with the older settings"
     s.save(p)
     assert ready(app, w) and not w.unsaved() and len(list(night.glob("stacked/*.stacker"))) == 2
+
+
+def test_the_look_for_the_whole_night_reaches_recordings_that_are_not_open(app, night, monkeypatch):
+    def opened():
+        w = make(app, measure_at_once=False)
+        w.open_paths([str(night)])
+        assert pump(app, 1, lambda: w.session.current is not None and w.work.idle())
+        return w, w.session
+
+    w, s = opened()
+    s.stack_these([s.pieces[k] for k in s.order[:3]])
+    assert ready(app, w)
+    tools.gone(app, w)
+    w, s = opened()
+    try:  # (another day: only the first one is in memory)
+        a, b, c = (s.pieces[k] for k in s.order[:3])
+        s.change("Sharpness", finish={"strength": 0.8})
+        s.use_for_night()
+        assert b.stack is None and c.stack is None and w.unsaved() == [a, b, c]
+        go = held_back(monkeypatch, "open_stack")
+        s.show(b.key)
+        s.change("Gamma", finish={"gamma": 0.7})  # (while it is being opened)
+        go.set()
+        assert ready(app, w) and (b.finish_settings.strength, b.finish_settings.gamma) == (0.8, 0.7) and b.unsaved
+        assert b.picture.settings.strength == 0.8 and b.picture.settings.gamma == 0.7
+        w.undo()
+        w.undo()  # (the whole night: b was closed then, and gets back what its file says)
+        assert ready(app, w) and b.finish_settings.strength == b.saved_finish.strength != 0.8
+        w.redo()
+        for p in (a, b, c):
+            s.save(p)
+        assert ready(app, w) and not w.unsaved() and c.stack is None
+        s.show(c.key)
+        assert ready(app, w) and c.picture.settings.strength == 0.8 and not w.unsaved(), "saved without being looked at"
+    finally:
+        tools.gone(app, w)
