@@ -149,10 +149,17 @@ class State:
         self.working = {"key": key, "title": p.title, "stem": p.stem, "what": p.what, "since": time.time()}
         self.save()
 
+    def wrote(self, path: Path) -> None:
+        """A file of this work is there: if the work is broken off now, it may be deleted."""
+        if self.working is not None:
+            self.working.setdefault("files", []).append(self._name(path))
+            self.save()
+
     def tidy(self) -> None:
         """Deletes the half-written files of the work that was broken off: `.part` in the name, begun since then, and named as
         ours are. Also the finished files of a work that was killed while it saved, before its last file was there: a picture
-        without its project file, which would be made a second time beside it."""
+        without its project file, which would be made a second time beside it. Only those that the work itself has noted: the
+        user may have made pictures of the same recording since then."""
         w = self.working or {}
         stem, what = w.get("stem"), w.get("what")
         if not stem:
@@ -164,6 +171,7 @@ class State:
         if what == "pieces":
             self._tidy_pieces(stem, since, kept)
             return
+        wrote = set(w.get("files") or [])
         for folder in (self.folder, self.folder / WORK):
             ends = (".png", "-stack.tif", *([PROJECT] if folder.name == WORK else []))
             for f in folder.iterdir() if folder.is_dir() else ():
@@ -175,7 +183,8 @@ class State:
                 ours = name.startswith(stem) or (what in ("animation", "mosaic") and what in name)
                 end = next((e for e in ends if name.endswith(e)), "")
                 whole = (not half and end and re.fullmatch(re.escape(stem) + r"(_\d+)?", name[:-len(end)]) and f not in kept
-                         and (folder.name == WORK or not (folder / (name[:-len(end)] + PROJECT)).exists()))
+                         and (folder.name == WORK or self._name(f) in wrote
+                              and not (folder / (name[:-len(end)] + PROJECT)).exists()))
                 with contextlib.suppress(OSError):
                     if (half or whole) and ours and not name.startswith(".") and f.is_file() and f.stat().st_mtime > since:
                         f.unlink()

@@ -108,7 +108,7 @@ class Fakes:
         return Picture(stack.image, found, detail_arcsec=0.5)
 
     @staticmethod
-    def write_results(made, recipe, out, stem, keep=pipeline.KEEP, extra=None):
+    def write_results(made, recipe, out, stem, keep=pipeline.KEEP, extra=None, wrote=None):
         import cv2
         out.mkdir(parents=True, exist_ok=True)
         stem = pipeline.free_stem(out, stem)
@@ -116,9 +116,13 @@ class Fakes:
             if kind in keep:
                 cv2.imencode(".png", (made.picture.image * 255).astype(np.uint8))[1].tofile(out / f"{stem}{end}")
                 made.files[kind] = out / f"{stem}{end}"
+                if wrote:
+                    wrote(made.files[kind])
         if "project" in keep:
             made.files["project"] = pipeline.save_project(out / f"{stem}.stacker", made.stack, recipe, made.sources,
                                                           made.picture, extra)
+            if wrote:
+                wrote(made.files["project"])
 
     def derotate(self, stacks, time=None, job=None, **_):
         self.joined.append(len(stacks))
@@ -1068,13 +1072,13 @@ def test_killed_while_saving_leaves_nothing_twice(folder, fakes, monkeypatch):
     sequence(folder, 3, frames=30)
     out, real, calls = folder / "stacked", pipeline.write_results, []
 
-    def dying(made, recipe, o, stem, keep=pipeline.KEEP, extra=None):
+    def dying(made, recipe, o, stem, keep=pipeline.KEEP, extra=None, wrote=None):
         calls.append(stem)
         if len(calls) == 2:
-            real(made, recipe, o, stem, ("picture", "stack"), extra)
+            real(made, recipe, o, stem, ("picture", "stack"), extra, wrote)
             (o / f".{stem}.stacker.4711-12.part").write_bytes(b"half")  # (as io.save names what it is writing)
             raise PowerCut
-        real(made, recipe, o, stem, keep, extra)
+        real(made, recipe, o, stem, keep, extra, wrote)
 
     monkeypatch.setattr(pipeline, "write_results", dying)
     with pytest.raises(PowerCut):
@@ -1087,6 +1091,29 @@ def test_killed_while_saving_leaves_nothing_twice(folder, fakes, monkeypatch):
     assert len(report.made) == 4 and len(report.before) == 1
     assert len(list(out.glob("*.png"))) == 3 + 1 + 1 and not list(out.glob("*_2*")) and not list(out.glob(".*.part"))
     assert (out / "holiday.png").exists() and (folder / ".recording-5.ser.part").exists()
+
+
+@pytest.mark.parametrize("death", [PowerCut, KeyboardInterrupt])
+def test_what_the_user_made_after_a_crash_stays(folder, fakes, death):
+    """The batch dies in the middle of a recording. Before it runs again, the user makes a picture of that recording."""
+    sequence(folder, 3, frames=30)
+    out = folder / "stacked"
+
+    def crash(path):
+        if len(fakes.stacked) == 2:
+            raise death
+
+    fakes.on_stack = crash
+    with pytest.raises(death):
+        run_plan(planned(folder), recording_now=lambda: False)
+    assert (State(out).working is None) == (death is KeyboardInterrupt)  # (Ctrl + C: everything was put in order at once)
+    name = Path(fakes.stacked[1]).stem
+    mine = {out / f"{name}.png": b"mine", out / f"{name}_2.png": b"mine too", out / f"{name}-stack.tif": b"my stack"}
+    for f, data in mine.items():
+        f.write_bytes(data)
+    fakes.on_stack = lambda path: None
+    report, _ = run(folder)
+    assert len(report.made) == 4 and all(f.read_bytes() == data for f, data in mine.items())
 
 
 def test_killed_after_saving_it_is_not_made_again(folder, fakes, monkeypatch):

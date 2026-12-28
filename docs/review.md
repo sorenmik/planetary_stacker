@@ -13,9 +13,9 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 26 | 0 |
-| B: batch, command line, release | 17 | 0 |
+| B: batch, command line, release | 17 | 1 |
 | C: measuring and stacking | *being read* | |
-| F: sharpening, colour, the Sun | *being read* | |
+| F: sharpening, colour, the Sun | 16 | 0 |
 | A: animations and mosaics | *being read* | |
 | G: geometry, recordings and files | *being read* | |
 | V: the window's code | *being read* | |
@@ -55,7 +55,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | | | What is wrong | State |
 |---|---|---|---|
-| B1 | High | After a crash or Ctrl + C, the next batch deletes pictures that the user made in the meantime from the same recording | open |
+| B1 | High | After a crash or Ctrl + C, the next batch deletes pictures that the user made in the meantime from the same recording | done |
 | B2 | Medium | With "Finished pictures only", recordings are stacked twice when the batch watches the folder or gets one more recording, and every picture is there twice | open |
 | B3 | Medium | `derotate stacked/` takes every stack twice, and the old derotated result as well | open |
 | B4 | Medium | The command line never uses the user's own recipes | open |
@@ -72,3 +72,24 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B15 | Low | `night -o FOLDER` does not look at what is in that folder already | open |
 | B16 | Low | `mosaic FOLDER` takes flats and darks for tiles | open |
 | B17 | Low | The release script cannot undo its changes when the commit fails, and the release guide leaves out a sentence of the README | open |
+
+## F: sharpening, colour, the Sun
+
+| | | What is wrong | State |
+|---|---|---|---|
+| F1 | High | Saving a recipe replaces another one without a word when their names differ only in a special character or in capital letters | open |
+| F2 | High | On the Sun, "As it is" in **Choose by eye…**, **Contrast** makes the picture darker: it uses the planets' gamma | open |
+| F3 | Medium | The automatic white balance has no limit. When a colour is almost missing, its noise is made a thousand times brighter | open |
+| F4 | Medium | An animation of the Sun fails when the circle of its middle picture is measured wrong | open |
+| F5 | Medium | The copied line "The same picture again" gives another picture for Venus, Uranus and Jupiter when a control stands where the program's default is | open |
+| F6 | Medium | Copied settings leave out **Sharpness** and **Blur** under **By hand**, although the picture depends on them | open |
+| F7 | Medium | One damaged recipe file can make all recipes unusable, and the window's list of recipes with them | open |
+| F8 | Medium | On the Sun a typed **Blur** means something else than the one that is shown | open |
+| F9 | Medium | The copied **White point** is wrong when **Black point** is automatic and **White point** was typed | open |
+| F10 | Low | A saved file says that the trained network took noise out also when it did not | open |
+| F11 | Low | **Choose by eye…** can go past the ends of the sliders | open |
+| F12 | Low | `--recipe FILE` reads a recipe of an older version differently from the window | open |
+| F13 | Low | `--set` takes values that make no sense, such as `gamma=-1` | open |
+| F14 | Low | "The recipe is deleted" is written also when it could not be deleted | open |
+| F15 | Low | For an object without a recipe of its own, one that was saved for another telescope and camera can be chosen | open |
+| F16 | Low | Leftovers: a class that nothing uses, and a reference to a document that is gone | open |

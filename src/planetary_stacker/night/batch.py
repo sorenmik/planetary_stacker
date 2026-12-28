@@ -258,7 +258,7 @@ class _Run:
                 getattr(self, f"_{p.what}")(p, self.pacer.job(part, p.title), state, key)
             p.took = time.perf_counter() - t0
             state.finish(key, p, p.project)
-        except Stopped:
+        except (Stopped, KeyboardInterrupt):  # (Ctrl + C on the command line)
             p.state = "waiting"
             with contextlib.suppress(OSError):
                 state.broken_off()
@@ -508,7 +508,7 @@ class _Run:
         made = pipeline.Made([i.path for i in p.sources], stack, picture, notes=list(p.notes))
         about = {"night": {"key": key, "what": p.what, "look": p.look}, "notes": list(p.notes)}
         if p.keep:
-            pipeline.write_results(made, recipe, p.folder, p.stem, p.keep, about)
+            pipeline.write_results(made, recipe, p.folder, p.stem, p.keep, about, state.wrote)
             p.files = dict(made.files)
         p.project = made.files.get("project")
         if p.project is None and any(p in q.needs and not q.ended for q in self.pieces):

@@ -17,7 +17,7 @@ import json
 import time
 import zipfile
 from collections import deque
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -377,20 +377,25 @@ def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None 
     return made
 
 
-def write_results(made: Made, recipe, folder: Path, stem: str, keep: Sequence[str] = KEEP, extra: dict | None = None) -> None:
-    """The files of a finished piece of work, all with the same new name."""
+def write_results(made: Made, recipe, folder: Path, stem: str, keep: Sequence[str] = KEEP, extra: dict | None = None,
+                  wrote: Callable[[Path], None] | None = None) -> None:
+    """The files of a finished piece of work, all with the same new name. wrote: told about each file as soon as it is there."""
     from .io import save
+    wrote = wrote or (lambda _path: None)
     folder.mkdir(parents=True, exist_ok=True)
     stem = free_stem(folder, stem)
     stack, picture = made.stack, made.picture
     if "picture" in keep and picture is not None:
         made.files["picture"] = save.save_picture(folder / f"{stem}.png", picture.image, bits=16, meta=stack.meta,
                                                   made=picture.settings)
+        wrote(made.files["picture"])
     if "stack" in keep:
         made.files["stack"] = save.save_picture(folder / f"{stem}-stack.tif", for_other_programs(stack), bits=16,
                                                 meta=stack.meta)
+        wrote(made.files["stack"])
     if "project" in keep:
         made.files["project"] = save_project(folder / f"{stem}{PROJECT}", stack, recipe, made.sources, picture, extra)
+        wrote(made.files["project"])
 
 
 def write_impacts(made: Made, folder: Path, stem: str, job: Job | None = None) -> None:
