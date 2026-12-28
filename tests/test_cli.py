@@ -6,6 +6,11 @@ from planetary_stacker import cli
 from planetary_stacker.model import FinishSettings, StackSettings
 
 
+@pytest.fixture(autouse=True)
+def own_folder(tmp_path_factory, monkeypatch):
+    monkeypatch.setenv("PLANETARY_STACKER_DIR", str(tmp_path_factory.mktemp("user")))
+
+
 def test_help_names_every_command(capsys):
     with pytest.raises(SystemExit) as e:
         main.main(["--help"])
@@ -194,7 +199,7 @@ def test_a_nights_choices_on_the_command_line(monkeypatch, capsys, tmp_path):
     from planetary_stacker.night import plan
     _small_recording(tmp_path / "a.ser")
     seen, real = [], plan.make_plan
-    monkeypatch.setattr(plan, "make_plan", lambda night, options: seen.append(options) or real(night, options))
+    monkeypatch.setattr(plan, "make_plan", lambda night, options, store: seen.append(options) or real(night, options, store))
 
     def night(*sets: str) -> int:
         return main.main(["night", str(tmp_path), "--dry-run", *(x for s in sets for x in ("--set", s))])
@@ -207,6 +212,30 @@ def test_a_nights_choices_on_the_command_line(monkeypatch, capsys, tmp_path):
     for wrong in ("anim_text=clock", "anim_format=mov", "same_look=both", "results=x", "make_mosaic=2"):
         assert night(wrong) == 1 and len(seen) == count  # (said now, not at the end of the night)
         assert wrong.split("=")[0].replace("anim_", "") in capsys.readouterr().err
+
+
+def test_every_command_uses_the_recipe_that_the_user_saved(monkeypatch, tmp_path):
+    from planetary_stacker import pipeline
+    from planetary_stacker.animate import make as animation
+    from planetary_stacker.finish.recipe import Recipe
+    from planetary_stacker.mosaic import make as mosaic
+    from planetary_stacker.night import batch, plan, watch
+    cli._store().save(Recipe("Mine", "jupiter", stack=StackSettings(percent=33)))
+    video, seen = _small_recording(tmp_path / "2026-12-26-2134_5-Jupiter.ser"), []
+
+    def stop(percent: float) -> None:
+        seen.append(percent)
+        raise ValueError("far enough")
+    of = lambda night_plan, store: plan.recipe_of(night_plan.pieces[0].sources[0], store).stack.percent  # noqa: E731
+    monkeypatch.setattr(pipeline, "stack_file", lambda _path, choice, *_, **_k: stop(choice.percent))
+    monkeypatch.setattr(animation, "animate_projects", lambda *_, choice, look: stop(choice.percent))
+    monkeypatch.setattr(batch, "run_plan", lambda what, _job, _tell, store: stop(of(what, store)))
+    monkeypatch.setattr(watch, "watch", lambda *_, store, **_k: stop(store.best("jupiter").stack.percent))
+    monkeypatch.setattr(mosaic.log, "exception", lambda *_: None)
+    for words in (["stack", video], ["derotate", video, video], ["animate", video], ["mosaic", video], ["night", tmp_path],
+                  ["night", tmp_path, "--watch"]):
+        seen.clear()
+        assert main.main([str(w) for w in words]) == 1 and seen == [33], words
 
 
 def test_what_an_old_code_page_lacks_is_written_in_plain_letters():

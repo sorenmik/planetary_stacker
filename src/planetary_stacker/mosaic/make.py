@@ -484,10 +484,11 @@ class _Found:
 
 
 def make_mosaic(files: Sequence[str | Path], out_dir: str | Path | None = None, job: Job | None = None,
-                options: MosaicOptions | None = None):
+                options: MosaicOptions | None = None, store=None):
     """The whole way, with nobody watching. files: the imager's list (mosaic-...-tiles.json), or recordings, or stacks made
-    earlier (.stacker), or the list together with stacks of its tiles. Returns a pipeline.Made: the joined stack, the finished
-    picture, the files written into out_dir (else a folder "stacked" beside the first file), and notes."""
+    earlier (.stacker), or the list together with stacks of its tiles. store: the user's recipes (finish.recipe.Store). Returns a
+    pipeline.Made: the joined stack, the finished picture, the files written into out_dir (else a folder "stacked" beside the
+    first file), and notes."""
     from .. import pipeline
     from ..finish import ai
     from ..io.ready import UNTESTED
@@ -513,12 +514,12 @@ def make_mosaic(files: Sequence[str | Path], out_dir: str | Path | None = None, 
         part = _named(job.part(0.8 * k / count, 0.8 * (k + 1) / count), f"Tile {k + 1} of {count}")
         try:
             if k < len(found.projects):
-                s, r, _ = pipeline.open_stack(f)
+                s, r, _ = pipeline.open_stack(f, store)
                 if not s.info.get("halves", True):  # (a tile of the Moon or the Sun, whatever its brightness looked like)
                     s.surface, s.outline = True, None
                     notes += [n for n in (UNTESTED,) if n not in notes]
             else:
-                s, r, more = _stack_tile(f, folder / f"{found.name}-tiles" if opt.keep_tiles else None, opt, part)
+                s, r, more = _stack_tile(f, folder / f"{found.name}-tiles" if opt.keep_tiles else None, opt, part, store)
                 notes += [n for n in more if n not in notes]
         except (OSError, ValueError, KeyError) as e:
             log.exception("a tile of the mosaic")
@@ -691,10 +692,10 @@ class _Room:
         return s
 
 
-def _stack_tile(f: Path, keep: Path | None, opt: MosaicOptions, job: Job):
+def _stack_tile(f: Path, keep: Path | None, opt: MosaicOptions, job: Job, store=None):
     """(stack, recipe, notes) of one tile; taken from `keep` when it was made there earlier with the same settings."""
     from .. import pipeline
-    recipe = pipeline.recipe_for(f)
+    recipe = pipeline.recipe_for(f, store)
     settings = replace(opt.stack or recipe.stack, surface=True)
     recipe.stack = settings
     key = pipeline.work_key([f], settings.to_json())

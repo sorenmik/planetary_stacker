@@ -13,7 +13,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 26 | 22 |
-| B: batch, command line, release | 17 | 5 |
+| B: batch, command line, release | 17 | 6 |
 | C: measuring and stacking | 15 | 0 |
 | F: sharpening, colour, the Sun | 16 | 0 |
 | A: animations and mosaics | 17 | 0 |
@@ -58,7 +58,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B1 | High | After a crash or Ctrl + C, the next batch deletes pictures that the user made in the meantime from the same recording | done |
 | B2 | Medium | With "Finished pictures only", recordings are stacked twice when the batch watches the folder or gets one more recording, and every picture is there twice | done |
 | B3 | Medium | `derotate stacked/` takes every stack twice, and the old derotated result as well | done |
-| B4 | Medium | The command line never uses the user's own recipes | open |
+| B4 | Medium | The command line never uses the user's own recipes | done |
 | B5 | Medium | A finished picture that was deleted is never made again: "Everything is made already" | done |
 | B6 | Medium | A damaged `.stacker` file or recipe ends the command line with a Python traceback | open |
 | B7 | Medium | The guide's commands show nothing in the Windows download, where they are in `planetary-stacker-cli.exe` | open |

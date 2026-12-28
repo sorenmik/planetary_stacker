@@ -83,7 +83,7 @@ def finish(a: argparse.Namespace) -> int:
     from . import pipeline
     from .io import save
     for path in _files(a.files, made=True):
-        st, recipe, head = pipeline.open_stack(path)
+        st, recipe, head = pipeline.open_stack(path, _store())
         pic, _, notes = pipeline.finished(st, replace(recipe, finish=_changed(recipe.finish, a.finish)), a.ai)
         folder = path.parent
         if path.suffix.lower() != pipeline.PROJECT:  # (a picture of another program: not beside it)
@@ -114,7 +114,7 @@ def derotate(a: argparse.Namespace) -> int:
     for i, p in enumerate(paths):
         part = job.part(0.9 * i / len(paths), 0.9 * (i + 1) / len(paths))
         if p.suffix.lower() == pipeline.PROJECT or is_ready(p):
-            s, r, head = pipeline.open_stack(p)
+            s, r, head = pipeline.open_stack(p, _store())
             why = head.get("notes", [])
         else:
             r = _recipe(a, p)
@@ -161,15 +161,15 @@ def night(a: argparse.Namespace) -> int:
     options.ai = a.ai
     options = _changed(options, a.set, NIGHT_SETTINGS)
     AnimationSettings.from_window(options).check()  # (a wrong word is told now, not at the end of the night)
-    plan = make_plan(found, options)
+    plan = make_plan(found, options, _store())
     print(plan.as_text(), flush=True)
     if a.dry_run:
         return 0
     if a.watch:
         from .night.watch import watch
-        return watch(folder, options, on_text=print)
+        return watch(folder, options, on_text=print, store=_store())
     progress = Progress("night", quiet=a.quiet)
-    report = run_plan(plan, Job(progress), on_event=lambda e: progress.line(str(e)) if e.kind != "end" else None)
+    report = run_plan(plan, Job(progress), lambda e: progress.line(str(e)) if e.kind != "end" else None, _store())
     progress.end(report.as_text())
     if a.quiet:  # (what went wrong is always told)
         for text in [report.halted] * bool(report.halted) + [f"{x.title}: {x.problem}" for x in report.failed]:
@@ -180,9 +180,12 @@ def night(a: argparse.Namespace) -> int:
 def animate(a: argparse.Namespace) -> int:
     """Finished pictures of one object to one animation, with the in-between pictures turned by the planet's rotation."""
     from .animate.make import AnimationSettings, animate_projects
+    from .pipeline import recipe_for
     progress = Progress("animate", quiet=a.quiet)
     settings = _changed(AnimationSettings(), a.set)
-    path = animate_projects(_files(a.files, made=True), settings, a.out, Job(progress))
+    files = _files(a.files, made=True)
+    r = next((recipe_for(p, _store()) for p in files if p.suffix.lower() in VIDEOS), None)  # (stacks know theirs)
+    path = animate_projects(files, settings, a.out, Job(progress), choice=r and r.stack, look=r and r.finish)
     progress.end("done")
     beside = Path(f"{path}.json")  # (what was left out or filled in, and what is not known)
     if beside.exists():
@@ -196,7 +199,7 @@ def mosaic(a: argparse.Namespace) -> int:
     """Tiles of the Moon or the Sun to one picture: recordings, stacks, or the imager's tiles.json."""
     from .mosaic.make import MosaicOptions, make_mosaic
     progress = Progress("mosaic", quiet=a.quiet)
-    made = make_mosaic(_files(a.files, also=(".json",)), a.out, Job(progress), MosaicOptions(ai=a.ai))
+    made = make_mosaic(_files(a.files, also=(".json",)), a.out, Job(progress), MosaicOptions(ai=a.ai), _store())
     progress.end("done")
     for n in made.notes:
         print(f"  ! {n}")
@@ -378,13 +381,20 @@ def _value(owner: str, f, text: str):
     return text
 
 
+def _store():
+    """The user's own recipes, as the window saves them."""
+    from .finish.recipe import Store
+    from .report import config_dir
+    return Store(config_dir() / "recipes")
+
+
 def _recipe(a: argparse.Namespace, path: Path):
     from . import pipeline
     if getattr(a, "recipe", None):
         from .finish.recipe import Recipe
         recipe = Recipe.from_json(json.loads(Path(a.recipe).read_text(encoding="utf-8")))
     else:
-        recipe = pipeline.recipe_for(path)
+        recipe = pipeline.recipe_for(path, _store())
     s = recipe.stack
     if a.percent is not None:
         if not 0 < a.percent <= 100:

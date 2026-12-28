@@ -638,7 +638,7 @@ them. Nobody typed them. After **Ask the AI** the list says "Set by the AI" and 
 In the menu behind **⚙**:
 
 * **Save these settings as a recipe…** keeps your settings for the next recordings of this object with this telescope and
-  camera.
+  camera. [The command line](#10-the-command-line) uses your recipes too.
 * **Back to the automatic settings** forgets your changes to this recording.
 * **Delete a recipe** is for those you saved.
 * **This is …** and **The time it was recorded…** correct what the files say.
