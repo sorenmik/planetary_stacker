@@ -205,6 +205,12 @@ def test_a_small_planet_in_a_large_frame_is_found(radius):
     assert np.hypot(a.patches[:, 0] - a.outline.cx, a.patches[:, 1] - a.outline.cy).max() < 2 * radius + 24  # none on the sky
 
 
+def test_the_noise_of_a_tiny_disk_is_a_number():
+    rng = np.random.default_rng(3)
+    a = analyse(Memory(np.array([digital(planet(rng, 64, 3.5), rng, 0.02) for _ in range(12)])))
+    assert a.good.any() and 0.5 < a.noise_level / 0.02 < 1.6 and np.isfinite(a.noise[a.good]).all()
+
+
 def test_analysis_can_be_saved_and_read(tmp_path):
     rec, _, _ = recording(n=30)
     a = analyse(rec)

@@ -285,6 +285,8 @@ class _Measure:
         ma, mb = mono[y0:y1 - st:rows, x0:x1].astype(np.float32), mono[y0 + st:y1:rows, x0:x1].astype(np.float32)
         d = ma[:, :-st] - ma[:, st:] - mb[:, :-st] + mb[:, st:]
         sel = np.abs(d[wq[:y1 - y0 - st:rows, :-st] > 0.5])
+        if sel.size <= 50:  # a disk of a few px: the sky around it tells more
+            sel = np.abs(d.ravel())
         sigma = 1.4826 * _middle(sel, 0.0 if mono.dtype == np.float32 else 1.0) / 2 * unit if sel.size > 50 else np.nan
         if sigma == 0.0 and sel.size:  # coarse steps (8 bit, low gain): the median falls on 0
             sigma = float(np.sqrt(np.mean(np.minimum(sel, np.quantile(sel, 0.9)) ** 2)) / 2) * unit
@@ -572,7 +574,7 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
         x0, y0 = float(round(np.median(x[good]))), float(round(np.median(y[good])))
         measure.x0, measure.y0 = x0, y0  # the cells were measured around (0, 0): moved below
 
-    noise_level = float(np.nanmedian(noise[good])) if good.any() else 0.0
+    noise_level = float(np.nanmedian(noise[good])) if np.isfinite(noise[good]).any() else 0.0
     gain = _band_noise(bool(src.bayer))
     b2 = np.maximum(brightness.astype(np.float64), 1e-6) ** 2
     sig2 = _noise_by_brightness(noise, brightness, good)
