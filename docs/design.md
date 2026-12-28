@@ -149,7 +149,7 @@ src/planetary_stacker/
     blur.py, disk.py, wavelets.py, smear.py, moons.py    the blur, the limb, the layers, the colour smear, the moons
     colour.py, light.py    known colours; black, white, middle tones, local contrast
     ai.py, trained_noise.py    the two networks
-    recipe.py, numbers.py    recipes and undo; the settings in words
+    recipe.py, numbers.py    recipes; the settings in words
   geometry/         planet.py, fit.py, limb.py, derotate.py, winds.py, moons.py, saturn.py, mono.py, maps.py, frames.py, facts.py
   mosaic/           place.py, light.py, blend.py, moonmap.py, names.py, lunar_light.py, large.py, make.py
   sun/              limb.py, light.py, finish.py, rotation.py, series.py
@@ -587,7 +587,7 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 |---|---|
 | `test_io_*`, `test_ready` | Every kind of file, whole and damaged; settings files and times; flats and darks; nothing replaced or half written |
 | `test_core*`, `test_gpu`, `test_moons`, `test_impact`, `test_long`, `test_singles` | Alignment and stacking against a known truth; the processor taking over from the card; moons; flashes of impacts, and what is none; long recordings and their pieces |
-| `test_finish*`, `test_which`, `test_beyond_smear`, `test_ai`, `test_trained_noise` | Sharpening against a known truth, the hard cases, recipes and undo; the AI only moves controls; the noise remover only takes away |
+| `test_finish*`, `test_which`, `test_beyond_smear`, `test_ai`, `test_trained_noise` | Sharpening against a known truth, the hard cases, recipes; the AI only moves controls; the noise remover only takes away |
 | `test_geometry*`, `test_facts` | Every sign and convention against the imager's renderer; the outline; winds, moons, rings, filters, maps |
 | `test_mosaic*`, `test_sun*` | Tiles, seams, the Moon's map; the Sun's edge, prominences and series |
 | `test_animate*` | Every moment against what the planet really looked like; the file formats |

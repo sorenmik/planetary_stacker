@@ -1,4 +1,4 @@
-"""Recipes: the settings that suit an object, kept with the telescope and camera they were made for. And undo without limit.
+"""Recipes: the settings that suit an object, kept with the telescope and camera they were made for.
 
 A recipe is a small JSON file. The program brings one for each kind of object; the user's own are kept in a folder that the
 caller names. `Store.best` gives the one that fits a recording best.
@@ -202,49 +202,3 @@ class Store:
         if best is None or (score < 4.0 and _key(object) in _BUILT_IN and want):
             return built_in(object)
         return best
-
-
-class Undo:
-    """Every state the settings went through, without limit. `push` after each change; `undo` and `redo` give the state to show.
-
-    A state is anything that can be copied (FinishSettings, a dict, a tuple of both)."""
-
-    def __init__(self, first: Any = None) -> None:
-        self._states: list[Any] = []
-        self._at = -1
-        if first is not None:
-            self.push(first)
-
-    def push(self, state: Any) -> None:
-        """A new state. What was undone before is dropped: there is one line of history. The same state twice counts once."""
-        if self._at >= 0 and self._states[self._at] == state:
-            return
-        del self._states[self._at + 1:]
-        self._states.append(copy.deepcopy(state))
-        self._at = len(self._states) - 1
-
-    @property
-    def can_undo(self) -> bool:
-        return self._at > 0
-
-    @property
-    def can_redo(self) -> bool:
-        return self._at < len(self._states) - 1
-
-    @property
-    def current(self) -> Any:
-        return copy.deepcopy(self._states[self._at]) if self._at >= 0 else None
-
-    def undo(self) -> Any:
-        """One step back; the state it is at now (the first one when there is nothing to undo)."""
-        if self.can_undo:
-            self._at -= 1
-        return self.current
-
-    def redo(self) -> Any:
-        if self.can_redo:
-            self._at += 1
-        return self.current
-
-    def __len__(self) -> int:
-        return len(self._states)

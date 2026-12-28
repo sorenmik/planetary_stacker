@@ -4,7 +4,7 @@ import pytest
 
 from planetary_stacker import cli
 from planetary_stacker.finish import recipe as recipe_
-from planetary_stacker.finish.recipe import Recipe, Store, Undo, built_in, built_ins
+from planetary_stacker.finish.recipe import Recipe, Store, built_in, built_ins
 from planetary_stacker.model import FinishSettings, StackSettings
 
 
@@ -84,20 +84,3 @@ def test_the_best_recipe_for_object_telescope_and_camera(tmp_path):
     store.save(Recipe("Unknown, C8", None, "C8", "ASI462MC"))  # an object without a recipe of its own: by the same rule
     assert store.best(None, "C8", "other").name == store.best("pluto", "C8", None).name == "Unknown, C8"
     assert store.best(None, "Newton 250", "ASI678MC").name == store.best("pluto", "Newton 250").name == "General"
-
-
-def test_undo_without_limit():
-    u = Undo(FinishSettings())
-    assert not u.can_undo and not u.can_redo and u.undo() == FinishSettings()
-    for i in range(1, 501):
-        u.push(FinishSettings(strength=i / 1000))
-    u.push(FinishSettings(strength=0.5))  # the same again counts once
-    assert len(u) == 501
-    for i in range(499, -1, -1):
-        assert u.undo().strength == i / 1000
-    assert not u.can_undo and u.redo().strength == 0.001 and u.redo().strength == 0.002
-    u.push(FinishSettings(strength=-1.0))  # a new change drops what was undone
-    assert not u.can_redo and len(u) == 4 and u.current.strength == -1.0
-    got = u.current
-    got.strength = 9.0
-    assert u.current.strength == -1.0  # what is handed out is a copy

@@ -17,7 +17,7 @@ geometry/moons.py). So each moon that stands free of the planet
    out of line makes the same lopsided light in both halves, and on a moon it looks like a marking.
 
 The edge is therefore worked out and not seen, as the planet's own clean limb is; the picture's notes say so, and
-`FinishSettings.clean_moons` switches it off. The numbers behind it are in the plan (docs/todo.md).
+`FinishSettings.clean_moons` switches it off. What it brings, measured: docs/how-it-works.md, chapter 6.
 """
 from __future__ import annotations
 
