@@ -260,6 +260,21 @@ def test_colour_comes_from_the_object_and_shifted_colours_are_laid_back(jupiter)
     assert f.prepared(align_colours=False)["shifts"][2] == (0.0, 0.0)
 
 
+def test_light_that_glows_out_on_one_side_does_not_move_a_colour(jupiter):
+    """In one colour the light of the disk spreads to one side (a telescope out of line, the air). That moves the colour's limb,
+    but not its clouds, nor the moons beside the planet: it must not be laid on green by its limb alone."""
+    _, outline, stack, f = jupiter
+    glow, o = stack.image - stack.black, outline
+    y, x = np.mgrid[:glow.shape[0], :glow.shape[1]]
+    limb = np.hypot(x - o.cx, y - o.cy) > 0.93 * o.radius * math.sqrt(o.ratio)
+    glow[..., 2] = np.where(limb, np.maximum(glow[..., 2], np.roll(glow[..., 2], 3, 1)), glow[..., 2])  # wider on the right
+    outlines = [disk.find_outline(np.ascontiguousarray(glow[..., c])) for c in range(3)]
+    by_limb = colour.channel_shifts(glow, outlines=outlines)[2]
+    found = colour.channel_shifts(glow, disk.soft_window(f.prepared()["lit"], 8, 8), outlines)[2]
+    print("by the limb", by_limb, "found", found)
+    assert math.hypot(*by_limb) > 0.8 and math.hypot(*found) < 0.5 * math.hypot(*by_limb)
+
+
 def test_six_versions_to_choose_from(jupiter):
     truth, outline, stack, f = jupiter
     for what in ("sharpness", "noise", "contrast", "colour"):

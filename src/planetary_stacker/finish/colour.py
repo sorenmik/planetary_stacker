@@ -79,6 +79,10 @@ def saturate(img: np.ndarray, amount: float) -> np.ndarray:
 # refractivity of air goes about as 1 / wavelength^2: 1/0.46^2 - 1/0.53^2 against 1/0.53^2 - 1/0.62^2).
 BLUE_OVER_RED = 1.22
 RULE = 0.1  # how far a colour that was measured is pulled to where the air's rule puts it
+# How sure a colour's shift is, as parts of the disk's radius (measured where a moon beside the planet, or a simulation, says
+# what is right): from the limb, when the disk has the same size in both colours, and from the clouds
+LIMB_SURE, DETAIL_SURE = 0.0006, 0.0017
+ALIKE = 0.5  # colours whose detail is less alike than this (a correlation) say nothing about each other's place
 
 
 def channel_shifts(img: np.ndarray, inside: np.ndarray | None = None, outlines: list | None = None,
@@ -91,6 +95,10 @@ def channel_shifts(img: np.ndarray, inside: np.ndarray | None = None, outlines: 
     size in that colour but not its centre. (Measured on real stacks: the centres are what the eye sees as coloured rims,
     and they do not always follow the air's rule below, as the stacking has moved the colours too.) A centre further off
     than a tenth of the radius is no shift but another shape in that colour: left alone.
+    With `inside` too, the detail of the disk has a say (`_by_detail`): light that glows out on one side of the disk in one
+    colour moves that colour's limb, but not its clouds. It also makes the disk larger in that colour, so the limb counts
+    the less the more the sizes differ. (A real Jupiter, blue against green: 1.4 px by the limb, whose sizes differed by
+    1.1 px; 0.2 px by the clouds and by Io beside it.)
     Without outlines the detail inside the soft window `inside` is compared by phase correlation (Kuglin & Hines 1975), red
     and blue each for itself. The air's rule (red and blue moved in opposite directions along one line, blue further) holds
     for the whole shift only: for what the stacker took out already (taken: of red, green and blue, px of this picture)
@@ -105,6 +113,11 @@ def channel_shifts(img: np.ndarray, inside: np.ndarray | None = None, outlines: 
             raw[c] = (float(outlines[c].cx - outlines[1].cx), float(outlines[c].cy - outlines[1].cy))
             if math.hypot(*raw[c]) > 0.1 * outlines[1].radius:
                 raw[c] = (0.0, 0.0)
+            elif inside is not None and (seen := _by_detail(img, c, outlines[1], inside)) is not None:
+                size = [o.radius * math.sqrt(o.ratio) for o in outlines]
+                limb = 1.0 / ((LIMB_SURE * size[1]) ** 2 + (size[c] - size[1]) ** 2)
+                clouds = 1.0 / max(DETAIL_SURE * size[1], 0.15) ** 2
+                raw[c] = tuple(float((limb * a + clouds * b) / (limb + clouds)) for a, b in zip(raw[c], seen))
         return [raw[0], (0.0, 0.0), raw[2]]
     win = inside if inside is not None else cv2.createHanningWindow((w, h), cv2.CV_32F)
 
@@ -136,6 +149,35 @@ def channel_shifts(img: np.ndarray, inside: np.ndarray | None = None, outlines: 
         if not sure[c] and math.hypot(*out[c]) > 2.0 * math.hypot(*out[2 - c]) + 1.0:
             out[c] = (0.0, 0.0)  # (the stacker took out something that the air's rule does not explain: leave it)
     return [out[0], (0.0, 0.0), out[2]]
+
+
+def _by_detail(img: np.ndarray, c: int, o, inside: np.ndarray) -> tuple[float, float] | None:
+    """How far the clouds in colour `c` lie from those in green, px (x, y), from the pictures' slopes inside the disk `o`.
+    None: they are too few, or not alike in the two colours."""
+    from ..geometry.derotate import shift_between
+    size = o.radius * math.sqrt(o.ratio)
+    y, x = np.mgrid[0:img.shape[0], 0:img.shape[1]].astype(np.float32)
+    r = np.hypot(x - o.cx, y - o.cy) / size
+    where = (r < 0.72) & (inside > 0.5)
+    if where.sum() < 500:
+        return None
+    disk = np.clip((0.95 - r) / 0.1, 0, 1).astype(np.float32)
+    fine = max(1.2, size / 90)
+
+    def smooth(v: np.ndarray, sigma: float) -> np.ndarray:  # (without looking at the limb and beyond)
+        return cv2.GaussianBlur(v * disk, (0, 0), sigma) / np.maximum(cv2.GaussianBlur(disk, (0, 0), sigma), 1e-3)
+
+    def detail(v: np.ndarray) -> np.ndarray:
+        v = np.ascontiguousarray(v, np.float32)
+        d = smooth(v, fine) / np.maximum(smooth(v, 6 * fine), 1e-6) - 1
+        return (d / max(float(d[where].std()), 1e-9)).astype(np.float32)
+
+    green, other = detail(img[..., 1]), detail(img[..., c])
+    dx, dy = shift_between(green, other, where)
+    if math.hypot(dx, dy) > 0.1 * o.radius:
+        return None
+    alike = np.corrcoef(green[where], shift_channel(other, dx, dy)[where])[0, 1]
+    return (dx, dy) if alike > ALIKE else None
 
 
 def shift_channel(c: np.ndarray, dx: float, dy: float) -> np.ndarray:
