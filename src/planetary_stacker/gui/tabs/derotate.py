@@ -35,6 +35,7 @@ class DerotateTab(Tab):
 
     def build(self) -> None:
         self.time: float | None = None  # None: the middle
+        self._typed_for: tuple = ()  # the night and the object that it was typed for
         c = self.card("Recordings")
         self.what = note("", muted=False)
         c.add(self.what)
@@ -195,6 +196,8 @@ class DerotateTab(Tab):
         self.limit.setVisible(bool(self.limit.text()))
         self._refresh_singles(p)
 
+        if (now := (self.session.opened, self.session.span, obj)) != self._typed_for:  # (a time is of one night)
+            self.time, self._typed_for = None, now
         when = self.time if self.time is not None else sum(span) / 2 if span is not None else None
         if not self.when.hasFocus():
             self.when.setText(hms(when) if when is not None else "")

@@ -344,6 +344,27 @@ def test_what_to_make_cannot_be_changed_while_the_night_runs(app, window):
     assert all(b.isEnabled() for b in w.batch.makes)
 
 
+def test_a_typed_time_is_of_one_night(app, window, night, tmp_path):
+    w, s, tab, other = window, window.session, window.derotate, tmp_path / "another night"
+    shutil.copytree(night, other)
+
+    def typed(text: str) -> None:
+        tab.when.setText(text)
+        tab.when.setModified(True)
+        tab.when.editingFinished.emit()
+
+    w.show_tab(tab)
+    s.choose(s.order[:3])
+    typed("21:45")
+    assert tab.time is not None and tab.when.text() == "21:45:00"
+    s.choose(s.order[:2])
+    assert tab.time is not None, "other recordings of the same night"
+    w.open_paths([str(other)])
+    assert ready(app, w) and s.opened == [str(other)]
+    s.choose(s.order[:3])
+    assert tab.time is None and tab.when_note.text() == "the middle"
+
+
 def test_derotate_says_why_not_before_anything_is_stacked(app, window):
     w, s = window, window.session
     w.show_tab(w.derotate)
