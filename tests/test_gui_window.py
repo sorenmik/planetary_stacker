@@ -374,6 +374,36 @@ def test_the_batch_tab_says_what_the_night_has_no_recordings_for(app, window):
     assert pump(app, 1, lambda: not tab.nothing["make_long_animation"].isHidden())
 
 
+@pytest.mark.parametrize("size", [(1500, 950), (1100, 600)])
+def test_many_finished_pictures_stand_in_rows(app, window, size):
+    w, view = window, window.batch_view
+    w.resize(*size)
+    w.show_tab(w.batch)
+    assert pump(app, 1, lambda: w.session.plan is not None and w.work.idle())
+    strip, shelf, opened = view.finished, view.scroll, []
+    shelf.show()
+    strip.set_items([(f"{k}.png", f"piece {k + 1}", None) for k in range(40)])
+    shelf.arrange()
+    pump(app, 0.05)
+    assert strip.columns >= 2 and strip.width() <= shelf.viewport().width() + 7 and not shelf.horizontalScrollBar().isVisible()
+    places = [strip.place(k) for k in range(40)]
+    assert len({(r.x(), r.y()) for r in places}) == 40 and places[-1].bottom() < strip.height() and places[-1].y() > 0
+    # all of them can be reached, and each answers where it is seen
+    assert shelf.verticalScrollBar().maximum() == max(0, strip.height() - shelf.viewport().height())
+    assert view.table.height() >= 60 and shelf.height() >= strip.row_height()
+    view.file_wanted.disconnect()
+    view.file_wanted.connect(opened.append)
+    for k in (0, strip.columns, 39):
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=places[k].center().toPoint())
+    assert opened == ["0.png", f"{strip.columns}.png", "39.png"]
+    assert strip.at(places[39].center() + (places[1].center() - places[0].center())) is None or 40 % strip.columns == 0
+    # a few need one row only, and leave the room to the table
+    strip.set_items(strip.items[:2])
+    shelf.arrange()
+    pump(app, 0.05)
+    assert shelf.height() == strip.row_height()
+
+
 def test_a_click_on_what_is_finished_shows_it_in_a_window_of_its_own(app, window, tmp_path, monkeypatch):
     from planetary_stacker.animate.save import save_animation
     from planetary_stacker.gui import viewer

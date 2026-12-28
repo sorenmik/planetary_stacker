@@ -22,7 +22,7 @@ from .widgets import BAD_RED, OK_GREEN, note, style, tip
 
 HEADS = ("", "", "Object", "Time (UTC)", "Recorded", "Size", "Becomes", "Takes about", "Progress")
 ON, THUMB, OBJECT, TIME, RECORDED, SIZE, BECOMES, TAKES, PROGRESS = range(9)
-SMALL = 112  # px: a finished picture
+SMALL, GAP = 112, 7  # px: a finished picture, and between two of them
 MOST = 60  # so many of them are shown, the last ones
 
 
@@ -70,39 +70,59 @@ class Progress(QWidget):
 
 
 class Finished(QWidget):
-    """The finished pictures of one object, side by side. A click opens one."""
+    """The finished pictures of one object, in as many rows as they need. A click opens one."""
 
     clicked = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
         self.items: list[tuple[str, str, QPixmap | None]] = []  # (file, time, picture)
+        self.columns = 1
         self.setMouseTracking(True)
         self.setAccessibleName("Finished pictures")
 
     def set_items(self, items: list[tuple[str, str, QPixmap | None]]) -> None:
         self.items = items
-        self.setMinimumSize(self.sizeHint())
         self.resize(self.sizeHint())
         self.update()
 
+    def arrange(self, width: int) -> None:
+        """As many side by side as fit into this width."""
+        self.columns = max(1, (width + GAP) // (SMALL + GAP))
+        self.resize(self.sizeHint())
+        self.update()
+
+    def row_height(self) -> int:
+        return SMALL + self.fontMetrics().height() + 8
+
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(max(1, len(self.items)) * (SMALL + 7), SMALL + self.fontMetrics().height() + 8)
+        rows = max(1, -(-len(self.items) // self.columns))
+        return QSize(self.columns * (SMALL + GAP), rows * self.row_height())
+
+    def place(self, k: int) -> QRectF:
+        """Where the picture of this one is."""
+        row, column = divmod(k, self.columns)
+        return QRectF(column * (SMALL + GAP), row * self.row_height(), SMALL, SMALL)
+
+    def at(self, pos) -> int | None:
+        """Which one is here."""
+        column, row = int(pos.x() // (SMALL + GAP)), int(pos.y() // self.row_height())
+        k = row * self.columns + column
+        return k if 0 <= column < self.columns and 0 <= k < len(self.items) else None
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
-        k = int(e.position().x() // (SMALL + 7))
-        if k < len(self.items):
+        k = self.at(e.position())
+        if k is not None:
             self.clicked.emit(self.items[k][0])
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        k = int(e.position().x() // (SMALL + 7))
-        self.setCursor(Qt.CursorShape.PointingHandCursor if k < len(self.items) else Qt.CursorShape.ArrowCursor)
+        self.setCursor(Qt.CursorShape.ArrowCursor if self.at(e.position()) is None else Qt.CursorShape.PointingHandCursor)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         for k, (_f, text, pm) in enumerate(self.items):
-            r = QRectF(k * (SMALL + 7), 0, SMALL, SMALL)
+            r = self.place(k)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0))
             p.drawRoundedRect(r, 4, 4)
@@ -114,7 +134,30 @@ class Finished(QWidget):
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(r.x(), SMALL + 3, SMALL, p.fontMetrics().height() + 2), Qt.AlignmentFlag.AlignHCenter, text)
+            p.drawText(QRectF(r.x(), r.bottom() + 3, SMALL, p.fontMetrics().height() + 2), Qt.AlignmentFlag.AlignHCenter, text)
+
+
+class Shelf(QScrollArea):
+    """Holds the finished pictures: as wide as there is room, no higher than they need, and one scrolls when that is too much."""
+
+    def __init__(self, finished: Finished) -> None:
+        super().__init__()
+        self.finished = finished
+        self.setWidget(finished)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMinimumHeight(finished.row_height())
+        self.arrange()
+
+    def arrange(self) -> None:
+        # (the scroll bar's place is always kept free: else it would come and go with the number of rows)
+        self.finished.arrange(self.width() - self.verticalScrollBar().sizeHint().width())
+        self.setMaximumHeight(self.finished.height())
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        self.arrange()
+        super().resizeEvent(e)
 
 
 class BatchView(QWidget):
@@ -169,13 +212,8 @@ class BatchView(QWidget):
         lay.addWidget(self.done_head)
         self.finished = Finished()
         self.finished.clicked.connect(self.file_wanted)
-        self.scroll = QScrollArea()
-        self.scroll.setWidget(self.finished)
-        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        self.scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.scroll.setFixedHeight(self.finished.sizeHint().height() + 14)
-        lay.addWidget(self.scroll)
+        self.scroll = Shelf(self.finished)
+        lay.addWidget(self.scroll, 2)
         lay.addStretch(0)
         self._show_finished()
 
@@ -339,7 +377,8 @@ class BatchView(QWidget):
             items.append((f, text, self.pictures[f]))
         if items != self.finished.items:
             self.finished.set_items(items)
-            bar = self.scroll.horizontalScrollBar()
+            self.scroll.arrange()
+            bar = self.scroll.verticalScrollBar()
             bar.setValue(bar.maximum())
 
     def _load(self, path: Path) -> QPixmap | None:
