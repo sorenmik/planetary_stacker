@@ -14,7 +14,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 |---|---|---|
 | W: using the window | 26 | 24 |
 | B: batch, command line, release | 17 | 17 |
-| C: measuring and stacking | 15 | 1 |
+| C: measuring and stacking | 15 | 2 |
 | F: sharpening, colour, the Sun | 16 | 2 |
 | A: animations and mosaics | 17 | 0 |
 | G: geometry, recordings and files | 12 | 0 |
@@ -157,7 +157,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C11 | Low | Long recordings measure 18 seconds of frames at every cut again, only to look for impacts, and cannot be stopped there | open |
 | C12 | Low | With **Look for impacts on planets** off, a long recording says "looked, none found" | open |
 | C13 | Low | The noise of a very small disk is not a number | open |
-| C14 | Low | An empty `.stacker` file raises an error that is not caught | open |
+| C14 | Low | An empty `.stacker` file raises an error that is not caught | done |
 | C15 | Low | A function that only a test uses | open |
 
 ## G: geometry, recordings and files
