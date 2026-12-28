@@ -9,74 +9,157 @@ It is the next step after [Planetary Imager](https://github.com/sorenmik/planeta
 time of every frame, the scale, the direction of north, the seeing and the tiles of a mosaic from the imager's files, so there is
 nothing to type in. Recordings of FireCapture, SharpCap and other programs work too (SER, AVI, folders of FITS, TIFF or PNG).
 
-**In development. There is no release yet.**
+**In development. There is no release yet**, but it [runs from source](#from-source).
 
-**[User guide](src/planetary_stacker/help/user-guide.md)** · **[How it works](src/planetary_stacker/help/how-it-works.md)** ·
-**[Test results](test-results/README.md)** · **[Installation](#installation)** · **[Changelog](CHANGELOG.md)**
+**[Installation](#installation)** · **[User guide](docs/user-guide.md)** ·
+**[How it works](src/planetary_stacker/help/how-it-works.md)** · **[Test results](test-results/README.md)** ·
+**[Changelog](CHANGELOG.md)** · **[For developers](#for-developers)**
+
+---
+
+## Contents
+
+* [What it does](#what-it-does)
+  * [From a recording to a picture](#from-a-recording-to-a-picture)
+  * [Sharpening, as far as the detail is real](#sharpening-as-far-as-the-detail-is-real)
+  * [Derotation](#derotation)
+  * [Animations](#animations)
+  * [Mosaics of the Moon, and the Sun](#mosaics-of-the-moon-and-the-sun)
+  * [A whole night by itself](#a-whole-night-by-itself)
+  * [And also](#and-also)
+* [What it never does](#what-it-never-does)
+* [Installation](#installation)
+* [For developers](#for-developers)
+* [Licence](#licence)
+
+---
 
 ## What it does
 
+### From a recording to a picture
+
 ![One frame, the stack, and the finished picture](src/planetary_stacker/help/media/steps.webp)
 
-* **Finds the sharp frames and lays them on each other**, piece by piece, because the air bends each part of the picture
-  differently. It suggests how many frames to use.
-* **Sharpens by itself, as far as the detail is real.** Every stack is made twice, from two halves of the frames. What both halves
-  show is detail and is sharpened. What only one shows is noise and is left alone. One slider makes it softer or sharper, *Choose by
-  eye* shows six versions to click on, and by hand there are deconvolution and layers as in RegiStax.
-* **An AI that sets the controls, and nothing else.** Press *Ask the AI*, and a small network looks at the stack and puts sharpness, blur,
-  noise, contrast, colours and brightness where it thinks they are best. It never touches the picture: every number can be read, changed
-  and copied, and whoever sets the same numbers by hand gets the same picture, bit for bit.
-* **A clean edge**: no bright or dark ring around the planet.
-* **Clean moons.** A moon beside the planet is followed by itself through the frames and finished by itself, so it is a round disk
-  and not a coloured blob. Its brightness and colours are measured. Its edge is worked out from its known size: the picture's notes say
-  so, and a switch turns it off.
-* **Turns the planet back.** Jupiter turns visibly within two minutes. Several recordings, also through red, green and blue filters,
-  are turned to one moment and added up.
-* **Animations** of a rotating planet, of the Sun or of a moving shadow: smooth in-between pictures, one brightness, no wobble. Of
-  many recordings or of a single long one, as GIF, WebP, APNG or video.
-* **Mosaics of the Moon** from the imager's list of tiles or from loose recordings, with the names of the craters.
-* **The Sun** in white light and in H-alpha, with prominences.
-* **A whole night by itself**: every recording stacked, what belongs together turned and added up or joined, animations made, and one
-  page about the night. Stop at any time: it goes on from there. It can also stack live, while the imager records.
-* **Without the window**: `planetary-stacker night FOLDER` and seven more commands.
+It finds the sharp frames and lays them on each other, piece by piece, because the air bends each part of the picture differently. It
+works out by itself how many frames to use. A moon beside the planet is followed by itself, and becomes a round disk and not a coloured
+blob.
 
-Your recordings are only read: never changed, moved or deleted. No network in it draws. One sets the controls,
-when you ask it to; another, an option that is off, tells noise from detail and can only take away. Both learned from simulated planets,
-run on your computer and send nothing. How close the pictures come to the truth is
-[measured on simulated recordings](test-results/README.md).
+More: [user guide](src/planetary_stacker/help/user-guide.md#3-from-a-night-to-the-finished-animation) ·
+[how it works](src/planetary_stacker/help/how-it-works.md#2-finding-the-sharp-frames)
 
-**No recordings yet?** Press **Try it with a simulated night** in the window, or run `planetary-stacker try FOLDER`.
+### Sharpening, as far as the detail is real
+
+![The same stack three times: not sharpened, as the program chose it, and too sharp](src/planetary_stacker/help/media/sharpness.webp)
+
+Every stack is made twice, from two halves of the frames. What both halves show is detail and is sharpened. What only one shows is noise
+and is left alone. No bright or dark ring grows around the planet. You can change the result in four ways:
+
+* **One slider** makes it softer or sharper.
+* **Choose by eye** shows six versions. Click the best one.
+* **Ask the AI** lets a small network set the controls: sharpness, blur, noise, contrast, colours and brightness. It never touches the picture.
+  Whoever sets the same numbers by hand gets the same picture, bit for bit.
+* **By hand** there are deconvolution and six layers, as in RegiStax.
+
+More: [user guide](src/planetary_stacker/help/user-guide.md#sharpen) ·
+[how it works](src/planetary_stacker/help/how-it-works.md#4-two-halves-what-is-real)
+
+### Derotation
+
+Jupiter turns visibly within two minutes. Several recordings, also through red, green and blue filters, are turned to one moment and added up.
+A single recording that is too long is cut into pieces by itself, which are turned too. The program measures whether it helped, and tells you.
+
+More: [user guide](src/planetary_stacker/help/user-guide.md#derotate) ·
+[how it works](src/planetary_stacker/help/how-it-works.md#8-derotation)
+
+### Animations
+
+A rotating planet, a moving shadow, the Sun: from several recordings, or from a single long one. For the pictures in between the planet is turned, so a
+spot moves and does not fade from one place to the next. As GIF, WebP, APNG or video.
+
+More: [user guide](src/planetary_stacker/help/user-guide.md#animate) ·
+[how it works](src/planetary_stacker/help/how-it-works.md#9-animations)
+
+### Mosaics of the Moon, and the Sun
+
+![A mosaic of the simulated Moon](src/planetary_stacker/help/media/mosaic.webp)
+
+Tiles are joined from the imager's list or from loose recordings, with the names of the craters if you like. The Sun is finished in white light and in
+H-alpha, with prominences.
+
+More: [user guide](src/planetary_stacker/help/user-guide.md#mosaic) ·
+[how it works](src/planetary_stacker/help/how-it-works.md#10-mosaics-of-the-moon)
+
+### A whole night by itself
+
+![The timeline of a simulated night: the seeing, and every recording as a block](src/planetary_stacker/help/media/timeline.webp)
+
+Press **Run batch**: every recording is stacked, what belongs together is turned and added up or joined, animations are made, and one page tells about
+the night. Stop at any time: it goes on from there. It can also watch the folder and work while the imager records.
+
+More: [user guide](src/planetary_stacker/help/user-guide.md#batch)
+
+### And also
+
+* **Live**: the recording that is being made right now, as a picture that gets better every ten seconds.
+* **Finished stacks of other programs**, such as AutoStakkert: open them to sharpen, colour and save them.
+* **Every setting can be repeated**: a box for the exact number beside each slider, *Copy the settings*, recipes for each object, undo without limit.
+* **Faster with a graphics card**, when you switch it on: about four times on the laptop where it was measured, with the same picture.
+* **Without the window**: `planetary-stacker night FOLDER` and [seven more commands](src/planetary_stacker/help/user-guide.md#10-the-command-line).
+
+---
+
+## What it never does
+
+* **It never changes your recordings.** They are only read: not changed, not moved, not deleted.
+* **It never draws detail with a network.** There are two small ones. One sets the controls when you ask it to. The other is off, and can only take
+  noise away. Both learned from simulated planets and run on your computer.
+* **It never hides what it worked out.** Two edges are drawn from what is known, the planet's and a moon's. The picture's notes tell about the moon's,
+  and both can be switched off.
+
+How close the pictures come to the truth is [measured on simulated recordings](test-results/README.md). They have not been compared with those of other
+programs yet.
+
+---
 
 ## Installation
 
 **There is nothing to download yet.** The first release will be on the
 [releases page](https://github.com/sorenmik/planetary_stacker/releases), for Windows 10 / 11, Linux (x64) and Linux on ARM, to unpack and
-start without Python. What is new in it will be in the [changelog](CHANGELOG.md).
+start without Python.
 
 ### From source
 
 You need Python 3.11 or newer and Git (Planetary Imager, which this program uses, is fetched from its repository):
 
-    git clone https://github.com/sorenmik/planetary_stacker
-    cd planetary_stacker
-    python -m venv .venv
-    .venv/Scripts/activate        # Linux: source .venv/bin/activate
-    pip install -e ".[gui,dev]"
-    planetary-stacker             # the window; planetary-stacker --help lists the commands that work without one
-    python -m pytest              # the tests
+```bash
+git clone https://github.com/sorenmik/planetary_stacker
+cd planetary_stacker
+python -m venv .venv
+.venv/Scripts/activate        # Linux: source .venv/bin/activate
+pip install -e ".[gui,dev]"
+planetary-stacker             # the window; planetary-stacker --help lists the commands
+```
 
-`scripts/py.sh` runs Python for this project without installing it, with a `planetary_imager` folder beside this one.
-Packages which that Python lacks can lie in `.packages`. For stacking on the graphics card:
-`pip install --target .packages wgpu`, with the same version of Python.
+**No recordings yet?** Press **Try it with a simulated night** in the window, or run `planetary-stacker try FOLDER`.
 
-`scripts/make_executable.sh` builds the stand-alone program for the system it runs on, into `dist/`.
+Something wrong, missing or confusing? **Report a problem**, at the bottom right of the window, or an
+[issue](https://github.com/sorenmik/planetary_stacker/issues).
 
 ### Settings and privacy
 
 Settings and the log file are in your user folder: `%LOCALAPPDATA%\Planetary Stacker` on Windows, `~/.local/share/planetary-stacker` on
-Linux. The environment variable `PLANETARY_STACKER_DIR` chooses another folder. At most once a day the window asks GitHub whether a newer
-version is out. Nothing about you or your computer is sent with it, and it can be switched off.
+Linux. At most once a day the window asks GitHub whether a newer version is out. Nothing about you or your computer is sent with it, and it can be
+switched off.
+
+## For developers
+
+| | |
+|---|---|
+| [Development](docs/development.md) | Installing from source, running without installing, tests, the test bench |
+| [Design](docs/design.md) | How the program is built, what was tried and left out, what is not done yet |
+| [Build and release](docs/releasing.md) | The stand-alone program for each system, and a new version |
 
 ## Licence
 
-[MIT](LICENSE). A build contains other software under licences of its own, listed in its `THIRD-PARTY-NOTICES.txt`.
+[MIT](LICENSE). Free to use, change and share; no warranty. A build contains other software under licences of its own, listed in its
+`THIRD-PARTY-NOTICES.txt`.
