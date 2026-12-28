@@ -34,6 +34,7 @@ PIECE = 1.0  # ... into pieces of at most this many times the limit
 FEWEST = 100  # frames in a piece, on average: with fewer the pieces are made longer
 APERTURE = 250.0  # mm, when the telescope is not known
 SAID, MADE = "The recording lasts ", ". So it was stacked in "  # how the notes about it begin and go on
+TURNED = "which were turned to its middle and added up"
 TURNING = ("jupiter", "saturn", "mars")  # on the others an amateur's telescope shows nothing that turns
 
 
@@ -109,6 +110,11 @@ def told(notes: list[str]) -> list[str]:
     return [t for t in notes if t.startswith(SAID) and MADE in t]
 
 
+def turned(notes: list[str]) -> bool:
+    """Whether the notes about a stack say that it was made of pieces of the recording, turned and added up."""
+    return any(TURNED in t for t in told(notes))
+
+
 def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: float, job: Job | None = None,
                  calibration=None) -> tuple[Stack | None, list[str]]:
     """The recording stacked in `count` pieces, which are turned to its middle and added up. (None, why) when they cannot be
@@ -152,7 +158,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     singles.keep(result, stacks)
     _tell_all(result, rec, settings, stacks, len(parts))
     text = f"{said}{MADE}{len(parts)} pieces, "
-    text += ("which were turned to its middle and added up" if helped is None or helped.helped else
+    text += (TURNED if helped is None or helped.helped else
              "but adding them up did not help. This is the best of them")
     if lost:
         text += f" ({lost} of them could not be used)"

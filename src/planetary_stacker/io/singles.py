@@ -104,6 +104,17 @@ def keep(result: Stack, stacks: Sequence[Stack], what: str = PIECE, names: Seque
     result.singles = Singles.of(stacks, what, names, shares)
 
 
+def lost(path: str | Path) -> bool:
+    """Whether a project file holds a recording that was stacked in pieces, but not the pieces: an older version made it."""
+    if Singles.in_file(path) is not None:
+        return False
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            return bool(json.loads(str(z["head"]))["info"].get("pieces"))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return False
+
+
 def _name(k: int, part: str) -> str:
     return f"{FOLDER}/{k:03d}-{part}.png"
 

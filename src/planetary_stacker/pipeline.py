@@ -16,7 +16,9 @@ import hashlib
 import json
 import time
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections import deque
+from collections.abc import Iterable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -28,6 +30,7 @@ from .model import FinishSettings, Picture, Stack, StackSettings
 
 PROJECT = ".stacker"
 KEEP = ("project", "stack", "picture")
+AT_ONCE = 3  # single stacks finished at the same time: more are not faster
 
 
 @dataclass
@@ -190,6 +193,39 @@ def _frame_geometry(first: Stack, rec):
 def finish_stack(stack: Stack, settings: FinishSettings, job: Job | None = None) -> Picture:
     from .finish.which import finisher_for
     return finisher_for(stack).finish(settings, job)
+
+
+def look_of_singles(asked: FinishSettings, found: FinishSettings | None) -> FinishSettings:
+    """How the single stacks of a picture (io/singles.py) are finished: colours and tone as in the picture made of them, so that
+    they can be compared. How sharp each can be, how bright it is and how blurred, is its own (unless it was asked for)."""
+    if found is None:
+        return asked
+    return replace(found, black=asked.black, white=asked.white, psf_fwhm=asked.psf_fwhm, layers=asked.layers)
+
+
+def finish_singles(some, look: FinishSettings, job: Job | None = None,
+                   at_once: int = AT_ONCE) -> Iterator[tuple[int, Stack, Picture]]:
+    """Each of them finished by itself, one after the other: (its number from 0, its stack, the picture). some:
+    io.singles.Singles."""
+    job, n = job or Job(), len(some)
+
+    def one(k: int) -> tuple[int, Stack, Picture]:
+        quiet = Job()
+        quiet._stop = job._stop
+        stack = some.load(k)
+        return k, stack, finish_stack(stack, look, quiet)
+
+    with ThreadPoolExecutor(max(1, at_once), thread_name_prefix="singles") as pool:
+        begun: deque = deque()
+        try:
+            for k in range(n):
+                job.step(k / n, f"Sharpening {some.what} {k + 1} of {n}")
+                while len(begun) < at_once and k + len(begun) < n:
+                    begun.append(pool.submit(one, k + len(begun)))
+                yield begun.popleft().result()
+        finally:
+            for f in begun:
+                f.cancel()
 
 
 def finish_with_ai(stack: Stack, look: FinishSettings, job: Job | None = None, moves: dict | None = None):

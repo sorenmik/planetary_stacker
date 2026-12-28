@@ -80,6 +80,11 @@ class DerotateTab(Tab):
                             "Whether the picture is mirrored, as with a star diagonal. Found out by itself: from the way the "
                             "planet turns.", self._mirrored)
         c.field("Mirrored", self.mirror)
+        self.lines = check("Latitude, longitude and axis on the picture",
+                           "Draws the lines of latitude and longitude, every 20°, and the axis of rotation over the planet. Only on "
+                           "the screen, never in what is saved. The program remembers it. ▦ on the picture (key O) hides the "
+                           "outline too.", self.win.settings.planet_lines, self._lines)
+        c.add(self.lines)
 
         c = self.card("How it turns")
         self.systems = check("Jupiter's equator a little faster (System I)",
@@ -237,6 +242,10 @@ class DerotateTab(Tab):
         self.result.setText(self._result_text(r, p))
         self.result.setVisible(bool(self.result.text()))
 
+    def _lines(self, on: bool) -> None:
+        self.win.settings.planet_lines = on
+        self.win.redraw()
+
     def _refresh_singles(self, p) -> None:
         """The pieces of a long recording, or the recordings: how many, how to look at them, and what the shown one is like."""
         stack, view = p.stack if p is not None else None, self.win.singles
@@ -259,7 +268,8 @@ class DerotateTab(Tab):
     @staticmethod
     def _about_single(one, what: str) -> str:
         words = [f"{one.frames_used:,} of {one.frames_total:,} frames" if one.frames_total else "",
-                 f"S/N {one.clean:.0f}" if one.clean else "", f"detail to {one.detail}" if one.detail else "",
+                 f"S/N {one.clean:.0f}" if one.clean else "",
+                 f"detail to {one.detail}" if one.detail else "" if one.sharp else "being sharpened …",
                  f"{100 * one.share:.0f} % of the sum" if one.share is not None else ""]
         name = f", {html.escape(one.name)}" if one.name else ""
         return f"<b>{what.capitalize()} {one.number + 1}</b>, {hms(one.time)}{name}: " + " · ".join(w for w in words if w)
@@ -297,6 +307,8 @@ class DerotateTab(Tab):
         if one is not None:
             some = self.win.singles.of()
             title = f"{some.what.capitalize()} {one.number + 1} of {len(some)} · {hms(one.time)} UTC"
+            if not one.sharp:
+                title += " · being sharpened …"
             return Shown(one.picture, title=" · ".join(t for t in (title, backend.meridians(p.object, one.time)) if t))
         s = super().picture()
         if p is not None and p.kind == "derotated" and p.time is not None:
@@ -310,7 +322,7 @@ class DerotateTab(Tab):
             p.stack.outline, p.time)
         if o is None:
             return Marks()
-        lines, east = backend.lines_on(o, p.object, time)
+        lines, east = backend.lines_on(o, p.object, time) if self.win.settings.planet_lines else ([], None)
         legend = [("ring", FOUND, "The planet's outline")]
         if lines:
             legend += [("ring", LINES, "Latitude and longitude, every 20°"), ("dash", AXIS, "Axis of rotation")]

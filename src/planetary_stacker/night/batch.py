@@ -28,19 +28,21 @@ from pathlib import Path
 
 from ..io.save import below, full_text, is_full
 from ..jobs import Job, Stopped
-from ..long import told
+from ..io.singles import Singles
+from ..long import SAID, told
 from ..model import FinishSettings, Stack
 from ..finish import ai
 from . import judge
-from .items import plural
-from .plan import (SPARE, WORK, Piece, Plan, Row, bytes_on_the_way, free_bytes, recipe_of, size_text, stacking_of,
+from .items import plural, utc_hm
+from .plan import (PIECES, SPARE, WORK, Piece, Plan, Row, _pieces_in, bytes_on_the_way, free_bytes, recipe_of, size_text, stacking_of,
                    time_text)
 from .speed import Speeds
-from .state import BusyError, State, by_hand, key_of
+from .state import PROJECT, BusyError, State, by_hand, key_of
 
 log = logging.getLogger(__name__)
 
 THREADS_ENV = "PLANETARY_STACKER_THREADS"  # read by the core before each pass over the frames
+SHORTEST_S = 1.0  # an animation lasts at least so long, from the first picture to the last
 PAUSE_MAX_S = 1.0  # while a recording is made: as long a pause as the work before it took, at most this
 
 
@@ -157,13 +159,14 @@ class _Run:
     def _sort_out(self) -> None:
         """What is there already, looked at again: the plan may be hours old."""
         needed: set[int] = set()
+        cut: set[int] = set()  # needed with its pieces
         for p in reversed(self.pieces):
             if p.state != "waiting":
                 p.state = "waiting"
                 p.problem = ""
             try:
                 state = self._state(p)
-                if state.take(key_of(p, self.plan.options, self.store), p, id(p) in needed) or by_hand(
+                if state.take(key_of(p, self.plan.options, self.store), p, id(p) in needed, id(p) in cut) or by_hand(
                         p, self.plan.night.results, self.store):
                     self.report.before.insert(0, p)
                     continue
@@ -173,6 +176,7 @@ class _Run:
                 self._failed(p, e)
                 continue
             needed |= {id(q) for q in p.needs}
+            cut |= {id(q) for q in p.needs if p.what == "pieces"}
         if self.report.before:
             were = plural(len(self.report.before), "piece of work was", "pieces of work were")
             self._tell("before", f"{were} finished in an earlier run")
@@ -298,6 +302,13 @@ class _Run:
             return ""
         there = [q for q in p.needs if q.project is not None]
         gone = [q for q in p.needs if q.project is None]
+        if p.what == "pieces":
+            if gone:
+                return "Its recording could not be stacked"
+            if Singles.in_file(there[0].project) is None:  # (they could not be turned, or clouds went through it)
+                why = next((t for t in there[0].notes if t.startswith(SAID)), "")
+                return f"The recording was stacked in one go{f': {why}' if why else ''}"
+            return ""
         if p.what == "colour":
             have = {q.sources[0].filter for q in there}
             missing = [f for f in "RGB" if f not in have]
@@ -321,6 +332,30 @@ class _Run:
         recipe = replace(recipe, stack=stacking_of(p, self.store))
         stack, notes = pipeline.stack_file(i.path, recipe.stack, job.part(0.0, 0.9), known=self.plan.options.known(i))
         self._finish(p, job.part(0.9, 1.0), state, key, stack, recipe, notes)
+
+    def _pieces(self, p: Piece, job: Job, state: State, key: str) -> None:
+        """A picture of each of the single stacks that a long recording was turned and added up from: finished by itself, in
+        the colours of the picture made of them all."""
+        from .. import pipeline
+        from ..io.save import save_picture, winjupos_name
+        job.step(0.0, "Opening the stack")
+        project = p.needs[0].project
+        stack, recipe, head = pipeline.open_project(project)
+        found = FinishSettings.from_json(head["used"]) if head.get("used") else None
+        look, name = pipeline.look_of_singles(recipe.finish, found), self.row_of[id(p)].name
+        folder = _free_folder(p.folder / f"{project.name.removesuffix(PROJECT)}{PIECES}")
+        n, files, details = len(stack.singles), {}, []
+        for k, st, picture in pipeline.finish_singles(stack.singles, look, job, 1 if self.pacer.slowed else pipeline.AT_ONCE):
+            tag = f"piece-{k + 1:0{max(2, len(str(n)))}d}"  # (state.PIECE_FILE; the same number as on the Derotate tab)
+            stem = winjupos_name(st.time, name, tag) if st.time is not None else f"{p.needs[0].stem}-{tag}"
+            files[utc_hm(st.time, True) if st.time is not None else tag] = save_picture(
+                folder / f"{stem}.png", picture.image, bits=16, meta=st.meta, made=picture.settings)
+            if picture.detail_arcsec and math.isfinite(picture.detail_arcsec):
+                details.append(picture.detail_arcsec)
+        p.files = files
+        unit = "″" if stack.scale else " px"
+        best = f", their finest detail {min(details):.2f}{unit} to {max(details):.2f}{unit}" if details else ""
+        p.notes.append(f"{plural(len(files), 'picture')} in the folder {folder.name}{best}")
 
     def _derotated(self, p: Piece, job: Job, state: State, key: str) -> None:
         from ..geometry.derotate import derotate_if_it_helps
@@ -353,27 +388,34 @@ class _Run:
         notes += joined.info.get("notes", [])
         self._finish(p, job.part(0.8, 1.0), state, key, joined, self._recipe(p, state), notes)
 
+    def _film_settings(self, recordings: int):
+        """As the Animate tab says. A film of very few recordings would be over in a blink: more pictures are made in between."""
+        from ..animate.make import AnimationSettings
+        s = AnimationSettings.from_window(self.plan.options)
+        pictures = (recordings - 1) * (s.between + 1) + 1
+        return replace(s, seconds=SHORTEST_S) if s.between and pictures < SHORTEST_S * s.fps else s
+
     def _animation(self, p: Piece, job: Job, state: State, key: str) -> None:
-        from ..animate.make import AnimationSettings, animate_projects
+        from ..animate.make import animate_projects
         if p.cut:
             self._film_of_one(p, job, state)
             return
         there = sorted((q for q in p.needs if q.project is not None), key=lambda q: q.sources[0].start or 0.0)
-        path = animate_projects([q.project for q in there], AnimationSettings.from_window(self.plan.options), p.folder, job)
+        path = animate_projects([q.project for q in there], self._film_settings(len(there)), p.folder, job)
         p.files = {"animation": Path(path)}
         if len(there) < len(p.needs):
             p.notes.append(f"{len(p.needs) - len(there)} of {len(p.needs)} pictures are missing in it")
 
     def _film_of_one(self, p: Piece, job: Job, state: State) -> None:
         """An animation of one long recording, stacked piece by piece: as the picture made from it is stacked and finished."""
-        from ..animate.make import AnimationSettings, animate_projects
+        from ..animate.make import animate_projects
         need, there = bytes_on_the_way(p, self.store), Path(tempfile.gettempdir())
         free = free_bytes(there)
         if free is not None and free < need + SPARE / 5:
             raise CannotError(f"Its pieces need {size_text(need)} for a while, but only {size_text(free)} are free in {there}, "
                               f"the folder for temporary files")
         path = Path(animate_projects(
-            [i.path for i in p.sources], AnimationSettings.from_window(self.plan.options), p.folder, job,
+            [i.path for i in p.sources], self._film_settings(_pieces_in(p.sources, p.cut)), p.folder, job,
             choice=stacking_of(p, self.store), look=self._finish_of_picture(p, state),
             known={i.path: self.plan.options.known(i) for i in p.sources}))
         p.files = {"animation": path}
@@ -584,6 +626,15 @@ def _late(outer: Job, at: float, to: float) -> Job:
     inner = Job(on)
     inner._stop = outer._stop
     return inner
+
+
+def _free_folder(folder: Path) -> Path:
+    """The folder, or the one with _2, _3... that nothing is in yet."""
+    k, free = 1, folder
+    while free.exists() and (not free.is_dir() or any(free.iterdir())):
+        k += 1
+        free = folder.with_name(f"{folder.name}_{k}")
+    return free
 
 
 def _renamed(files: dict[str, Path], stem: str) -> dict[str, Path]:

@@ -26,10 +26,15 @@ class BatchTab(Tab):
         self.nothing: dict[str, QLabel] = {}  # under each: why nothing comes of it tonight
         for name, text, t in (
                 ("make_pictures", "A sharpened picture of every recording", "Off: only what is made from several recordings."),
+                ("make_pieces", "Long recordings: a picture of each piece too",
+                 "A recording that lasts too long for the planet's rotation is stacked in pieces, which are turned and added up. "
+                 "This saves every piece as a picture of its own as well, in a folder beside the others. They are the pieces "
+                 "that the Derotate tab shows. It takes a second or so for each."),
                 ("make_derotated", "Recordings close in time: derotate and add up",
                  "Recordings of a planet within some 20 minutes are turned to one moment and added up."),
-                ("make_animation", "An animation of 10 or more recordings", "A film of the planet's rotation, "
-                 "made as the Animate tab says."),
+                ("make_animation", "An animation of 2 or more recordings", "A film of the planet's rotation, "
+                 "made as the Animate tab says. It lasts a second or more: from very few recordings, more pictures are made in "
+                 "between. Of what does not turn, as the Moon, it takes 10 recordings."),
                 ("make_long_animation", "An animation of one long recording",
                  "A recording of 10 minutes or more is cut into pieces, and they become a film of the planet's rotation, as "
                  "the Animate tab says. The pieces are stacked for it, so it takes a little longer than the picture does."),

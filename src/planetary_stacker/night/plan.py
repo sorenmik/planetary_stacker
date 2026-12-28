@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 
@@ -21,7 +22,8 @@ from .quick import stem_of
 from .speed import Speeds
 from ..model import FinishSettings
 
-ANIMATE = 10  # recordings: from so many an animation is made
+ANIMATE = 2  # recordings: from so many an animation of a planet that turns is made ...
+SERIES = 10  # ... and of anything else: a few pictures of the Moon mostly show different places
 LONG_S = 600.0  # seconds: from so long an animation is made of one recording alone
 # how long the recordings may take together that are turned to one moment and added up, seconds. The faster it turns, the more
 # of one
@@ -33,8 +35,9 @@ SPARE = 500e6  # bytes that should stay free on the disk
 SINGLE = 0.1  # of the room of a stack in full: one that is kept to be looked at (measured: 0.09 to 0.10)
 
 STACKS, PICTURES = "stacks", "pictures"  # Options.keep
-WHAT = ("picture", "colour", "derotated", "animation", "mosaic")
+WHAT = ("picture", "pieces", "colour", "derotated", "animation", "mosaic")
 WORK = ".work"  # inside the results folder: stacks that are needed on the way and not kept
+PIECES = "-pieces"  # the end of a folder's name: the pictures of the pieces that a recording was stacked in
 
 
 @dataclass
@@ -42,8 +45,9 @@ class Options:
     """The Batch tab. The names are those of the window's settings, so `Options.from_json(asdict(settings))` works."""
 
     make_pictures: bool = True  # a sharpened picture of every recording
+    make_pieces: bool = False  # of a recording that is stacked in pieces (long.py): a picture of each piece too
     make_derotated: bool = True  # recordings close in time: derotate and add up
-    make_animation: bool = True  # an animation of 10 or more recordings
+    make_animation: bool = True  # an animation of 2 or more recordings
     make_long_animation: bool = True  # an animation of one long recording, cut into pieces
     make_colour: bool = True  # R, G and B: one colour picture
     make_mosaic: bool = True  # mosaic tiles: one mosaic
@@ -118,12 +122,14 @@ class Piece:
     tile: bool = False  # one of a mosaic's: stacked as a surface, whatever is on it
     # an animation of one long recording: (seconds of each piece it is cut into, from the start of one to that of the next)
     cut: tuple[float, float] | None = None
+    count: int = 0  # the pieces of a recording: how many there will be
     on: bool = True
     waits: str = ""  # why it is not made yet although it is on (watching: more recordings may belong to it)
     # filled in by run_plan
     state: str = "waiting"  # "waiting" | "running" | "done" | "before" (made in an earlier run) | "failed" | "left out"
     problem: str = ""  # why it failed or was left out
-    files: dict[str, Path] = field(default_factory=dict)  # those that are kept: "picture", "stack", "project"; "animation"
+    # those that are kept: "picture", "stack", "project"; "animation"; of the pieces of a recording each by its time, "23:18:06"
+    files: dict[str, Path] = field(default_factory=dict)
     project: Path | None = None  # the stack for the pieces made from it, kept or not
     notes: list[str] = field(default_factory=list)
     detail: float | None = None  # the finest detail that is real, arcsec (px when `detail_px`)
@@ -140,6 +146,13 @@ class Piece:
     def work(self) -> str:
         """The name its speed is remembered by (speed.py): stacking many pieces is another work than turning finished stacks."""
         return "film" if self.cut else self.what
+
+    @property
+    def pictures(self) -> list[tuple[str, Path]]:
+        """What there is to look at of it, no animation: (when it was taken, for the pieces of a recording, else ""; file)."""
+        if self.what == "pieces":
+            return list(self.files.items())
+        return [("", self.files["picture"])] if "picture" in self.files else []
 
 
 @dataclass(eq=False)
@@ -214,7 +227,7 @@ class Row:
         return at, f"{DOING[now.what]} {same.index(now) + 1} of {len(same)}"
 
 
-DOING = {"picture": "Stacking", "colour": "Colour picture", "derotated": "Derotating", "animation": "Animation",
+DOING = {"picture": "Stacking", "pieces": "Pictures of the pieces", "colour": "Colour picture", "derotated": "Derotating", "animation": "Animation",
          "mosaic": "Mosaic"}
 
 
@@ -313,7 +326,7 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
             plan.left_out.append((i, str(next((p for p in i.problems if p.kind == "broken"), "there are no frames in it"))))
     tiles = {id(i) for m in night.mosaics for i in m.items} if options.make_mosaic else set()
     for span in night.nights:
-        rows = _rows_of(span, night, options, tiles)
+        rows = _rows_of(span, night, options, tiles, store)
         rows += [_mosaic_row(m, span, night, options) for m in night.mosaics
                  if options.make_mosaic and m.items[0] in span.items]
         plan.rows += sorted(rows, key=lambda r: r.start or 0.0)
@@ -337,7 +350,7 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
     return plan
 
 
-def _rows_of(span: Span, night: Night, options: Options, tiles: set[int]) -> list[Row]:
+def _rows_of(span: Span, night: Night, options: Options, tiles: set[int], store) -> list[Row]:
     skip = set(options.skip)
     by_object: dict[str, list[Item]] = {}
     for i in span.items:
@@ -347,12 +360,12 @@ def _rows_of(span: Span, night: Night, options: Options, tiles: set[int]) -> lis
     for who, items in by_object.items():
         name = body_name(items[0].object) or items[0].target or "Not known"
         row = Row(f"{who or 'unknown'} {span.label}", items[0].object, name, span.label, items)
-        _fill(row, night, options)
+        _fill(row, night, options, store)
         rows.append(row)
     return rows
 
 
-def _fill(row: Row, night: Night, options: Options) -> None:
+def _fill(row: Row, night: Night, options: Options, store) -> None:
     here = {id(i) for i in row.items}
     looks: dict[tuple, list[Item]] = {}
     for i in row.items:
@@ -378,9 +391,15 @@ def _fill(row: Row, night: Night, options: Options) -> None:
         turned += a
         films += b
     if options.make_long_animation:
-        films += _long_films(row, night, options, singles, in_sets | {id(i) for p in films for i in p.sources})
-    wanted = [p for p in singles.values() if p.keep or any(p in q.needs for q in colours + turned + films)]
-    row.pieces = wanted + colours + turned + films
+        # (a few long ones together make a film of a few pictures: each has its own as well)
+        long = _long_films(row, night, options, singles,
+                           in_sets | {id(i) for p in films if len(p.needs) >= SERIES for i in p.sources})
+        # (the files of one long recording: that is the same film, only coarser)
+        whole = [{id(i) for i in p.sources} for p in long]
+        films = [p for p in films if {id(i) for i in p.sources} not in whole] + long
+    pieces = [_pieces(row, singles[id(i)], n) for i in row.items if (n := cut_into(i, store)) > 1] if options.make_pieces else []
+    wanted = [p for p in singles.values() if p.keep or any(p in q.needs for q in pieces + colours + turned + films)]
+    row.pieces = wanted + pieces + colours + turned + films
     row.recorded = recorded_text(row, night)
     row.becomes = becomes_text(row)
 
@@ -443,6 +462,20 @@ def _stem(pieces_items: list[Item], row: Row, tag: str) -> str:
     return winjupos_stem(row.name, (min(starts) + max(ends)) / 2, tag)
 
 
+def _pieces(row: Row, whole: Piece, count: int) -> Piece:
+    """The pictures of the pieces that a long recording is stacked in. They are in the file of its stack already."""
+    return Piece("pieces", f"{whole.title}, its {count} pieces", whole.sources, whole.folder, f"{whole.stem}{PIECES}", ("picture",),
+                 [whole], count=count)
+
+
+def cut_into(i: Item, store=None) -> int:
+    """In how many pieces a recording is stacked, because the planet turns too far while it lasts (long.py). 1: in one go."""
+    from ..long import FEWEST, pieces_for
+    if recipe_of(i, store).stack.derotate != "auto":
+        return 1
+    return max(1, min(pieces_for(i.meta, i.object, i.seconds, i.mid), i.frames // FEWEST))
+
+
 def _colour(row: Row, s: FilterSet, singles: dict[int, Piece], options: Options) -> Piece:
     items = s.items
     names = "".join(f for f in ("L", "R", "G", "B", "IR") if f in s.by_filter)
@@ -475,7 +508,7 @@ def _together(row: Row, members: list[Piece], options: Options, look: str) -> tu
         if planet and options.make_derotated:
             groups = [_worth_adding(g) for g in _close(some, longest)]
             turned += _best_first([derotated(g) for g in groups if len(g) > 1])
-        if options.make_animation and len(some) >= ANIMATE:
+        for some in _films_of(some, row.object) if options.make_animation else ():
             # (from the single stacks: the animation turns and adds up the neighbours of each moment itself, and leaves out the
             # bad ones)
             items = [i for m in some for i in m.sources]
@@ -483,6 +516,32 @@ def _together(row: Row, members: list[Piece], options: Options, look: str) -> tu
                                _stem(items, row, "animation"),
                                ("animation",), list(some)))
     return turned, films
+
+
+def film_gap_s(body: str | None, time: float | None) -> float | None:
+    """How long after one recording the next may begin, for the planet to be turned from one to the other in a film. None: it
+    does not turn, or nothing is seen of it."""
+    from planetary_imager.bodies.ephemeris import view
+
+    from ..animate.shots import FARTHEST, TURNS
+    if body not in TURNS:
+        return None
+    when = datetime.fromtimestamp(time, timezone.utc) if time else None
+    return FARTHEST / abs(view(body, when).rotation_deg_day) * 86400 // 60 * 60  # (whole minutes, to be told)
+
+
+def _films_of(some: list[Piece], body: str | None) -> list[list[Piece]]:
+    """Which of these pictures, one after the other in time, become an animation together."""
+    if len(some) >= SERIES:
+        return [some]
+    gap = film_gap_s(body, _begins(some[0]))
+    if gap is None:
+        return []
+    of = {id(m.sources[0]): m for m in some}
+    out = [[of[id(i)] for i in run] for run in runs([m.sources[0] for m in some], gap)]
+    # (of so few the animation cannot tell by itself which are poor, animate/choose.py: but two it needs)
+    out = [good if len(run) < 4 and len(good := _worth_adding(run)) >= ANIMATE else run for run in out]
+    return [run for run in out if len(run) >= ANIMATE]
 
 
 def _long_films(row: Row, night: Night, options: Options, singles: dict[int, Piece], used: set[int]) -> list[Piece]:
@@ -628,7 +687,11 @@ def _steps(s: float) -> str:
 
 def becomes_text(row: Row) -> str:
     n = {w: sum(p.what == w for p in row.pieces if p.on) for w in WHAT}
-    parts = [plural(n["picture"], "stack")] if n["picture"] else []
+    cut = [p for p in row.pieces if p.on and p.what == "pieces"]
+    parts = [f"{sum(p.count for p in cut)} pieces"] if cut else []
+    if cut and len(cut) == n["picture"] and not n["derotated"]:  # (each of them is its pieces, turned and added up)
+        n["picture"], n["derotated"] = 0, sum(bool(p.needs[0].keep) for p in cut)
+    parts += [plural(n["picture"], "stack")] if n["picture"] else []
     parts += [plural(n["colour"], "colour picture")] if n["colour"] else []
     last = [f"{n['derotated']} derotated"] if n["derotated"] else []
     last += ["an animation" if n["animation"] == 1 else f"{n['animation']} animations"] if n["animation"] else []
@@ -682,6 +745,8 @@ def units_of(p: Piece, store=None) -> float:
         read = sum(i.frames for i in p.sources) * h * w * (3 if p.sources[0].sensor == "RGB" else 1) / 1e6
         # (pieces that overlap are read more than once)
         return read * max(1.0, _pieces_in(p.sources, p.cut) * p.cut[0] / _lasts(p.sources)) if p.cut else read
+    if p.what == "pieces":
+        return p.count * _out_px(p.sources[0], store)
     return sum(_out_px(q.sources[0], store) * (3 if q.what == "colour" else 1) for q in p.needs)
 
 
@@ -692,6 +757,8 @@ def bytes_of(p: Piece, store=None) -> float:
         out *= 0.75 * len(p.needs)  # (they overlap)
     if p.what == "animation":
         return 0.5 * out * (_pieces_in(p.sources, p.cut) if p.cut else len(p.needs))
+    if p.what == "pieces":
+        return 2 * out * p.count
     project = out * 12 + out / (1 if p.sources[0].mono and p.what != "colour" else 3) * 4
     project *= 1.0 + SINGLE * _added_up(p, store)
     keep = p.keep or ("project",)  # (a stack needed on the way takes the room for a while)
@@ -702,10 +769,7 @@ def _added_up(p: Piece, store) -> int:
     """How many single stacks are kept in the project file to be looked at one by one (io/singles.py)."""
     if p.what == "derotated":
         return len(p.needs)
-    if p.what != "picture" or recipe_of(p.sources[0], store).stack.derotate != "auto":
-        return 0
-    from ..long import pieces_for
-    n = max(pieces_for(i.meta, i.object, i.seconds, i.mid) for i in p.sources)
+    n = max(cut_into(i, store) for i in p.sources) if p.what == "picture" else 0
     return n if n > 1 else 0
 
 

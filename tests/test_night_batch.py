@@ -13,14 +13,15 @@ import numpy as np
 import pytest
 from test_night import SITE, T0, iso, mosaic, record, sequence
 
-from planetary_stacker import pipeline
+from planetary_stacker import long, pipeline
 from planetary_stacker.io.save import SaveError
+from planetary_stacker.io.singles import Singles
 from planetary_stacker.jobs import Job
 from planetary_stacker.model import FinishSettings, Meta, Outline, Picture, Stack
 from planetary_stacker.night import batch
 from planetary_stacker.night.batch import run_plan
 from planetary_stacker.night.items import TIMES, Problem
-from planetary_stacker.night.plan import WORK, Options, make_plan
+from planetary_stacker.night.plan import WORK, Options, make_plan, recipe_of
 from planetary_stacker.night.report import write_page
 from planetary_stacker.night.scan import scan_folder
 from planetary_stacker.night.speed import Speeds
@@ -53,6 +54,8 @@ class Fakes:
         self.films: list[int] = []
         self.bad: dict[str, Exception] = {}  # part of a name -> what goes wrong
         self.on_stack = lambda path: None
+        self.on_finish = lambda: None
+        self.pieces = 0  # so many single stacks are kept in what is stacked
         self.outline = Outline(16, 12, 5)
         monkeypatch.setattr(pipeline, "stack_file", self.stack_file)
         monkeypatch.setattr(pipeline, "finish_stack", self.finish_stack)
@@ -90,10 +93,16 @@ class Fakes:
         for part, e in self.bad.items():
             if part in path.name:
                 raise e
-        return self.stack(T0), []
+        stack = self.stack(T0)
+        if self.pieces:
+            stack.info["pieces"] = self.pieces
+            stack.singles = Singles.of([self.stack(T0 + 100.0 * k) for k in range(self.pieces)])
+            return stack, [f"{long.smeared(1800, 112)}{long.MADE}{self.pieces} pieces, {long.TURNED}"]
+        return stack, []
 
     def finish_stack(self, stack, settings, job=None):
         self.finished.append(settings)
+        self.on_finish()
         # (the found values differ from stack to stack)
         found = replace(settings, white=0.7, black=0.1, psf_fwhm=3.0, balance=settings.balance or [len(self.finished), 1, 1])
         return Picture(stack.image, found, detail_arcsec=0.5)
@@ -172,9 +181,9 @@ def the_night(folder: Path, jupiters: int = 36) -> None:
 def test_the_plan_of_the_mock_up(folder):
     the_night(folder)
     plan = planned(folder)
-    assert rows(plan) == {"Saturn": "5 stacks → 1 derotated", "Moon": "17 stacks → one mosaic",
+    assert rows(plan) == {"Saturn": "5 stacks → 1 derotated and an animation", "Moon": "17 stacks → one mosaic",
                           "Jupiter": "36 stacks → 8 derotated and an animation",
-                          "Mars": "6 stacks → 2 colour pictures → 1 derotated"}
+                          "Mars": "6 stacks → 2 colour pictures → 1 derotated and an animation"}
     recorded = {r.name: r.recorded for r in plan.rows}
     assert recorded == {"Saturn": "5 recordings, every 5.2 min", "Moon": "mosaic, 17 tiles, 1 taken twice",
                         "Jupiter": "36 recordings, every 4 min",
@@ -198,10 +207,10 @@ def test_the_plan_of_the_mock_up(folder):
 
 
 @pytest.mark.parametrize("off, want", [
-    ({"make_derotated": False}, {"Jupiter": "36 stacks → an animation", "Mars": "6 stacks → 2 colour pictures",
-                                 "Saturn": "5 stacks"}),
+    ({"make_derotated": False}, {"Jupiter": "36 stacks → an animation", "Saturn": "5 stacks → an animation",
+                                 "Mars": "6 stacks → 2 colour pictures → an animation"}),
     ({"make_animation": False}, {"Jupiter": "36 stacks → 8 derotated"}),
-    ({"make_colour": False}, {"Mars": "6 stacks → 3 derotated"}),
+    ({"make_colour": False}, {"Mars": "6 stacks → 3 derotated and 3 animations"}),
     ({"make_mosaic": False}, {"Moon": "18 stacks → an animation"}),
     ({"make_pictures": False, "make_animation": False, "make_derotated": False},
      {"Jupiter": "", "Mars": "6 stacks → 2 colour pictures", "Saturn": ""}),
@@ -249,6 +258,39 @@ def test_too_short_for_an_animation_alone(folder, seconds, frames, options, why)
     assert plan.rows[0].becomes == "1 stack" and nothing_to_make(plan)["make_long_animation"] == f"Not here: {why}."
 
 
+def test_the_pieces_of_a_long_recording_as_pictures(folder):
+    record(folder, T0, 1800, frames=4000)
+    assert planned(folder).rows[0].becomes == "1 stack → an animation"  # (only when it is asked for)
+    plan = planned(folder, Options(make_pieces=True))
+    whole, pieces, film = plan.rows[0].pieces
+    n = pieces.count
+    assert n > 10 and plan.rows[0].becomes == f"{n} pieces → 1 derotated and an animation" and film.cut
+    assert pieces.what == "pieces" and pieces.needs == [whole] and pieces.title == f"{whole.title}, its {n} pieces"
+    assert pieces.bytes == n * 2 * 24 * 32 * 3 and pieces.seconds < whole.seconds
+    assert planned(folder, Options(make_pieces=True, make_pictures=False)).rows[0].becomes == f"{n} pieces → an animation"
+    # no more than have frames enough, as it is stacked
+    record(folder, T0 + 90000, 1800, frames=500)
+    assert planned(folder, Options(make_pieces=True)).rows[1].becomes.startswith("5 pieces → ")
+    # a long one among short ones
+    record(folder, T0 + 90000 + 1900, 60, frames=500)
+    assert planned(folder, Options(make_pieces=True)).rows[1].becomes.startswith("5 pieces → 2 stacks → ")
+
+
+def test_why_there_are_no_pieces(folder):
+    asked = Options(make_pieces=True)
+    record(folder / "Moon", T0, 1800, target="Moon", frames=4000)
+    needs = "Not here: it needs a recording of Jupiter, Saturn or Mars that lasts too long for the planet's rotation"
+    assert nothing_to_make(planned(folder, asked))["make_pieces"] == f"{needs}."
+    record(folder / "Jupiter", T0, 120, frames=4000)
+    said = nothing_to_make(planned(folder, asked))["make_pieces"]
+    assert said.startswith(f"{needs}: here more than ") and said.endswith(", and the longest lasts 2 min.")
+    assert "make_pieces" not in nothing_to_make(planned(folder))
+    record(folder / "Jupiter", T0 + 900, 1800, frames=150)
+    assert "too few frames" in nothing_to_make(planned(folder, asked))["make_pieces"]
+    record(folder / "Jupiter", T0 + 9000, 1800, frames=4000)
+    assert "make_pieces" not in nothing_to_make(planned(folder, asked))
+
+
 def test_a_recording_in_several_files_is_one_animation(folder):
     for k in range(3):
         record(folder, T0 + 300.1 * k, 300, frames=300, name=f"long-{k + 1}", Segment=k + 1)
@@ -262,19 +304,73 @@ def test_a_recording_in_several_files_is_one_animation(folder):
     assert [len(p.sources) for p in planned(folder).pieces if p.what == "animation"] == [10]
 
 
+def films(folder, **options) -> list[list[str]]:
+    """The recordings in each animation of the night."""
+    return [[i.path.stem for i in p.sources] for p in planned(folder, Options(**options)).pieces if p.what == "animation"]
+
+
+def test_two_recordings_are_enough_for_an_animation(folder):
+    a, b = (record(folder, T0 + 240 * k, frames=30).stem for k in range(2))
+    assert planned(folder).rows[0].becomes == "2 stacks → 1 derotated and an animation" and films(folder) == [[a, b]]
+    assert "make_animation" not in nothing_to_make(planned(folder)) and films(folder, make_animation=False) == []
+    # one much later is not turned as far as that: Jupiter shows another side by then
+    late = record(folder, T0 + 8000, frames=30).stem
+    assert films(folder) == [[a, b]]
+    # with one more beside it there are two animations
+    later = record(folder, T0 + 8240, frames=30).stem
+    assert films(folder) == [[a, b], [late, later]]
+
+
+def test_of_what_does_not_turn_it_takes_a_series(folder):
+    for k in range(9):
+        record(folder, T0 + 100 * k, 90, target="Moon", frames=30)
+    plan = planned(folder)
+    assert plan.rows[0].becomes == "9 stacks"
+    assert nothing_to_make(plan)["make_animation"] == \
+        "Not here: it needs 10 or more recordings of one object that does not turn, and the most is 9."
+    record(folder, T0 + 900, 90, target="Moon", frames=30)
+    assert planned(folder).rows[0].becomes == "10 stacks → an animation"
+
+
+def test_one_in_clouds_is_not_in_a_short_animation(folder):
+    a, b, c = (record(folder, T0 + 150 * k, 60, frames=30, level=20.0 if k == 1 else 100.0).stem for k in range(3))
+    assert films(folder) == [[a, c]]
+    (folder / f"{c}.ser").unlink()  # ... unless there would be none without it
+    assert films(folder) == [[a, b]]
+
+
+def test_a_few_long_recordings_have_an_animation_each_and_one_together(folder):
+    a, b = (record(folder, T0 + 1000 * k, 900, frames=600).stem for k in range(2))
+    pieces = [p for p in planned(folder).pieces if p.what == "animation"]
+    assert [(bool(p.cut), [i.path.stem for i in p.sources]) for p in pieces] == [(False, [a, b]), (True, [a]), (True, [b])]
+    # the files of a single long one are no animation of their own beside it
+    assert films(folder, make_long_animation=False) == [[a, b]]
+
+
+@pytest.mark.parametrize("recordings, between, fps, seconds", [(2, 3, 24, 1.0), (6, 3, 24, 1.0), (7, 3, 24, None), (2, 3, 5, None),
+                                                               (2, 0, 24, None)])
+def test_a_very_short_animation_is_made_longer(folder, fakes, recordings, between, fps, seconds):
+    """Two recordings with three pictures in between would be over in a fifth of a second."""
+    sequence(folder, recordings, frames=30)
+    run(folder, Options(page=False, make_derotated=False, anim_between=between, anim_fps=fps))
+    s = fakes.film_settings
+    assert fakes.films == [recordings] and (s.seconds, s.between, s.fps) == (seconds, between, fps)
+
+
 def test_why_nothing_is_made(folder):
     record(folder, T0, 1800, frames=1000)
     plan = planned(folder)
     assert nothing_to_make(plan) == {
         "make_derotated": "Not here: it needs 2 or more recordings of one planet. A single long one is derotated by itself.",
-        "make_animation": "Not here: it needs 10 or more recordings of one object, and the most is 1.",
+        "make_animation": "Not here: it needs 2 or more recordings of one planet, and the most is 1.",
         "make_colour": "Not here: it needs recordings of a planet through red, green and blue filters.",
         "make_mosaic": "Not here: it needs the tiles of a mosaic of the Moon or the Sun."}
     assert list(nothing_to_make(planned(folder, Options(make_animation=False, make_colour=False)))) == ["make_derotated",
                                                                                                         "make_mosaic"]
     record(folder, T0 + 9000, 120, frames=60)  # (too long after the first)
     said = nothing_to_make(planned(folder))
-    assert said["make_derotated"].endswith("made in the same way within 20 min.") and "the most is 2" in said["make_animation"]
+    assert said["make_derotated"].endswith("made in the same way within 20 min.")
+    assert said["make_animation"].endswith("2 or more recordings of one planet, made in the same way and no more than 82 min apart.")
     (folder / "empty").mkdir()
     assert not nothing_to_make(planned(folder / "empty"))
 
@@ -373,7 +469,7 @@ def test_colours_of_what_does_not_turn_stay_apart(folder):
 
 def test_what_cannot_be_put_together(folder):
     for k in range(3):
-        record(folder / "a", T0 + 3600 * k, target="Jupiter", frames=30)  # too far apart
+        record(folder / "a", T0 + 7200 * k, target="Jupiter", frames=30)  # too far apart
         record(folder / "b", T0 + 40000 + 100 * k, 90, target="Moon", frames=30)  # the Moon does not turn
         record(folder / "c", T0 + 80000 + 100 * k, 90, txt=False, log=False, name=f"x{k}", frames=30)  # nobody knows what it is
     assert [r.becomes for r in planned(folder).rows] == ["3 stacks"] * 3
@@ -391,7 +487,7 @@ def test_the_date_of_a_file_is_no_time_to_turn_by(folder):
     assert [i.meta.get_value("time_from") for i in night.recordings] == ["file's date"] * 3
     assert rows(make_plan(night, Options(page=False))) == {"Jupiter": "3 stacks"}
     said = {i.path: {"mid": T0 + 300 * k} for k, i in enumerate(night.recordings)}  # the user says when: now they are turned
-    assert rows(make_plan(night, Options(page=False, said=said))) == {"Jupiter": "3 stacks → 1 derotated"}
+    assert rows(make_plan(night, Options(page=False, said=said))) == {"Jupiter": "3 stacks → 1 derotated and an animation"}
 
 
 def test_clouds_and_very_poor_seeing_are_not_added_up(folder):
@@ -401,7 +497,7 @@ def test_clouds_and_very_poor_seeing_are_not_added_up(folder):
         record(folder, T0 + 150 * k, 60, frames=30, Seeing_arcsec=f"{s}", level=20.0 if k == 1 else 100.0)
     plan = planned(folder)
     [together] = [p for p in plan.rows[0].pieces if p.what == "derotated"]
-    assert plan.rows[0].becomes == "6 stacks → 1 derotated"
+    assert plan.rows[0].becomes == "6 stacks → 1 derotated and an animation"
     used = [i.path.name for i in together.sources]
     items = plan.rows[0].items
     assert items[1].has("clouds") and used == [items[k].path.name for k in (0, 2, 4, 5)] and "4 together" in together.title
@@ -444,7 +540,7 @@ def test_what_the_window_made_of_several_is_not_made_again(folder, fakes):
     by_hand = [p for p in plan.pieces if p.what in ("derotated", "mosaic")]
     assert [p.state for p in by_hand] == ["before", "before"] and all(set(p.files) == {"project", "picture"} for p in by_hand)
     report = run_plan(plan, recording_now=lambda: False)
-    assert not report.failed and fakes.joined == [] and fakes.films == [] and all(p in report.before for p in by_hand)
+    assert not report.failed and fakes.joined == [] and fakes.films == [3] and all(p in report.before for p in by_hand)
     os.utime(paths[0], (time.time() + 60,) * 2)  # one of the recordings is newer than the picture: that one is not it
     assert [p.state for p in planned(folder).pieces if p.what == "derotated"] == ["waiting"]
 
@@ -461,12 +557,11 @@ def test_the_page_counts_what_there_is_to_see(folder, fakes, tmp_path):
     text = re.sub(r"<[^>]+>", " ", report.page.read_text(encoding="utf-8").split("</h1>")[1].split("</p>")[0])
     # 4 of Jupiter, their derotated one and the mosaic; the three tiles are no pictures. Four were made before the stop
     assert sum("picture" in p.files for p in plan.pieces if p.files) == 6 and len(report.made) < 9
-    assert "6 pictures, " in text and "of them made in this run" in text and "9 pictures" not in text
+    assert "6 pictures and an animation, " in text and "of them made in this run" in text and "9 pictures" not in text
 
 
 def test_a_long_recording_is_told_about(folder, fakes, monkeypatch):
     """Stacked in pieces, or smeared because it could not be turned: said when it is done, and on the page."""
-    from planetary_stacker import long
     cut = f"{long.smeared(1800, 112)}{long.MADE}17 pieces, which were turned to its middle and added up"
     smeared = f"{long.smeared(1800, 112)}. Its pieces could not be turned"
     for name, notes, info in (("Pieces", [cut], {}), ("Smeared", [], {"smeared": smeared})):
@@ -503,7 +598,7 @@ def test_other_scales_are_not_mixed(folder):
     for k in range(4):
         record(folder, T0 + 200 * k, 90, ImageScale_arcsec_px=4.0 if k % 2 else 8.0, frames=30)  # (small: not cut off)
     plan = planned(folder)
-    assert plan.rows[0].becomes == "4 stacks → 2 derotated"
+    assert plan.rows[0].becomes == "4 stacks → 2 derotated and 2 animations"
     assert len({p.look for p in plan.rows[0].pieces if p.what == "picture"}) == 2
 
 
@@ -546,12 +641,12 @@ def test_the_whole_night(folder, fakes):
     report, events = run(folder, Options())
     assert not report.failed and not report.left_out and not report.stopped and not report.halted
     assert len(fakes.stacked) == 12 + 17 + 5 + 6
-    assert fakes.films == [17, 12]  # (the first try of the clouded tile is not stacked)
+    assert fakes.films == [5, 17, 12, 2]  # (the first try of the clouded tile is not stacked)
     assert fakes.joined.count(["B", "G", "R"]) == 2
     assert sorted(j for j in fakes.joined if isinstance(j, int)) == [2, 4, 4, 4, 5]
     out = folder / "Jupiter/2026-12-26/stacked"
     assert len(list(out.glob("*-Jupiter.png"))) == 12 and len(list(out.glob("*-derotated.stacker"))) == 3
-    assert (out / "film2.gif").exists()
+    assert (out / "film3.gif").exists()
     assert not list(folder.rglob("*.part")) and not list(folder.rglob(WORK)) and not list(folder.rglob(LOCK))
     assert events[-1].kind == "end" and "finished" in str(events[-1]) and all(str(e) for e in events)
     at = [e.at for e in events]
@@ -559,7 +654,7 @@ def test_the_whole_night(folder, fakes):
     n = scan_folder(folder)
     assert all(len(i.finished) == 1 for i in n.lights if "Jupiter" in i.name)
     page = report.page.read_text(encoding="utf-8")
-    assert page.count("<img ") == (12 + 3 + 1) + (5 + 1) + (6 + 2 + 1) and "The night of 2026-12-26" in page
+    assert page.count("<img ") == (12 + 3 + 1) + (5 + 1 + 1) + (6 + 2 + 1 + 1) and "The night of 2026-12-26" in page
     assert str(folder) not in page
 
 
@@ -571,11 +666,11 @@ def test_finished_work_is_not_done_again(folder, fakes):
     plan = planned(folder)
     assert all(p.state == "before" for p in plan.pieces) and "made already" in plan.as_text() and plan.seconds == 0
     report, events = run(folder)
-    assert len(fakes.stacked) == 4 and not report.made and len(report.before) == 5 and sorted(folder.rglob("*")) == files
+    assert len(fakes.stacked) == 4 and not report.made and len(report.before) == 6 and sorted(folder.rglob("*")) == files
     # one new recording: only that, and what it belongs to
     record(folder, T0 + 960, frames=30, Seeing_arcsec=1.0)
     report, _ = run(folder)
-    assert len(fakes.stacked) == 5 and fakes.joined == [4, 5] and len(report.made) == 2
+    assert len(fakes.stacked) == 5 and fakes.joined == [4, 5] and fakes.films == [4, 5] and len(report.made) == 3
     # another recipe or other files to keep: all of it
     run(folder, Options(keep="pictures", page=False))
     assert len(fakes.stacked) == 10
@@ -598,7 +693,7 @@ def test_one_failed_file_does_not_stop_the_rest(folder, fakes):
     report, events = run(folder)
     assert [p.problem for p in report.failed] == ["Not one frame shows a planet",
                                                   "An error inside the program (RuntimeError: oops)"]
-    assert fakes.joined == [3] and len(report.made) == 4 and "2 failed" in report.as_text()
+    assert fakes.joined == [3] and len(report.made) == 5 and "2 failed" in report.as_text()
     assert paths[1].stem[11:13] in report.as_text()
     assert [e.kind for e in events].count("failed") == 2
     fakes.bad = {}
@@ -647,7 +742,7 @@ def test_the_ai_sets_the_controls_of_a_night(folder, fakes, monkeypatch):
         return Picture(stack.image, new, detail_arcsec=0.5), ai.Advice(new, start, 3.0, moves or {"strength": 0.2}, [])
     monkeypatch.setattr(pipeline, "finish_with_ai", finish_with_ai)
     sequence(folder, 3)
-    options = Options(ai=True, page=False, make_derotated=False)
+    options = Options(ai=True, page=False, make_derotated=False, make_animation=False)
     report, _ = run(folder, options)
     assert len(report.made) == 3 and not fakes.finished
     assert [m for _, m in asked] == [None, {"strength": 0.2}, {"strength": 0.2}]
@@ -670,7 +765,7 @@ def test_the_ai_and_what_it_does_not_know(folder, fakes, monkeypatch):
     monkeypatch.setattr(pipeline, "finish_with_ai", lambda *_a, **_k: pytest.fail("asked all the same"))
     monkeypatch.setattr("planetary_stacker.finish.ai.can_say", lambda _s: "It has not learned the Sun yet.")
     sequence(folder, 2)
-    report, _ = run(folder, Options(ai=True, page=False, make_derotated=False))
+    report, _ = run(folder, Options(ai=True, page=False, make_derotated=False, make_animation=False))
     assert len(report.made) == 2 and not report.failed and len(fakes.finished) == 2
     assert all("It has not learned the Sun yet. Finished as the recipe says." in p.notes for p in report.made)
 
@@ -706,7 +801,7 @@ def test_which_way_it_turns_is_found_where_it_is_not_known(folder, fakes, monkey
     make = fakes.stack
     monkeypatch.setattr(fakes, "stack", lambda *a: replace(make(*a), info={"outline": {"turn_known": False}}))
     report, _ = run(folder)
-    assert asked == [3] and "It turns to the left." in report.made[-1].notes
+    assert asked == [3] and "It turns to the left." in report.made[-2].notes
 
 
 def test_a_part_of_the_program_that_is_missing(folder, fakes, monkeypatch):
@@ -791,6 +886,114 @@ def test_stopped_in_the_middle_and_started_again(folder, fakes):
     assert len(fakes.stacked) == 3 + 4 and len(report.before) == 2 and fakes.joined == [3, 3]
 
 
+PIECES = Options(make_pieces=True, make_long_animation=False, page=False)
+
+
+@pytest.mark.parametrize("keep", ["stacks", "pictures"])
+def test_the_pictures_of_the_pieces_are_made_from_the_finished_stack(folder, fakes, keep):
+    path = record(folder, T0, 1800, frames=4000)
+    out, fakes.pieces = folder / "stacked", 5
+    asked = replace(PIECES, keep=keep)
+    if keep == "stacks":
+        run(folder, replace(asked, make_pieces=False))  # ticked later: nothing is stacked again
+    report, events = run(folder, asked)
+    pieces = report.made[-1]
+    assert pieces.what == "pieces" and not report.failed and fakes.stacked == [path.name]
+    files = sorted((out / f"{path.stem}-pieces").iterdir())
+    assert [f.name.partition("-Jupiter-")[2] for f in files] == [f"piece-0{k}.png" for k in range(1, 6)]
+    assert list(pieces.files.values()) == files and pieces.pictures[1][1] == files[1]
+    at = [sum(int(t) * k for t, k in zip(when.split(":"), (3600, 60, 1))) for when in pieces.files]
+    assert [b - a for a, b in zip(at, at[1:])] == [100] * 4
+    assert "5 pictures in the folder" in str(events[-2]) and "0.50″ to 0.50″" in pieces.notes[0]
+    # in the colours of the whole, each with its own light and blur
+    assert all(s.balance == [1, 1, 1] and s.white is None and s.psf_fwhm is None for s in fakes.finished[-5:])
+    assert not (out / WORK).exists() and len(list(out.glob("*.stacker"))) == (keep == "stacks")
+    # nothing is done twice; they are made again beside the others when they are gone
+    assert not run(folder, asked)[0].made
+    if keep == "stacks":
+        (files[0].parent / "holiday.png").write_bytes(b"somebody else's")
+        for f in files:
+            f.unlink()
+        assert [p.what for p in run(folder, asked)[0].made] == ["pieces"] and len(fakes.stacked) == 1
+        assert len(list((out / f"{path.stem}-pieces_2").iterdir())) == 5
+
+
+def test_a_stack_from_before_the_pieces_were_kept(folder, fakes, monkeypatch):
+    """It is stacked again, once: the older one stays."""
+    record(folder, T0, 1800, frames=4000)
+    out, fakes.pieces = folder / "stacked", 4
+    with monkeypatch.context() as m:
+        m.setattr(Singles, "write", lambda self, z: None)
+        run(folder, replace(PIECES, make_pieces=False))
+    assert [p.state for p in planned(folder, PIECES).pieces] == ["waiting", "waiting"]
+    report, _ = run(folder, PIECES)
+    assert [p.what for p in report.made] == ["picture", "pieces"] and len(fakes.stacked) == 2
+    assert len(list(out.glob("*.stacker"))) == 2 and len(report.made[1].files) == 4
+    assert not run(folder, PIECES)[0].made and len(fakes.stacked) == 2
+
+
+def test_a_stack_made_by_hand_from_before_the_pieces_were_kept(folder, fakes, monkeypatch):
+    from planetary_stacker.gui import backend
+    from planetary_stacker.gui.settings import Settings
+    path = record(folder, T0, 1800, frames=4000)
+    out, fakes.pieces = folder / "stacked", 4
+    out.mkdir()
+    stack, _notes = fakes.stack_file(path, None, Job())
+    recipe = recipe_of(scan_folder(folder).recordings[0])
+    wanted = Settings(make_pieces=True, make_long_animation=False)
+    with monkeypatch.context() as m:
+        m.setattr(Singles, "write", lambda self, z: None)
+        pipeline.save_project(out / "mine.stacker", stack, recipe, [path])
+    plan = backend.make_plan(scan_folder(folder), wanted)
+    assert [p.state for p in plan.pieces] == ["before", "waiting"]
+    report = backend.run_plan(plan, Job(), lambda e: None)
+    assert [p.what for p in report.made] == ["picture", "pieces"] and (out / "mine.stacker").exists()
+    assert not backend.run_plan(backend.make_plan(scan_folder(folder), wanted), Job(), lambda e: None).made
+
+
+def test_a_long_recording_that_could_not_be_cut(folder, fakes):
+    """Clouds, or no outline: it is stacked in one go. That is said, and it is not stacked again and again."""
+    record(folder, T0, 1800, frames=4000)
+    report, events = run(folder, PIECES)
+    assert [p.what for p in report.made] == ["picture"] and [p.what for p in report.left_out] == ["pieces"]
+    assert any("left out. The recording was stacked in one go" in str(e) for e in events)
+    assert not run(folder, PIECES)[0].made and len(fakes.stacked) == 1
+    fakes.bad["2"] = ValueError("clouds")
+    record(folder / "2", T0, 1800, frames=4000, name="other-2")
+    report, _ = run(folder / "2", PIECES)
+    assert [p.problem for p in report.left_out] == ["Its recording could not be stacked"]
+
+
+def test_stopped_or_killed_between_two_pieces(folder, fakes):
+    path = record(folder, T0, 1800, frames=4000)
+    there, fakes.pieces, job = folder / "stacked" / f"{path.stem}-pieces", 8, Job()
+    fakes.on_finish = lambda: job.stop() if len(fakes.finished) == 6 else None
+    assert run(folder, PIECES, job=job)[0].stopped and not there.exists()
+
+    def crash():
+        if len(list(there.glob("*.png"))) >= 2:
+            (there / ".x-piece-03.png.4711-12.part").write_bytes(b"half")
+            raise PowerCut
+
+    fakes.on_finish = crash
+    with pytest.raises(PowerCut):
+        run_plan(planned(folder, PIECES), recording_now=lambda: False)
+    assert len(list(there.glob("*.png"))) >= 2
+    fakes.on_finish = lambda: None
+    report, _ = run(folder, PIECES)
+    assert [p.what for p in report.made] == ["pieces"] and len(fakes.stacked) == 1
+    assert len(list(there.iterdir())) == 8 and not list(there.parent.glob("*pieces_2"))
+
+
+def test_the_pieces_on_the_page_about_the_night(folder, fakes):
+    record(folder, T0, 1800, frames=4000)
+    fakes.pieces = 5
+    report, _ = run(folder, replace(PIECES, page=True))
+    page = report.page.read_text(encoding="utf-8")
+    assert page.count("<img ") == 1 + 5 and "6 pictures, made in " in page and ", its " in page
+    assert all(f"<figcaption>{when}</figcaption>" in page for when in report.made[-1].files)
+
+
 def test_after_a_crash_half_files_are_cleaned_up(folder, fakes):
     paths = sequence(folder, 3, frames=30)
     out = folder / "stacked"
@@ -817,7 +1020,7 @@ def test_after_a_crash_half_files_are_cleaned_up(folder, fakes):
     report, _ = run(folder)
     assert len(list(out.glob("*.part"))) == 2 and (out / "somebody-elses.part").exists()
     assert (folder / ".recording-5.ser.part").exists()
-    assert len(report.made) == 3 and len(report.before) == 1 and len(fakes.stacked) == 4 and paths[0].exists()
+    assert len(report.made) == 4 and len(report.before) == 1 and len(fakes.stacked) == 4 and paths[0].exists()
 
 
 class PowerCut(BaseException):
@@ -845,7 +1048,7 @@ def test_killed_while_saving_leaves_nothing_twice(folder, fakes, monkeypatch):
     (folder / ".recording-5.ser.part").write_bytes(b"the imager's")
     monkeypatch.setattr(pipeline, "write_results", real)
     report, _ = run(folder)
-    assert len(report.made) == 3 and len(report.before) == 1
+    assert len(report.made) == 4 and len(report.before) == 1
     assert len(list(out.glob("*.png"))) == 3 + 1 + 1 and not list(out.glob("*_2*")) and not list(out.glob(".*.part"))
     assert (out / "holiday.png").exists() and (folder / ".recording-5.ser.part").exists()
 
@@ -904,7 +1107,7 @@ def test_two_programs_in_one_folder(folder, fakes):
     assert "Another Planetary Stacker" in report.halted and not report.made
     assert sum("Another Planetary Stacker" in line for e in _ for line in str(e).splitlines()) == 1  # said once
     other.close()
-    assert len(run(folder)[0].made) == 3
+    assert len(run(folder)[0].made) == 4
 
 
 def test_a_full_disk_ends_it(folder, fakes, monkeypatch):
@@ -984,7 +1187,7 @@ def test_the_speed_is_remembered(folder, fakes, tmp_path):
     fakes.on_stack = lambda path: time.sleep(0.05)
     run_plan(first, speeds=speeds, recording_now=lambda: False)
     again = Speeds(tmp_path / "speed.json")
-    assert again.measured and again.per_unit.keys() == {"picture", "derotated"}
+    assert again.measured and again.per_unit.keys() == {"picture", "derotated", "animation"}
     assert not any("guess" in t for t in make_plan(scan_folder(folder), speeds=again).notes)
 
 
@@ -1057,15 +1260,22 @@ def test_groups_wait_until_they_are_complete(folder):
         record(folder, t + 240 * k, Sequence=f"{k + 1}/4", SequenceStart_UTC=iso(t), SequenceInterval_s="240", frames=30)
     w = Watcher(folder, Options(page=False), clock=lambda: now[0])
     plan, _ = w.look()
-    assert [(p.what, bool(p.waits)) for p in plan.pieces] == [("picture", False)] * 3 + [("derotated", True)]
+    assert [(p.what, bool(p.waits)) for p in plan.pieces] == [("picture", False)] * 3 + [("derotated", True), ("animation", True)]
     record(folder, t + 720, Sequence="4/4", SequenceStart_UTC=iso(t), SequenceInterval_s="240", frames=30)
     plan, _ = w.look()
-    assert [bool(p.waits) for p in plan.pieces] == [False] * 5  # all of the sequence is there
+    assert [bool(p.waits) for p in plan.pieces] == [False] * 6  # all of the sequence is there
     record(folder, t + 960, frames=30)
     plan, _ = w.look()
     assert plan.pieces[-1].waits
     now[0] += 700
     assert not w.look()[0].pieces[-1].waits  # and nothing came for ten minutes
+
+
+def test_the_pieces_of_one_recording_wait_for_nothing_more(folder):
+    record(folder, T0, 1800, frames=4000)
+    w = Watcher(folder, Options(make_pieces=True), clock=lambda: T0 + 1900)
+    pieces = w.look()[0].rows[0].pieces
+    assert {p.what: bool(p.waits) for p in pieces} == {"picture": False, "pieces": False, "animation": True}
 
 
 def test_the_animation_of_one_recording_waits_for_what_may_still_come(folder):
@@ -1266,7 +1476,7 @@ def test_a_flat_that_comes_later_makes_only_its_recordings_again(folder, fakes):
     n = scan_folder(folder)
     assert [i.uses for i in n.lights] == [{"flat": flat}, {"flat": flat}, {}]  # (Mars was taken at another gain)
     plan = planned(folder)
-    assert [p.state for r in plan.rows for p in r.pieces] == ["waiting"] * 3 + ["before"]  # both, and what was made from them
+    assert [p.state for r in plan.rows for p in r.pieces] == ["waiting"] * 4 + ["before"]  # both, and what was made from them
     fakes.stacked.clear()
     run_plan(plan)
     assert sorted(fakes.stacked) == sorted([a.name, b.name])

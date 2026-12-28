@@ -26,6 +26,7 @@ from ..geometry.limb import LimbModel, fit_limb_model, flatten
 from ..geometry.planet import PlanetView
 
 TURNS = ("jupiter", "saturn", "mars", "uranus", "neptune")  # their surface is seen and its rotation is known
+FARTHEST = 50.0  # degrees it may turn between two recordings: more is not filled in
 SURFACES = ("moon", "sun")
 CUBIC, LINEAR = cv2.INTER_CUBIC, cv2.INTER_LINEAR
 

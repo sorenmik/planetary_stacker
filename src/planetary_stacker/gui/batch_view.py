@@ -16,11 +16,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..long import turned
+from .backend import piece_number
 from .widgets import BAD_RED, OK_GREEN, note, style, tip
 
 HEADS = ("", "", "Object", "Time (UTC)", "Recorded", "Size", "Becomes", "Takes about", "Progress")
 ON, THUMB, OBJECT, TIME, RECORDED, SIZE, BECOMES, TAKES, PROGRESS = range(9)
 SMALL = 112  # px: a finished picture
+MOST = 60  # so many of them are shown, the last ones
 
 
 def pixmap(img: np.ndarray, side: int, dpr: float = 1.0) -> QPixmap:
@@ -311,23 +314,29 @@ class BatchView(QWidget):
 
     def _show_finished(self) -> None:
         r = self._row()
-        done = [p for p in r.pieces if p.state in ("done", "before") and (p.files.get("picture") or p.files.get("animation"))
+        done = [p for p in r.pieces if p.state in ("done", "before") and (p.pictures or p.files.get("animation"))
                 ] if r is not None else []
-        done.sort(key=lambda p: (p.what != "picture", p.sources[0].start or 0.0))
-        done = done[-40:]
+        # (first the single ones, then what was made from several of them; the pieces of a recording are its first)
+        done.sort(key=lambda p: (p.what not in ("pieces", "picture"), p.sources[0].start or 0.0, p.what != "pieces"))
         self.done_head.setText(f"{r.name.upper()}: FINISHED SO FAR" if r is not None else "")
         for w in (self.done_head, self.scroll):
             w.setVisible(bool(done))
         from ..night.items import utc_hm
 
-        items = []
+        there: list[tuple[Path, str]] = []
         for p in done:
-            film = p.files.get("animation")
-            f = str(film or p.files["picture"])
+            if film := p.files.get("animation"):
+                there.append((film, "▶ animation"))
+            for when, f in p.pictures:
+                n = piece_number(f)
+                there.append((f, f"piece {n + 1} · {when[:5]}" if n is not None else p.what if p.what != "picture" else
+                              f"{utc_hm(p.sources[0].mid)}{' derotated' if turned(p.notes) else ''}"))
+        items = []
+        for path, text in there[-MOST:]:
+            f = str(path)
             if f not in self.pictures:
-                self.pictures[f] = self._load_film(film) if film else self._load(p.files["picture"])
-            items.append((f, utc_hm(p.sources[0].mid) if p.what == "picture" else "▶ animation" if film else p.what,
-                          self.pictures[f]))
+                self.pictures[f] = self._load_film(path) if text.startswith("▶") else self._load(path)
+            items.append((f, text, self.pictures[f]))
         if items != self.finished.items:
             self.finished.set_items(items)
             bar = self.scroll.horizontalScrollBar()

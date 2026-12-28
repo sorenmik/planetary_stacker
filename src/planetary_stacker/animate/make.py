@@ -28,13 +28,12 @@ from ..jobs import Job
 from ..model import FinishSettings, Meta, Outline, Picture, Stack
 from . import choose, save, text
 from .paint import Painter
-from .shots import SURFACES, TURNS, Canvas, Shelf, Shot, fit_light, without_fringe
+from .shots import FARTHEST, SURFACES, TURNS, Canvas, Shelf, Shot, fit_light, without_fringe
 from .steady import MOON_CLIMB, Steadied, steady
 from .surface import SunLook, hold_still
 
 ENDS = ("back", "again", "pause")
 UPS = ("north", "pole", "recorded")
-FARTHEST = 50.0  # degrees the planet may turn between two recordings: more is not filled in
 WORKERS = max(2, min(4, (os.cpu_count() or 4) // 3))
 
 

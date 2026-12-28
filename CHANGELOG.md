@@ -28,9 +28,11 @@ The first version. In development; not yet compared with other programs on the s
   the planet's rotation is cut into pieces by itself, which are turned and added up.
 * Mosaics of the Moon and the Sun; crater names; white light and H-alpha.
 * Animations as GIF, WebP, APNG, MP4, WebM or single pictures, of many recordings or of one long one.
-* A whole night in one go, with a page about it, and with an animation even when there is only one long recording. The *Batch* tab says
-  what is missing for the things a night cannot have.
+* A whole night in one go, with a page about it, and with an animation from two recordings of a planet on, or from one long one. The
+  *Batch* tab says what is missing for the things a night cannot have. If you like, also with a picture of every piece that a long
+  recording was stacked in.
 * A slider under the picture goes through the frames of the recording. On the *Derotate* tab it goes through the single stacks that
-  the picture was added up from: the pieces of a long recording, or the recordings.
+  the picture was added up from: the pieces of a long recording, or the recordings. The lines of latitude and longitude and the axis
+  over the planet can be switched off there.
 * Finished pictures and animations of a batch are looked at in a window of the program. The *Animate* tab plays saved animations too.
 * Live stacking while recording; recipes; a command line; a simulated night to try it.

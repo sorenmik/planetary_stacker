@@ -1,7 +1,9 @@
 """Why nothing comes of something that is ticked under "What to make": a night often has not the recordings for all of it."""
 from __future__ import annotations
 
-from .plan import ANIMATE, LONG_S, TOGETHER_ELSE_S, TOGETHER_S, Plan, Row, _lasts, _steps, _timed, _turns, no_film, whole_recordings
+from ..long import START, TURNING, limit_s
+from .plan import (ANIMATE, LONG_S, SERIES, TOGETHER_ELSE_S, TOGETHER_S, Plan, Row, _lasts, _steps, _timed, _turns, film_gap_s,
+                   no_film, whole_recordings)
 
 
 def nothing_to_make(plan: Plan) -> dict[str, str]:
@@ -15,6 +17,7 @@ def nothing_to_make(plan: Plan) -> dict[str, str]:
     # (stacks that are only needed on the way to something else are no pictures)
     made |= {"make_pictures"} if any(p.what == "picture" and p.keep and not p.tile for r in plan.rows for p in r.pieces) else set()
     why = {"make_pictures": lambda: "the recordings here are all tiles of a mosaic",
+           "make_pieces": lambda: _pieces(alone),
            "make_derotated": lambda: _derotated(alone, plan), "make_animation": lambda: _animation(alone, plan),
            "make_long_animation": lambda: _long(alone, plan),
            "make_colour": lambda: "it needs recordings of a planet through red, green and blue filters",
@@ -30,6 +33,18 @@ def _times_known(rows: list[Row], plan: Plan, least: int) -> bool:
     return any(sum(_timed(i, plan.options) for i in r.items) >= least for r in rows)
 
 
+def _pieces(rows: list[Row]) -> str:
+    needs = "it needs a recording of Jupiter, Saturn or Mars that lasts too long for the planet's rotation"
+    limits = [(i.seconds or 0.0, START * t) for r in rows for i in r.items
+              if i.object in TURNING and (t := limit_s(i.meta, i.object, i.mid))]
+    if not limits:
+        return needs
+    longest, limit = max(limits)
+    if longest <= limit:
+        return f"{needs}: here more than {_steps(limit)}, and the longest lasts {_steps(longest)}"
+    return "the long recordings here have too few frames to be stacked in pieces, or the recipe says not to"
+
+
 def _derotated(rows: list[Row], plan: Plan) -> str:
     planets = [r for r in rows if _turns(r.object)]
     if not planets:
@@ -43,12 +58,18 @@ def _derotated(rows: list[Row], plan: Plan) -> str:
 
 
 def _animation(rows: list[Row], plan: Plan) -> str:
+    gaps = {id(r): film_gap_s(r.object, r.start) for r in rows}
+    turning = [r for r in rows if gaps[id(r)] is not None]
+    rows, least, what = (turning, ANIMATE, "one planet") if turning else (rows, SERIES, "one object that does not turn")
     most = _most(rows)
-    if most < ANIMATE:
-        return f"it needs {ANIMATE} or more recordings of one object, and the most is {most}"
-    if not _times_known(rows, plan, ANIMATE):
+    if most < least:
+        return f"it needs {least} or more recordings of {what}, and the most is {most}"
+    if not _times_known(rows, plan, least):
         return "it is not known when the recordings were made"
-    return f"it needs {ANIMATE} or more recordings of one object, made in the same way one after the other"
+    if not turning:
+        return f"it needs {least} or more recordings of {what}, made in the same way one after the other"
+    longest = max(gaps[id(r)] for r in rows if len(r.items) >= least)
+    return f"it needs {least} or more recordings of {what}, made in the same way and no more than {_steps(longest)} apart"
 
 
 def _long(rows: list[Row], plan: Plan) -> str:

@@ -24,6 +24,7 @@ from ..jobs import Job, Stopped
 log = logging.getLogger(__name__)
 
 POLL_MS = 100  # how often the window looks how far the work is
+AHEAD = 4  # threads for what is made ready beside everything else
 
 
 class PlainError(Exception):
@@ -190,6 +191,7 @@ class Work(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._long, self._quick, self._beside = (_Lane(self, name) for name in ("work", "preview", "live"))
+        self._ahead = [_Lane(self, "ahead") for _ in range(AHEAD)]
         self._hand.connect(self._take, Qt.ConnectionType.QueuedConnection)  # (never in the middle of a click)
         self._closed = False
         self._open = 0  # begun or waiting, and their results not taken yet
@@ -213,6 +215,19 @@ class Work(QObject):
         t = self._task(title, run, done, failed, None, key, True, "")
         self._quick.put(t, instead=True, patience_s=patience_s)
         return t
+
+    def ahead(self, key: str, run: Callable[[Job], Any], done=None, failed=None, ended=None) -> bool:
+        """Something that will be wanted soon, made ready beside everything else, several at a time. False: there is no room now.
+        One that runs is not stopped when something else is wanted."""
+        lane = next((x for x in self._ahead if not x.tasks()), None)
+        if lane is None:
+            return False
+        lane.put(self._task("", run, done, failed, ended, key, True, ""))
+        return True
+
+    def stop_ahead(self, which: Callable[[str], bool] = lambda _key: True) -> None:
+        for lane in self._ahead:
+            lane.stop(lambda t: which(t.key))
 
     def beside(self, title: str, run: Callable[[Job], Any], done=None, failed=None, ended=None) -> Task:
         """What goes on for hours beside everything else, until `stop_beside`: the live picture. One at a time."""
@@ -256,7 +271,7 @@ class Work(QObject):
         """The window closes: stop everything, and wait for the threads to end."""
         self._closed = True
         self._poll.stop()
-        lanes = self._long, self._quick, self._beside
+        lanes = self._long, self._quick, self._beside, *self._ahead
         for lane in lanes:
             lane.close()
         end = time.monotonic() + wait_s

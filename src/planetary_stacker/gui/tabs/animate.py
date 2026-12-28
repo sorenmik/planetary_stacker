@@ -296,7 +296,8 @@ class AnimateTab(Tab):
             now = backend.film_settings(self.settings)
             if not getattr(film, "cut", False):  # (it has no pieces)
                 now = replace(now, piece=old.piece, every=old.every)
-            return replace(now, fps=old.fps, end=old.end, format=old.format) != old
+            # (seconds: the batch has made a very short one longer)
+            return replace(now, fps=old.fps, end=old.end, format=old.format, seconds=old.seconds) != old
         except (backend.PlainError, TypeError, ValueError):
             return False
 

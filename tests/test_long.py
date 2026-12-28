@@ -205,3 +205,38 @@ def test_a_recipe_saved_before_there_was_auto_gets_it(tmp_path):
     assert store.get("Mine").stack == StackSettings(percent=30.0)
     store.save(Recipe("Off", "jupiter", stack=StackSettings(derotate="off")))  # said on purpose now: it stays
     assert store.get("Off").stack.derotate == "off"
+
+
+# --- in a batch -------------------------------------------------------------------------------------------------------
+
+
+def test_a_batch_makes_a_picture_of_each_piece(twenty_minutes, tmp_path, monkeypatch):
+    """From the file to the pictures, with nothing left out."""
+    from planetary_imager.capture.naming import write_sidecar
+    from planetary_imager.imaging.ser import SerWriter
+
+    from planetary_stacker.night.batch import run_plan
+    from planetary_stacker.night.plan import Options, make_plan
+    from planetary_stacker.night.scan import scan_folder
+    monkeypatch.setenv("PLANETARY_STACKER_DIR", str(tmp_path / "user"))
+    rec, path = twenty_minutes, tmp_path / "night" / "long.ser"
+    path.parent.mkdir()
+    with SerWriter(path, rec.width, rec.height, "MONO", 16, instrument="ZWO ASI290MM", telescope="C11") as w:
+        for i in range(rec.n):
+            w.write(rec.raw(i), float(rec.times[i]))
+    write_sidecar(path.with_suffix(".txt"), {"Object": "jupiter", "Target": "Jupiter", "Sensor": "mono", "Telescope": "C11"})
+    said = {"object": "jupiter", "scale": 0.5, "north_deg": 20.0, "mirrored": False}
+    options = Options(make_pieces=True, page=False, said={path: said})
+    plan = make_plan(scan_folder(path.parent), options)
+    assert plan.rows[0].becomes == "5 pieces → 1 derotated"
+    report = run_plan(plan, recording_now=lambda: False)
+    assert [p.what for p in report.made] == ["picture", "pieces"], [p.problem for p in report.failed + report.left_out]
+    whole, pieces = report.made
+    stack = pipeline.open_project(whole.project)[0]
+    times = [stack.singles.load(k).time for k in range(len(stack.singles))]
+    assert len(pieces.files) == stack.info["pieces"] == 5 and long.turned(whole.notes)
+    pictures = [cv2.imread(str(f), cv2.IMREAD_UNCHANGED) for f in pieces.files.values()]
+    assert all(p.dtype == np.uint16 and p.shape[:2] == stack.image.shape[:2] and p.max() > 20000 for p in pictures)
+    assert all(np.abs(a.astype(int) - b).max() > 1000 for a, b in zip(pictures, pictures[1:]))  # (it has turned in between)
+    assert times == sorted(times) and list(pieces.files) == sorted(pieces.files)
+    assert not run_plan(make_plan(scan_folder(path.parent), options), recording_now=lambda: False).made

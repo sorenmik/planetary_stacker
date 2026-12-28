@@ -809,12 +809,15 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def project_of(path: Path) -> Path | None:
-        """The stack that a finished picture was made of, when it lies beside it."""
-        beside = (path.with_suffix(backend.PROJECT), path.with_name(path.name.split(".")[0] + backend.PROJECT))
+        """The stack that a finished picture was made of, when it lies beside it. That of a piece lies beside its folder."""
+        beside = [path.with_suffix(backend.PROJECT), path.with_name(path.name.split(".")[0] + backend.PROJECT)]
+        if backend.piece_number(path) is not None:
+            beside = [path.parent.with_name(path.parent.name.rpartition(backend.PIECES)[0] + backend.PROJECT)]
         return next((p for p in beside if p.is_file()), None) if path.suffix.lower() in (".png", ".tif", ".tiff", ".jpg") else None
 
     def work_on(self, path: Path) -> None:
-        """A finished picture, to change it on the Sharpen tab; an animation, on the Animate tab."""
+        """A finished picture, to change it on the Sharpen tab; the piece of a recording, on the Derotate tab; an animation, on
+        the Animate tab."""
         project = self.project_of(path)
         if project is None:
             thing = next((t for t in self.session.made_things() if t.file == path), None)
@@ -822,10 +825,15 @@ class MainWindow(QMainWindow):
                 self._play_film(thing)
             return
         key = next((k for k, p in self.session.pieces.items() if project in p.finished_files or p.project == project), "")
-        if self.tab is self.batch:
+        piece = backend.piece_number(path)
+        if piece is not None:
+            self.singles.show_when_open(project, piece)
+            self.show_tab(self.derotate)
+        elif self.tab is self.batch:
             self.show_tab(self.sharpen)  # (the Batch tab has its table where the picture is)
         if key:
             self.session.show(key)
+            self.singles.show_bar()  # (it may be there already)
         else:
             self._open_stack(project)
 

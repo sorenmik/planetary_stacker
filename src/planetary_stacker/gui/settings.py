@@ -56,8 +56,10 @@ class Settings:
     keep: str = "stacks"  # "stacks" (stacks and finished pictures) | "pictures"
     formats: list = field(default_factory=lambda: ["png16"])  # of the finished picture
     save_named: bool = False  # a second picture of the Moon, with its names, grid and scale
+    planet_lines: bool = True  # latitude, longitude and the axis over the planet, on the Derotate tab
     # the whole night: what to make
     make_pictures: bool = True
+    make_pieces: bool = False  # of a long recording that is stacked in pieces: a picture of each
     make_derotated: bool = True
     make_animation: bool = True
     make_long_animation: bool = True

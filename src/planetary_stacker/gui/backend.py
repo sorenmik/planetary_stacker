@@ -24,6 +24,7 @@ import numpy as np
 from ..io.recording import Recording, open_recording
 from ..jobs import Job, Stopped
 from ..model import FinishSettings, Meta, Outline, Picture, Stack, StackSettings
+from ..night.plan import PIECES
 from .work import PlainError
 
 log = logging.getLogger(__name__)
@@ -894,14 +895,7 @@ class Single:
     detail: str  # the finest that is real: "0.77″"
     name: str  # of a recording
     share: float | None  # how much of the picture it is, 0..1
-
-
-def look_of_singles(asked: FinishSettings, found: FinishSettings | None) -> FinishSettings:
-    """How the single ones are finished: colours and tone as in the picture made of them, so that they can be compared. How
-    sharp each can be, how bright it is and how blurred, is its own (unless it was asked for)."""
-    if found is None:
-        return asked
-    return replace(found, black=asked.black, white=asked.white, psf_fwhm=asked.psf_fwhm, layers=asked.layers)
+    sharp: bool = True  # False: not sharpened yet
 
 
 def single(some, k: int, settings: FinishSettings, job: Job | None = None) -> Single:
@@ -913,6 +907,17 @@ def single(some, k: int, settings: FinishSettings, job: Job | None = None) -> Si
     detail = f"{size:.2f}″" if size and st.scale else f"{size:.1f} px" if size else ""
     return Single(k, _as_screen(pic.image), st.outline, st.time, st.frames_used, st.frames_total, look.clean or 0.0, detail,
                   head.get("name") or "", head.get("share"))
+
+
+def soft_single(some, k: int, used: FinishSettings | None) -> Single:
+    """The same at once, but not sharpened: to be seen until that is done. used: of the picture made of them all, with
+    everything that was found for it."""
+    st = some.load(k)
+    look, head = Look(st), some.heads[k]
+    img = _as_screen(look.plain(FinishSettings()).image) if used is None or used.black is None or used.white is None else \
+        look.before(used)
+    return Single(k, img, st.outline, st.time, st.frames_used, st.frames_total, look.clean or 0.0, "", head.get("name") or "",
+                  head.get("share"), sharp=False)
 
 
 
@@ -1206,6 +1211,13 @@ def make_plan(night, settings, span=None, said: dict[Path, dict] | None = None, 
     plan = mod.make_plan(night, night_options(settings, said, off), recipes())
     _made_by_hand(plan)
     return plan
+
+
+def piece_number(path: Path) -> int | None:
+    """Of the picture that a batch made of one piece of a recording: which one it is, from 0. None: it is another picture."""
+    from ..night.state import PIECE_FILE
+    found = PIECE_FILE.search(path.name) if PIECES in path.parent.name else None
+    return int(found[1]) - 1 if found else None
 
 
 def nothing_to_make(plan) -> dict[str, str]:

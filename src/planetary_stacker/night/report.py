@@ -134,11 +134,11 @@ def _made(plan: Plan, report) -> str:
     """"8 pictures and an animation, 5 of them made in this run": what there is to look at, not the stacks on the way to it
     (a mosaic's tiles), and whenever it was made."""
     there = [p for r in plan.rows for p in r.pieces if p.state in ("done", "before") and p.files]
-    stills = sum(p.what != "animation" and "picture" in p.files for p in there)
+    stills = sum(len(p.pictures) for p in there)
     films = sum(p.what == "animation" for p in there)
     parts = [plural(stills, "picture")] if stills else []
     parts += ["an animation" if films == 1 else f"{films} animations"] if films else []
-    new = sum(p.state == "done" and (p.what == "animation" or "picture" in p.files) for p in there)
+    new = sum(1 if p.what == "animation" else len(p.pictures) for p in there if p.state == "done")
     if not parts or report is None or not new:
         return " and ".join(parts)
     how = f"made in {time_text(report.seconds)}" if new == stills + films else f"{new} of them made in this run"
@@ -190,7 +190,16 @@ def _pictures(r: Row) -> str:
     lines = "".join(f"<p class=muted>{_t(t)}</p>" for t in told)
     small = [shown[id(p)] for p in sorted(still, key=lambda p: (order[p.what], p.sources[0].start or 0.0)) if id(p) in shown]
     text = f"<div class=pics>{''.join(out)}</div>{lines}" if out else ""
-    return text + (f"<div class=pics style='margin-top:10px'>{''.join(small)}</div>" if small else "")
+    text += f"<div class=pics style='margin-top:10px'>{''.join(small)}</div>" if small else ""
+    return text + "".join(_pieces(p) for p in r.pieces if p.what == "pieces" and p.files)
+
+
+def _pieces(p: Piece) -> str:
+    """The pieces that a long recording was stacked in, one beside the other."""
+    shown = [f'<figure><img src="{src}" alt="{_t(p.title)}, {_t(when)}"><figcaption>{_t(when)}</figcaption></figure>'
+             for when, f in p.pictures if (src := _jpeg(f, SMALL, whole=False))]
+    told = "".join(f"<p class=muted>{_t(t)}</p>" for t in (f"{p.title}: {t}" for t in p.notes))
+    return f"{told}<div class=pics>{''.join(shown)}</div>" if shown else ""
 
 
 def _figure(src: str, p: Piece, how: str) -> str:

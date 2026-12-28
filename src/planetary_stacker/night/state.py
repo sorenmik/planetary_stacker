@@ -15,15 +15,17 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from ..io import singles
 from ..model import FinishSettings, StackSettings
 from .items import DARK, FLAT
-from .plan import WORK, Piece, Plan, recipe_of, stacking_of
+from .plan import PIECES, WORK, Piece, Plan, recipe_of, stacking_of
 
 log = logging.getLogger(__name__)
 
 FILE = "planetary-stacker-night.json"
 LOCK = "planetary-stacker-night.lock"
 PROJECT = ".stacker"
+PIECE_FILE = re.compile(r"-piece-(\d+)(?:_\d+)?\.png$")  # the picture of one piece of a recording
 SAVING = re.compile(r"\.(.+)\.\d+-\d+\.part")  # io.save.write_new: ".<the file's name>.<process>-<thread>.part"
 
 
@@ -158,6 +160,9 @@ class State:
         since = w.get("since", 0) - 5
         kept = {self.folder / f for rec in self.made.values() for f in [*(rec.get("files") or {}).values(), rec.get("project")]
                 if f}
+        if what == "pieces":
+            self._tidy_pieces(stem, since, kept)
+            return
         for folder in (self.folder, self.folder / WORK):
             ends = (".png", "-stack.tif", *([PROJECT] if folder.name == WORK else []))
             for f in folder.iterdir() if folder.is_dir() else ():
@@ -173,6 +178,19 @@ class State:
                 with contextlib.suppress(OSError):
                     if (half or whole) and ours and not name.startswith(".") and f.is_file() and f.stat().st_mtime > since:
                         f.unlink()
+
+    def _tidy_pieces(self, stem: str, since: float, kept: set[Path]) -> None:
+        """Some of the pictures were written when it was broken off: they are all made again."""
+        name = re.compile(re.escape(stem.removesuffix(PIECES)) + rf"(_\d+)?{PIECES}(_\d+)?")
+        for d in self.folder.iterdir() if self.folder.is_dir() else ():
+            if not name.fullmatch(d.name) or not d.is_dir():
+                continue
+            with contextlib.suppress(OSError):
+                for f in d.iterdir():
+                    ours = PIECE_FILE.search(f.name) or SAVING.fullmatch(f.name)
+                    if ours and f not in kept and f.is_file() and f.stat().st_mtime > since:
+                        f.unlink()
+                d.rmdir()  # (only when it is empty)
 
     def _adopt(self, w: dict) -> None:
         """The work was killed after its last file was written and before that was noted here: it is finished."""
@@ -213,8 +231,9 @@ class State:
         except ValueError:
             return str(f)
 
-    def take(self, key: str, p: Piece, need_project: bool) -> bool:
-        """Whether it was made earlier and is still there; then `p` gets what is known about it."""
+    def take(self, key: str, p: Piece, need_project: bool, need_pieces: bool = False) -> bool:
+        """Whether it was made earlier and is still there; then `p` gets what is known about it. need_pieces: its project must
+        have the single stacks of the pieces in it; older versions did not keep them."""
         rec = self.made.get(key)
         if rec is None:
             return False
@@ -222,6 +241,8 @@ class State:
         there = {k: f for k, f in files.items() if f.exists()}
         project = self.folder / rec["project"] if rec.get("project") else None
         if (files and not there) or (need_project and (project is None or not project.exists())):
+            return False
+        if need_pieces and singles.lost(project):
             return False
         p.files, p.project = there, project
         p.notes, p.detail, p.detail_px = list(rec.get("notes", [])), rec.get("detail"), bool(rec.get("detail_px"))
@@ -280,16 +301,18 @@ def mark_finished(plan: Plan, store=None) -> None:
     needed is known only when the works made from it have been looked at."""
     states: dict[Path, State] = {}
     needed: set[int] = set()
+    cut: set[int] = set()  # needed with its pieces
     for p in reversed([p for r in plan.rows for p in r.pieces]):
         if p.folder not in states:
             states[p.folder] = State(p.folder)
         try:
-            done = states[p.folder].take(key_of(p, plan.options, store), p, id(p) in needed)
+            done = states[p.folder].take(key_of(p, plan.options, store), p, id(p) in needed, id(p) in cut)
         except OSError:
             done = False
         done = done or by_hand(p, plan.night.results, store)
         if not done and p.on and not p.waits:
             needed |= {id(q) for q in p.needs}
+            cut |= {id(q) for q in p.needs if p.what == "pieces"}
 
 
 def _is_the_file(f, path: Path) -> bool:

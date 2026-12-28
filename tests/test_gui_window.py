@@ -363,8 +363,8 @@ def test_the_batch_tab_says_what_the_night_has_no_recordings_for(app, window):
     w.show_tab(tab)
     assert pump(app, 1, lambda: w.session.plan is not None and w.work.idle())
     said = {k: line.text() for k, line in tab.nothing.items() if not line.isHidden()}
-    assert set(said) == {"make_animation", "make_long_animation", "make_colour", "make_mosaic"}  # (four of 40 s: derotated)
-    assert said["make_animation"] == "Not here: it needs 10 or more recordings of one object, and the most is 4."
+    assert set(said) == {"make_long_animation", "make_colour", "make_mosaic"}  # (four of 40 s: derotated, and an animation)
+    assert not w.settings.make_pieces and not next(b for b in tab.makes if "each piece" in b.text()).isChecked()
     assert "the longest here lasts 39 s" in said["make_long_animation"]  # (from the first frame to the last)
     box = next(b for b in tab.makes if b.text() == "An animation of one long recording")
     box.click()  # what is not wanted is not explained
@@ -416,6 +416,45 @@ def test_a_click_on_what_is_finished_shows_it_in_a_window_of_its_own(app, window
     v.close()
 
 
+def test_the_pieces_of_a_long_recording_among_what_is_finished(app, window, tmp_path):
+    from planetary_stacker import long, pipeline
+    from planetary_stacker.finish.recipe import built_in
+    from planetary_stacker.io import singles
+    w, s = window, window.session
+    stacked(app, w)
+    whole = s.current.stack
+    singles.keep(whole, [whole] * 3)
+    project = pipeline.save_project(tmp_path / "long.stacker", whole, built_in("jupiter"), [tmp_path / "long.ser"])
+    (tmp_path / "long-pieces").mkdir()
+    files = {f"23:1{k}:00": tmp_path / "long-pieces" / f"2025-01-01-231{k}_0-Jupiter-piece-0{k}.png" for k in (1, 2, 3)}
+    for f in [*files.values(), project.with_suffix(".png")]:
+        cv2.imwrite(str(f), np.full((40, 60, 3), 30000, np.uint16))
+    w.show_tab(w.batch)
+    assert pump(app, 1, lambda: s.plan is not None and w.work.idle())
+    for p in s.plan.rows[0].pieces:
+        p.state, p.files = "waiting", {}
+    one, pieces = s.plan.rows[0].pieces[:2]
+    one.state, one.files = "done", {"picture": project.with_suffix(".png")}
+    one.notes = [f"{long.smeared(1800, 112)}{long.MADE}3 pieces, {long.TURNED}"]
+    pieces.what, pieces.sources, pieces.state, pieces.files = "pieces", one.sources, "done", files
+    w.batch_view.refresh()
+    items = w.batch_view.finished.items
+    assert [i[1] for i in items[:3]] == ["piece 1 · 23:11", "piece 2 · 23:12", "piece 3 · 23:13"]
+    assert items[3][1].endswith(" derotated") and len(items) == 4 and all(i[2] is not None for i in items)
+    # from its window to the Derotate tab, with this one in the picture
+    for k in (1, 2):
+        w.show_finished(items[k][0])
+        v = w._viewer
+        assert pump(app, 1, v.view.has_picture) and v.work_b.isEnabled() and v.work_b.text() == "To the Derotate tab"
+        v.work_b.click()
+        assert pump(app, 1, lambda: w.singles.shown is not None and w.singles.shown.number == k), w.log.toPlainText()
+        assert w.tab is w.derotate and f"Piece {k + 1} of 3" in w.view.title
+    w.show_finished(items[3][0])
+    assert w._viewer.work_b.text() == "Change it …" and w._viewer.work_b.isEnabled()
+    w._viewer.close()
+    assert ready(app, w)
+
+
 @pytest.mark.slow
 def test_several_recordings_derotated_and_animated(app, window, night):
     w, s = window, window.session
@@ -429,9 +468,10 @@ def test_several_recordings_derotated_and_animated(app, window, night):
     # what it was added up from, one by one
     bar, tab, whole = w.singles.bar, w.derotate, w.view.title
     assert bar.isVisibleTo(w.view) and bar.resting and "<b>3 recordings</b>" in tab.singles.text() and tab.single.isHidden()
+    assert ready(app, w) and len(w.singles._made) == 3  # (made ready as soon as the tab is open)
     w.step_frame(1)  # (key F)
     assert pump(app, 1, lambda: w.singles.shown is not None) and bar.text.text().startswith("recording 1 of 3")
-    assert ready(app, w) and len(w.singles._made) == 3  # (the others are made ready meanwhile)
+    assert w.singles.shown.sharp and ready(app, w)
     assert "Recording 1 of 3" in w.view.title and "Recording 1" in tab.single.text() and "of the sum" in tab.single.text()
     w.step_frame(1)
     assert pump(app, 1, lambda: "Recording 2 of 3" in w.view.title)
@@ -453,6 +493,56 @@ def test_several_recordings_derotated_and_animated(app, window, night):
     w.animate.save("webp")
     assert ready(app, w)
     assert len(list((night / "stacked").glob("*-animation.webp"))) == 1
+
+
+def test_a_piece_is_shown_at_once_and_sharpened_as_soon_as_it_is_ready(app, window, monkeypatch):
+    from planetary_stacker.gui import backend
+    w, s, go, begun = window, window.session, threading.Event(), []
+    real = backend.single
+
+    def slow(some, k, look, job=None):
+        begun.append(k)
+        while not go.wait(0.01):
+            job.step(0.5)
+        return real(some, k, look, job)
+
+    monkeypatch.setattr(backend, "single", slow)
+    s.choose(s.order[:3])
+    w.show_tab(w.derotate)
+    w.derotate.run()
+    assert pump(app, 1, lambda: s.current.kind == "derotated" and len(begun) == 3), w.log.toPlainText()
+    one = w.singles
+    for k in range(3):  # none is ready, and each is seen all the same
+        w.step_frame(1)
+        assert pump(app, 1, lambda: one.shown is not None and one.shown.number == k) and not one.shown.sharp
+        assert "being sharpened" in w.view.title and "being sharpened" in w.derotate.single.text()
+    soft = one.shown.picture
+    assert sorted(begun) == [0, 1, 2]  # (what was begun goes on: it is not begun again at every step)
+    go.set()
+    assert pump(app, 1, lambda: one.shown.sharp) and one.shown.number == 2 and "being sharpened" not in w.view.title
+    assert ready(app, w) and sorted(begun) == [0, 1, 2] and np.abs(one.shown.picture.astype(int) - soft).max() > 0
+    # other settings: all of them again, and the old one stays in the picture until the new one is there
+    s.change("Sharpness", finish={"strength": -0.5})
+    assert pump(app, 1, lambda: len(begun) >= 6) and ready(app, w) and one.shown.sharp and one.shown.number == 2
+    assert len({key[2] for key in one._made}) == 2
+    w.show_tab(w.sharpen)
+    assert ready(app, w)
+
+
+def test_the_lines_over_the_planet_are_a_setting(app, window):
+    w, tab = window, window.derotate
+    stacked(app, w)
+    w.show_tab(tab)
+    assert w.settings.planet_lines and tab.lines.isChecked() and w.view.marks.lines and w.view.marks.axis
+    tab.lines.click()
+    m = w.view.marks
+    assert not w.settings.planet_lines and not m.lines and not m.axis and m.east is None and m.outline is not None
+    assert [text for _what, _colour, text in m.legend] == ["The planet's outline"]
+    w.settings.save()
+    from planetary_stacker.gui.settings import Settings
+    assert not Settings.load().planet_lines  # (and so it is the next time)
+    tab.lines.click()
+    assert w.view.marks.lines and w.settings.planet_lines
 
 
 def test_one_long_recording_becomes_a_film(app, tmp_path, monkeypatch):

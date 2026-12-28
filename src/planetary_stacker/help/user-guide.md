@@ -191,7 +191,8 @@ nothing is smeared. Choose the recordings on the timeline first.
   in the middle of the disk then.
 * **The planet in the picture**: **Outline** is the disk as it was found. **North** and **Mirrored** come from Planetary Imager.
   Without them they are found from the way the detail moves from one recording to the next, or from the places of Jupiter's
-  moons. Correct them here when they are wrong.
+  moons. Correct them here when they are wrong. **Latitude, longitude and axis on the picture** draws those lines over the
+  planet, only on the screen. The program remembers whether you want them. ▦ on the picture (key O) hides the outline too.
 * **How it turns**: every latitude turns at its own measured speed. With **Jupiter's equator a little faster (System I)** two
   speeds are used instead, as visual observers do. **Moons and their shadows move on their own** keeps them round. **Keep the
   best single one when that is better** compares the result with the best single recording, and keeps the better of the two.
@@ -199,9 +200,10 @@ nothing is smeared. Choose the recordings on the timeline first.
   helped, with numbers. **Show the result** brings the picture back after you looked at a single recording.
 * **What it was added up from**: the slider at the bottom of the picture shows the single stacks one by one, before they were
   turned: the recordings, or the pieces that one long recording was cut into. (Keys F and Shift + F; ✕ or Esc goes back to the
-  picture.) The card tells the time of each, its noise, its finest detail and how much it counts in the sum. Each is sharpened as
-  far as its own frames allow, so it is softer than the picture. They are kept in the `.stacker` file. A file from before they
-  were kept says so: stack the recording again to look at them.
+  picture.) The card tells the time of each, its noise, its finest detail and how much it counts in the sum. Each is sharpened
+  as far as its own frames allow, so it is softer than the picture. The program begins to sharpen them when you open the tab.
+  One that is not ready yet is shown unsharpened at once, and gets sharp a moment later. They are kept in the `.stacker` file.
+  A file from before they were kept says so: stack the recording again to look at them.
 
 ### Mosaic
 
@@ -322,11 +324,16 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
 ### Batch
 
 * **What to make**: **A sharpened picture of every recording**; **Recordings close in time: derotate and add up**; **An
-  animation of 10 or more recordings**; **An animation of one long recording**, of 10 minutes or more; **R, G and B: one colour
+  animation of 2 or more recordings**; **An animation of one long recording**, of 10 minutes or more; **R, G and B: one colour
   picture**, for a mono camera with filters; **Mosaic tiles: one mosaic**. The animations are made as the **Animate** tab says;
-  **with date and time in the picture** is the same choice as there. The table beside it has one line for each object of the
-  night. Switch off what you do not want. Where the night has not the recordings for something, the line below it says what is
-  missing.
+  **with date and time in the picture** is the same choice as there. From very few recordings more pictures are made in between,
+  so that the film lasts a second or more. Recordings of Jupiter may lie up to 80 minutes apart for it. Of what does not turn, as
+  the Moon, an animation takes 10 recordings. The table beside it has one line for each object of the night. Switch off what you
+  do not want. Where the night has not the recordings for something, the line below it says what is missing.
+* **Long recordings: a picture of each piece too**: a recording that lasts too long for the planet's rotation is stacked in
+  pieces, which are turned and added up. Tick this to get every piece as a picture of its own as well. Half an hour of Jupiter
+  then becomes some 17 pieces, one derotated picture and one animation. It is off until you tick it. The pieces are kept in the
+  `.stacker` file, so you can tick it later too: nothing is stacked again, unless an older version made the file.
 * **The same look**: **Settings** are **Found once for each object**, on its best recording, so that the pictures can be
   compared. Or they are **Found for every recording**. **Let the AI set the controls** does for the whole night what **Ask the
   AI** does for one picture. With one look for each object it is asked about the best recording, and the others follow.
@@ -342,8 +349,9 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
 
 The finished pictures of the chosen object are shown below the table as they are made, and the animations too. Click one to look
 at it in a window of its own: a picture can be zoomed, an animation plays. ◀ and ▶ (the arrow keys) go on to the others.
-**Change it …** opens a picture on the **Sharpen** tab, **To the Animate tab** does the same for an animation, and **Open in
-another program** gives the file to the program your computer has for it.
+**Change it …** opens a picture on the **Sharpen** tab, **To the Animate tab** does the same for an animation, **To the
+Derotate tab** for a piece of a long recording, and **Open in another program** gives the file to the program your computer has
+for it.
 
 ### Save
 
@@ -500,6 +508,7 @@ finished are written anew by the next run.
 | `NAME.png` | The finished picture, 16 bit |
 | `NAME-stack.tif` | The stack before sharpening, 16 bit, for other programs. It is linear: twice the light is twice the number. It looks dark and soft, and that is right |
 | `NAME.stacker` | Everything needed to go on later: the stack, its two halves and all settings, and the single stacks when it was added up from several. It is a ZIP file with number tables (NumPy) and the settings as text (JSON) |
+| `NAME-pieces/DATE-TIME-OBJECT-piece-01.png` … | The pieces of a long recording, each as a finished picture, 16 bit. Only when you ticked it on the **Batch** tab |
 | `DATE-TIME-OBJECT-derotated` … | The same three, from several recordings turned to one moment |
 | `DATE-TIME-OBJECT-animation.webp` | The animation, or another ending for another kind of file |
 | `DATE-TIME-OBJECT-animation.webp.json` | What it was made from: the recordings, the times, what was left out or filled in |
@@ -617,6 +626,7 @@ Some examples:
     planetary-stacker night D:/captures/Jupiter/2026-12-26 --dry-run
     planetary-stacker night D:/captures --watch
     planetary-stacker night D:/captures --set anim_text=none --set make_mosaic=false
+    planetary-stacker night D:/captures --set make_pieces=true
     planetary-stacker animate stacked/ --set seconds=5 --set format=gif
     planetary-stacker animate long.ser --set piece=60 --set every=60
 
