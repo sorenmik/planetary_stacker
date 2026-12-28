@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import cv2
 import numpy as np
@@ -54,6 +56,28 @@ def free_memory() -> float | None:
         return free
 
 
+_cv_lock = threading.Lock()
+_cv_alone = [0, 1]  # how many works keep OpenCV on one thread now, and how many threads it had before the first of them
+
+
+@contextmanager
+def one_cv_thread() -> Iterator[None]:
+    """OpenCV works on one thread while the program shares out the pictures over its own. Two such works can overlap (an animation
+    beside the batch, Live beside a stack): the last one to end gives OpenCV its threads back."""
+    with _cv_lock:
+        if _cv_alone[0] == 0:
+            _cv_alone[1] = cv2.getNumThreads()
+        _cv_alone[0] += 1
+        cv2.setNumThreads(1)
+    try:
+        yield
+    finally:
+        with _cv_lock:
+            _cv_alone[0] -= 1
+            if _cv_alone[0] == 0:
+                cv2.setNumThreads(_cv_alone[1])
+
+
 def each_frame(items: Iterable, work: Callable, job: Job | None = None, text: str | None = None, total: int | None = None,
                workers: int | None = None) -> Iterator:
     """work(item) for every item on all threads; the results come back in the order of the items, a few at a time.
@@ -70,25 +94,24 @@ def each_frame(items: Iterable, work: Callable, job: Job | None = None, text: st
             if job is not None:
                 job.step((k + 1) / total)
         return
-    before = cv2.getNumThreads()
-    pool = ThreadPoolExecutor(n, initializer=lambda: cv2.setNumThreads(1))
-    try:
-        ahead, pending, k, it = 3 * n, [], 0, iter(items)
-        for item in it:
-            pending.append(pool.submit(work, item))
-            if len(pending) >= ahead:
-                yield pending.pop(0).result()
+    with one_cv_thread():
+        pool = ThreadPoolExecutor(n, initializer=lambda: cv2.setNumThreads(1))
+        try:
+            ahead, pending, k, it = 3 * n, [], 0, iter(items)
+            for item in it:
+                pending.append(pool.submit(work, item))
+                if len(pending) >= ahead:
+                    yield pending.pop(0).result()
+                    k += 1
+                    if job is not None:
+                        job.step(k / total)
+            for f in pending:
+                yield f.result()
                 k += 1
                 if job is not None:
                     job.step(k / total)
-        for f in pending:
-            yield f.result()
-            k += 1
-            if job is not None:
-                job.step(k / total)
-    finally:
-        pool.shutdown(wait=True, cancel_futures=True)
-        cv2.setNumThreads(before)
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
 
 
 BRIGHT_SHARE = 0.005  # the object's brightness is what this share of a picture reaches ...

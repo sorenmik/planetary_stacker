@@ -214,6 +214,20 @@ def test_one_round_has_no_bending_of_its_own():
     assert e1 < 1.25 * e2 + 0.001, (e1, e2)
 
 
+def test_two_works_beside_each_other_give_opencv_its_threads_back():
+    before = cv2.getNumThreads()
+    cv2.setNumThreads(3)
+    try:
+        first, second = (each_frame(range(40), lambda k: k, workers=2) for _ in range(2))
+        next(first), next(second)
+        first.close()
+        assert cv2.getNumThreads() == 1  # (the second goes on)
+        second.close()
+        assert cv2.getNumThreads() == 3
+    finally:
+        cv2.setNumThreads(before)
+
+
 def test_what_does_not_fit_in_the_memory_is_told(monkeypatch):
     rec, _, _ = recording(n=40, bend=0.0, blur=False)
     monkeypatch.setenv("PLANETARY_STACKER_MEMORY_GB", "0.000001")

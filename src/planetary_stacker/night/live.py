@@ -27,7 +27,7 @@ import cv2
 import numpy as np
 
 from ..core.align import peak
-from ..core.frames import Source, band, noise_gain
+from ..core.frames import Source, band, noise_gain, one_cv_thread
 from ..io.names import object_of
 from ..jobs import Job
 from ..model import FinishSettings, Meta, Picture, Stack
@@ -767,9 +767,8 @@ def live(where: str | Path, job: Job | None = None, on_picture: Callable[[LivePi
     where, job = Path(where), job or Job()
     show = on_picture or (lambda _: None)
     finder, airs, number = _Finder(where), {}, 0
-    before = cv2.getNumThreads()
     r: _Recording | None = None
-    with (ThreadPoolExecutor(1, "live frames", _give_way) as frames,
+    with (one_cv_thread(), ThreadPoolExecutor(1, "live frames", _give_way) as frames,
           ThreadPoolExecutor(1, "live picture", _give_way) as pictures):
         try:
             while True:
@@ -798,7 +797,6 @@ def live(where: str | Path, job: Job | None = None, on_picture: Callable[[LivePi
         finally:
             if r is not None:
                 r.job.stop()
-            cv2.setNumThreads(before)
 
 
 def _size(path: Path) -> int:
