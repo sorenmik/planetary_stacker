@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -11,7 +12,7 @@ import pytest
 
 os.environ.setdefault("PLANETARY_STACKER_THREADS", "4")
 
-from planetary_stacker.core import align  # noqa: E402
+from planetary_stacker.core import align, stacker  # noqa: E402
 from planetary_stacker.core.agree import band_powers, detail_score, likeness, ring_correlation  # noqa: E402
 from planetary_stacker.core.analyse import Analysis, analyse  # noqa: E402
 from planetary_stacker.core.frames import Source  # noqa: E402
@@ -536,3 +537,31 @@ def test_the_share_of_frames_is_chosen_where_blur_starts_to_cost_more_than_noise
     few, many = suggest_percent(quality, good, 0.05), suggest_percent(quality, good, 50.0)
     assert 2 <= few < many <= 100
     assert suggest_percent(np.full(1000, 0.8, np.float32), good, 1.0) == 100  # all frames alike: all of them
+
+
+def test_dark_ground_is_not_black():
+    """A plain on the Moon in full sunlight: its darkest part was taken for black, and it became black blotches."""
+    rng = np.random.default_rng(4)
+    n = cv2.GaussianBlur(rng.standard_normal((240, 280)).astype(np.float32), (0, 0), 5)
+    ground = 0.55 + 0.05 * n / n.std()
+    seen = SimpleNamespace(surface=True, background=float(np.quantile(ground, 0.01)))
+    whole = np.ones(ground.shape, np.float32)
+    assert stacker._black(ground, whole, seen) == 0.0
+    assert stacker._black(np.dstack([ground] * 3), whole, seen) == 0.0
+    # with a shadow its level is black, as before, in haze too
+    with_shadow = ground.copy()
+    with_shadow[60:110, 40:120] = 0.12
+    with_shadow = cv2.GaussianBlur(with_shadow, (0, 0), 2) + 0.002 * rng.standard_normal(ground.shape).astype(np.float32)
+    seen = SimpleNamespace(surface=True, background=float(np.quantile(with_shadow, 0.01)))
+    assert stacker._black(with_shadow, whole, seen) == pytest.approx(0.12, abs=0.005)
+    # shadows too small to show their level: the darkest place
+    small = ground.copy()
+    for y, x in rng.integers(10, 220, (6, 2)):
+        small[y:y + 15, x:x + 15] = 0.03
+    small = cv2.GaussianBlur(small, (0, 0), 2)
+    seen = SimpleNamespace(surface=True, background=float(np.quantile(small, 0.01)))
+    assert 0.02 < stacker._black(small, whole, seen) < 0.2
+    # a planet's sky is no ground
+    disk = np.zeros((100, 100), np.float32) + 0.05
+    cv2.circle(disk, (50, 50), 25, 0.6, -1)
+    assert stacker._black(disk, np.ones(disk.shape, np.float32), SimpleNamespace(surface=False, background=0.05)) == pytest.approx(0.05)

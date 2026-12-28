@@ -737,11 +737,32 @@ def _divide(num: np.ndarray, den: np.ndarray) -> np.ndarray:
     return out
 
 
+FAR_DARKER = 0.2  # of the bright ground: no plain on the Moon in full sunlight is as dark as this beside the bright highlands
+
+
+def _has_shadow(lum: np.ndarray) -> bool:
+    """Whether a part of the ground lies in full shadow, or is sky: there every pixel has the same level, so the darkest level
+    is more frequent than the next ones. Dark ground is only the thin end of all that is brighter."""
+    low, high = np.quantile(lum, (0.001, 0.995))
+    step = 0.03 * float(high - low)
+    first, second = (float(np.mean((lum > low + k * step) & (lum <= low + (k + 1) * step))) for k in (0, 1))
+    return first > 0.005 and first > second
+
+
 def _black(image: np.ndarray, weight: np.ndarray, analysis: Analysis) -> float | list:
     lum = image.mean(axis=2) if image.ndim == 3 else image
     lum = cv2.GaussianBlur(lum, (0, 0), 2)
     high = float(np.quantile(lum, 0.995))
-    sky = (weight > 0.5 * float(weight.max() or 1)) & (lum < analysis.background + 0.08 * (high - analysis.background))
+    good = weight > 0.5 * float(weight.max() or 1)
+    sky = good & (lum < analysis.background + 0.08 * (high - analysis.background))
+    if analysis.surface and good.any() and not _has_shadow(lum[good]):
+        # sunlit ground everywhere. Its darkest part is no black: taken for it, plains without shadows became black blotches.
+        # Only where one place is far darker than the rest is that a shadow, too small or too soft for its level to show
+        dark = float(np.quantile(lum[good], 0.005))
+        if dark > FAR_DARKER * high:
+            return 0.0
+        sky = good & (lum <= dark)
+        return [float(np.median(image[..., c][sky])) for c in range(3)] if image.ndim == 3 else float(np.median(image[sky]))
     if sky.mean() < 0.01:
         return 0.0
     if image.ndim == 3:
