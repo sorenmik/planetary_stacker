@@ -9,6 +9,7 @@ check of what is real still works) and the weight, which is 0 where no tile was.
 """
 from __future__ import annotations
 
+import glob
 import json
 import logging
 import math
@@ -746,7 +747,7 @@ def _stack_tile(f: Path, keep: Path | None, opt: MosaicOptions, job: Job, store=
     recipe.stack = settings
     key = pipeline.work_key([f], settings.to_json())
     if keep is not None:
-        for old in sorted(keep.glob(f"{f.stem}*{pipeline.PROJECT}")):
+        for old in sorted(keep.glob(f"{glob.escape(f.stem)}*{pipeline.PROJECT}")):
             try:
                 if pipeline.read_project_head(old).get("tile_key") == key:
                     s, _, head = pipeline.open_project(old)

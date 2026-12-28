@@ -16,7 +16,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 2 |
 | F: sharpening, colour, the Sun | 16 | 16 |
-| A: animations and mosaics | 17 | 11 |
+| A: animations and mosaics | 17 | 12 |
 | G: geometry, recordings and files | 12 | 4 |
 | V: the window's code | 19 | 0 |
 
@@ -138,7 +138,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | A14 | Low | Some saved videos play at a wrong speed when they are opened again | open |
 | A15 | Low | On the command line a long recording is cut into four times as many pieces as the design says | open |
 | A16 | Low | The file beside a saved animation can name an old length | open |
-| A17 | Low | Tiles with square brackets in their name are stacked again every time | open |
+| A17 | Low | Tiles with square brackets in their name are stacked again every time | done |
 
 ## C: measuring and stacking
 

@@ -105,6 +105,17 @@ def test_without_a_list_and_with_a_broken_file(night, tmp_path):
     assert not list((tmp_path / "stacked").glob("*-tiles"))
 
 
+def test_a_tile_with_brackets_in_its_name_is_stacked_once(night, tmp_path, monkeypatch):
+    from planetary_stacker.jobs import Job
+    from planetary_stacker.mosaic.make import _stack_tile
+    file = tmp_path / "Moon [IR] 1.ser"
+    file.write_bytes((night[0] / _name(0, T0 + 60)).read_bytes())
+    s, _, _ = _stack_tile(file, tmp_path / "tiles", MosaicOptions(), Job())
+    monkeypatch.setattr(pipeline, "stack_file", None)
+    again, _, _ = _stack_tile(file, tmp_path / "tiles", MosaicOptions(), Job())
+    assert np.array_equal(s.image, again.image) and len(list((tmp_path / "tiles").iterdir())) == 1
+
+
 def test_what_cannot_be_done_is_said(tmp_path):
     bad = tmp_path / "mosaic-1-tiles.json"
     bad.write_text("{")
