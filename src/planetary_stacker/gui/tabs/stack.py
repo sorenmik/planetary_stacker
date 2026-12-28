@@ -100,8 +100,7 @@ class StackTab(Tab):
                                    "tab).")
         st = p.stack if p is not None else None
         info = st.info if st is not None else {}
-        cal = info.get("calibration") or info.get("flat") or ""
-        self.cal_note.setText(html.escape(str(cal)) if cal else "They are looked for when the recording is stacked.")
+        self.cal_note.setText(html.escape(self._calibration_text(st)))
         if st is None:
             self.result.setText("This recording is not stacked yet." if p is not None else "Choose a recording first.")
         else:
@@ -116,6 +115,21 @@ class StackTab(Tab):
         self.notes.setVisible(bool(self.notes.text()))
         self.go.setEnabled(self.win.this_b.isEnabled())
         self.go.setText(self.win.this_b.text())  # (one thing, one name: "▶ Stack 3 recordings")
+
+    def _calibration_text(self, st) -> str:
+        """Which flat and dark are in this stack, or why there are none."""
+        if st is None:
+            return "They are looked for when the recording is stacked."
+        used = st.info.get("calibration")
+        if used is None:  # (made from others, or by an earlier version)
+            return ""
+        if used:
+            text = "Used: " + ", ".join(f"the {kind} {name}" for kind, name in used.items()) + "."
+        elif st.settings is not None and not (st.settings.use_flat or st.settings.use_dark):
+            text = "None used: both are switched off."
+        else:
+            text = "None used: there is none beside the recording that fits."
+        return " ".join([text, *(n for n in self.piece.notes if n.startswith(("The flat ", "The dark ")))])
 
     def _size_text(self) -> str:
         p = self.piece

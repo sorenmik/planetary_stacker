@@ -12,7 +12,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | Part | Findings | Done |
 |---|---|---|
-| W: using the window | 26 | 11 |
+| W: using the window | 26 | 12 |
 | B: batch, command line, release | 17 | 4 |
 | C: measuring and stacking | 15 | 0 |
 | F: sharpening, colour, the Sun | 16 | 0 |
@@ -45,7 +45,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W19 | Low | The Animate tab looks usable when nothing can be animated. The Mosaic tab turns grey in that case | open |
 | W20 | Low | "The phase shows where the Sun is, so either north is as found and the picture is not mirrored, or …" is hard to understand | open |
 | W21 | Low | **Change it …** in the viewer does not say what happens, and the timeline's row **Made of them** does not say what is in it | open |
-| W22 | Low | The Stack tab says that flats and darks "are looked for when the recording is stacked" also after it has been stacked without one | open |
+| W22 | Low | The Stack tab says that flats and darks "are looked for when the recording is stacked" also after it has been stacked without one | done |
 | W23 | Low | The picture changes its size between tabs with and without the slider below it, which makes comparing hard | open |
 | W24 | Low | For recordings of other programs the recording's details are mostly a list of "not known" | open |
 | W25 | Low | Two different switches have the same name, **Align red and blue to green**: one for the frames, one for the finished stack | open |

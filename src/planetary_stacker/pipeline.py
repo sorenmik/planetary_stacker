@@ -115,10 +115,12 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
         from .io.calibrate import find_calibration
         calibration, why = find_calibration(path, flat=settings.use_flat, dark=settings.use_dark)
         notes += why
+    used = {k: name for k in ("flat", "dark") if (name := getattr(calibration, f"{k}_file", None))}
     smeared = ""
     if settings.derotate != "frames":
         stack, why = _in_pieces(rec, settings, job.part(0.02, 0.97), calibration)
         if stack is not None:
+            stack.info["calibration"] = used
             job.step(1.0)
             return stack, impacts_told(stack) + notes + why
         if settings.derotate == "off":  # (as it was asked for)
@@ -138,6 +140,7 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
                                 geometry=geometry)
     else:
         stack = stack_recording(rec, settings, job.part(0.25, 0.97), analysis=analysis, calibration=calibration)
+    stack.info["calibration"] = used
     if smeared:
         stack.info["smeared"] = smeared
     notes += [n for n in stack.info.get("notes", []) if n not in notes]  # (frames of another place, two objects ...)

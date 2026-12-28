@@ -141,6 +141,31 @@ def test_one_that_does_not_fit_is_not_used_and_the_reason_is_told(tmp_path, chan
     assert getattr(cal, kind) is None and getattr(cal, "dark" if kind == "flat" else "flat") is not None
 
 
+def test_the_stack_says_which_were_used(tmp_path):
+    from types import SimpleNamespace
+
+    from planetary_stacker import pipeline
+    from planetary_stacker.model import StackSettings
+    p, _ = night(tmp_path, dark={"Gain": 100})
+    st, notes = pipeline.stack_file(p, StackSettings(percent=100.0))
+    assert st.info["calibration"] == {"flat": "2024-10-29-0630_1-Jupiter-flat.ser"}
+    none, _ = pipeline.stack_file(p, StackSettings(percent=100.0, use_flat=False, use_dark=False))
+    assert none.info["calibration"] == {}
+    # and the Stack tab reads it
+    pytest.importorskip("PySide6")
+    from planetary_stacker.gui.tabs.stack import StackTab
+
+    def said(stack, why=()):
+        return StackTab._calibration_text(SimpleNamespace(piece=SimpleNamespace(notes=list(why))), stack)
+
+    assert said(st, notes).startswith("Used: the flat 2024-10-29-0630_1-Jupiter-flat.ser. The dark 2024-10-29-0632_1-Jupiter-dark")
+    assert "gain 100" in said(st, notes) and said(none) == "None used: both are switched off."
+    none.settings.use_dark = True
+    assert "none beside the recording" in said(none) and "looked for when" in said(None)
+    del none.info["calibration"]
+    assert said(none) == ""  # (a stack of an earlier version)
+
+
 def test_a_flat_may_have_another_exposure(tmp_path):
     p, _ = night(tmp_path, flat={"Exposure_ms": 700.0})
     assert find_calibration(p)[0].flat is not None
