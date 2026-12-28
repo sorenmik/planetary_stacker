@@ -599,7 +599,7 @@ def test_the_line_says_waiting_without_a_share(app, window, monkeypatch):
     from planetary_stacker.gui import backend
     w = window
     text = backend.part("night.watch", "x").WAITING
-    task = SimpleNamespace(title="Whole night", at=0.0, text=text, key="night", began=1.0, right="", time_left=lambda: None)
+    task = SimpleNamespace(title="Batch", at=0.0, text=text, key="night", began=1.0, right="", time_left=lambda: None)
     monkeypatch.setattr(w.work, "now", lambda: task)
     w._show_line()
     assert "%" not in w.line.line.text and text in w.line.line.text and "Stop" in w.line.line.text

@@ -28,7 +28,7 @@ class ProgressLine(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(self.fontMetrics().height() + 12)
         self.setAccessibleName("Progress")
-        tip(self, "What is being done, how far it is and how long it still takes. Blue: working (● the whole night). Green: "
+        tip(self, "What is being done, how far it is and how long it still takes. Blue: working (● the batch). Green: "
                   "done. Red: it did not work.\n"
                   "S/N: how far the fine detail stands above the noise. Detail: the finest that is real.")
 

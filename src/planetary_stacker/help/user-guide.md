@@ -43,7 +43,7 @@ opened. Delete the folder when you no longer want it.
 ![The window with a stacked Jupiter](media/window.webp)
 
 * At the top: which **Object** and which **Night** you see, **Open…**, **Live** ([see below](#live-while-you-record)), the
-  **Recipe** (the settings to begin with), and the two buttons that do the work: **▶ This one** and **▶ Whole night**. While
+  **Recipe** (the settings to begin with), and the two buttons that do the work: **▶ This one** and **▶ Run batch**. While
   something is being made, **■ Stop** takes their place. What is finished stays.
   A break of more than six hours begins a new night. The Sun by day has one of its own, apart from the planets of that evening.
 * In the middle: the picture. Turn the mouse wheel to zoom, and drag to move it. A double-click changes between the whole
@@ -113,7 +113,7 @@ This is the whole way once, with Jupiter. You can stop at any step and have a go
    and press Ctrl + A: all are chosen. On the **Animate** tab, press **▶ Put it together**. The film plays in the window. **Save
    animation** writes the file.
 6. **Or everything at once.** The **Batch** tab shows what will be made of the night, how long it takes and how much room it
-   needs. Switch off what you do not want, then press **▶ Whole night**. You can stop at any time. The next time it goes on from
+   needs. Switch off what you do not want, then press **▶ Run batch**. You can stop at any time. The next time it goes on from
    there.
 
 For the Moon, step 4 is a mosaic instead: open the folder with the tiles and press **▦ Make the mosaic** on the **Mosaic** tab.
@@ -172,7 +172,7 @@ The air bends the picture, each place differently. So the picture is aligned in 
   pixels, but needs many frames. **From full colour frames** is for few frames. **Find out by itself** chooses between them.
 * **Long recordings**: with **Turn the planet back in long recordings**, a recording of Jupiter, Saturn or Mars that lasts more
   than twice as long as the rotation limit on the **Quality** tab is stacked in short pieces. They are turned to the middle of
-  the recording and added up. This happens by itself, here and in **Whole night**. The line below says how many pieces it will
+  the recording and added up. This happens by itself, here and in a batch. The line below says how many pieces it will
   be. The program must know when the recording was made: without a date it is stacked in one go, and you are told.
 * **Flats and darks**: **Use a flat when one fits** and **Use a dark when one fits**. They are looked for beside the recording,
   in a folder called `flats`, `darks` or `calibration` there, and in the folders of the days before and after. They are used
@@ -496,7 +496,7 @@ finished are written anew by the next run.
 | `DATE-TIME-OBJECT-animation.webp` | The animation, or another ending for another kind of file |
 | `DATE-TIME-OBJECT-animation.webp.json` | What it was made from: the recordings, the times, what was left out or filled in |
 | `night-DATE.html` | The page about the night, for your browser. It is one file with everything in it, and it does not name your folders or your place |
-| `planetary-stacker-night.json` | What a run of the whole night has finished, so that it can go on |
+| `planetary-stacker-night.json` | What a batch has finished, so that it can go on |
 
 `NAME` is the name of the recording. What is made from several recordings is named by the date, the time it shows and the
 object, in the way WinJUPOS reads them: `2026-12-26-2215_4-Jupiter-derotated`.
@@ -558,7 +558,7 @@ middle of the recording, in tenths of a minute) tells all three. Without the tim
 ## 9. Recipes and settings
 
 A recipe is a set of settings for one object with one telescope and camera. **Auto** in the **Recipe** list uses the one that
-suits the object. The program brings one for every planet, the Moon and the Sun. After **▶ Whole night** the list says "The
+suits the object. The program brings one for every planet, the Moon and the Sun. After **▶ Run batch** the list says "The
 night's look" and the values carry the mark NIGHT: they were found on the best recording of the object and used for all of
 them. Nobody typed them. After **Ask the AI** the list says "Set by the AI" and the mark is AI.
 
@@ -622,7 +622,7 @@ Some examples:
 * `planetary-stacker stack --help` lists all settings of a command. `anim_text=none` writes no date and time in a night's
   animations.
 
-A run of the whole night that was stopped goes on where it was. Finished work is not done again.
+A batch that was stopped goes on where it was. Finished work is not done again.
 
 ## 11. What the program never does
 

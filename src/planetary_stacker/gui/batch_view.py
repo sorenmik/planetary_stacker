@@ -157,7 +157,7 @@ class BatchView(QWidget):
         for c, width in ((ON, 40), (THUMB, 66), (PROGRESS, 190)):
             h.setSectionResizeMode(c, QHeaderView.ResizeMode.Fixed)
             t.setColumnWidth(c, width)
-        tip(t, "One line for each object of the night. Switch off what you do not want, then press “Whole night”.")
+        tip(t, "One line for each object of the night. Switch off what you do not want, then press “Run batch”.")
         t.itemSelectionChanged.connect(self._picked)
         lay.addWidget(t, 3)
         self.about = note()
@@ -376,5 +376,5 @@ class BatchView(QWidget):
         if not todo:
             return "Done: everything in this night is made", ""
         pieces = "1 piece" if len(todo) == 1 else f"{len(todo)} pieces"
-        return (f"{pieces} of work, about {time_text(plan.seconds)}. Press “Whole night” to begin",
+        return (f"{pieces} of work, about {time_text(plan.seconds)}. Press “Run batch” to begin",
                 f"results: about {size_text(plan.bytes)}")

@@ -1096,7 +1096,7 @@ class Session(QObject):
                 ended(well[0])
 
         self.running = True
-        self.work.start("Whole night", run, done, lambda text: self.told.emit("⚠ " + text), at_end, key="night")
+        self.work.start("Batch", run, done, lambda text: self.told.emit("⚠ " + text), at_end, key="night")
         self.plan_changed.emit()
 
     def _rows_off(self) -> list[str]:

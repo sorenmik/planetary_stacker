@@ -194,9 +194,9 @@ class MainWindow(QMainWindow):
         self.this_b = button("▶ This one", "Stack and sharpen the recording in the picture (or all that are chosen on the "
                                            "timeline).\nKey: R", self.run_this)
         self.this_b.setStyleSheet(theme.record_button_stylesheet())
-        self.night_run_b = button("▶ Whole night",
-                                  "Make everything of this night: pictures, derotated ones, animations, mosaics. The Batch "
-                                  "tab shows what that is.\nKey: W", self.run_night)
+        self.night_run_b = button("▶ Run batch",
+                                  "Make everything that is ticked on the Batch tab: pictures, derotated ones, animations, "
+                                  "mosaics.\nKey: W", self.run_night)
         self.night_run_b.setStyleSheet(theme.record_button_stylesheet())
         self.stop_b = button("■ Stop", "Stop the work. What is finished stays.\nKey: Esc", self.stop)
         self.stop_b.setCheckable(True)
@@ -1149,7 +1149,7 @@ class MainWindow(QMainWindow):
     # -- the work ------------------------------------------------------------------------------------------------
     def run_this(self) -> None:
         if self.session.running:
-            self.say("The whole night is being made")
+            self.say("The batch is running")
             return
         some = [p for p in self.session.chosen_pieces() if p.kind == "recording"]
         if not some and self.session.current is not None and self.session.current.path is not None:
@@ -1498,7 +1498,7 @@ class MainWindow(QMainWindow):
 
     def ask_close(self, what: str) -> bool:
         box = QMessageBox(QMessageBox.Icon.Question, "Close the program?", f"“{what}” is still running.", parent=self)
-        box.setInformativeText("Closing the program stops it. What is finished stays, and the next time the whole night goes "
+        box.setInformativeText("Closing the program stops it. What is finished stays, and the next time the batch goes "
                                "on from there.")
         yes = box.addButton("Stop and close", QMessageBox.ButtonRole.AcceptRole)
         no = box.addButton("Go on", QMessageBox.ButtonRole.RejectRole)
