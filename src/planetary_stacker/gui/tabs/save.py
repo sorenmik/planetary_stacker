@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLineEdit
 
 from .. import backend
@@ -50,6 +51,7 @@ class SaveTab(Tab):
                            "Where the files are written.", self._where)
         c.field("Folder", self.where)
         self.folder = small()
+        self.folder.cut = Qt.TextElideMode.ElideMiddle
         c.add(self.folder)
         self.at_once = check("Save automatically after stacking",
                              "“Stack recording” then writes the files as soon as the picture is ready. Later changes are saved "

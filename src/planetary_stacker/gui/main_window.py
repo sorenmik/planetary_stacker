@@ -173,6 +173,7 @@ class MainWindow(QMainWindow):
         self.night_box.setMinimumWidth(170)
         self.night_box.setMaximumWidth(260)
         self.night_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.night_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.again_b = button("⟳", "Look into the folder again: recordings that came since then appear.\nKey: F5",
                               self.refresh_night)
         self.again_b.setAccessibleName("Look again")
@@ -251,7 +252,8 @@ class MainWindow(QMainWindow):
         fixed = (sum(max(w.minimumWidth(), w.minimumSizeHint().width()) for w in every) + inside.left() + inside.right()
                  + (len(every) + 6) * tb.layout().spacing())
         named = sum(w.sizeHint().width() for w in names)
-        for widths, with_names in (((92, 170, 130), True), ((84, 110, 115), True), ((84, 110, 115), False), ((70, 80, 80), False)):
+        night = max(170, min(self.night_box.maximumWidth(), self.night_box.sizeHint().width()))
+        for widths, with_names in (((92, night, 130), True), ((92, 170, 130), True), ((84, 110, 115), True), ((84, 110, 115), False), ((70, 80, 80), False)):
             if fixed + sum(widths) + named * with_names <= self.width():
                 break
         for w, px in zip(lists, widths):

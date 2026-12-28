@@ -91,6 +91,18 @@ def test_stop_at_any_moment(app, work):
     assert time.monotonic() - began < 2 and a.state == b.state == "stopped" and not done
 
 
+def test_a_path_is_cut_in_its_middle(app):
+    from PySide6.QtCore import Qt
+
+    from planetary_stacker.gui.widgets import small
+    lab = small()
+    lab.cut = Qt.TextElideMode.ElideMiddle
+    lab.resize(140, 20)
+    lab.setText("D:/recordings/planets/2026/December/Jupiter/stacked")
+    assert lab.text().startswith("D:") and lab.text().endswith("ed") and "…" in lab.text()
+    assert lab.toolTip() == lab.fullText()
+
+
 def test_the_newest_preview_wins(app, work):
     """Dragging a slider: what is not begun yet is forgotten, only the last value is worked out."""
     go, ran, got = threading.Event(), [], []

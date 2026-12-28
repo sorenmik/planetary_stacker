@@ -12,7 +12,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | Part | Findings | Done |
 |---|---|---|
-| W: using the window | 26 | 15 |
+| W: using the window | 26 | 16 |
 | B: batch, command line, release | 17 | 4 |
 | C: measuring and stacking | 15 | 0 |
 | F: sharpening, colour, the Sun | 16 | 0 |
@@ -41,7 +41,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W15 | Low | Damaged recordings are named on the Batch tab only, with their name twice ("a.ser: a.ser is not a SER file"). An empty file is "not a SER file" too | open |
 | W16 | Low | The red line about a folder that could not be opened stays when the next folder is opened and holds only recordings that are still being made | open |
 | W17 | Low | The timeline and the batch's table show the raw, bluish frame also when the picture is finished | open |
-| W18 | Low | Texts that are cut off: "measured on the limb a…" on the Sharpen tab, "1 recordin" in the list of nights | open |
+| W18 | Low | Texts that are cut off: "measured on the limb a…" on the Sharpen tab, "1 recordin" in the list of nights | done |
 | W19 | Low | The Animate tab looks usable when nothing can be animated. The Mosaic tab turns grey in that case | open |
 | W20 | Low | "The phase shows where the Sun is, so either north is as found and the picture is not mirrored, or …" is hard to understand | done |
 | W21 | Low | **Change it …** in the viewer does not say what happens, and the timeline's row **Made of them** does not say what is in it | done |

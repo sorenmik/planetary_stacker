@@ -104,6 +104,8 @@ def small(text: str = "") -> QLabel:
 class Elided(QLabel):
     """One line that is cut off with … when there is no room; the whole text is then the tooltip."""
 
+    cut = Qt.TextElideMode.ElideRight  # (a path is cut in its middle: its end says most)
+
     def __init__(self, text: str = "", colour: str = theme.MUTED) -> None:
         super().__init__()
         self._full = ""
@@ -130,7 +132,7 @@ class Elided(QLabel):
         self._fit()
 
     def _fit(self) -> None:
-        shown = self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, max(20, self.width()))
+        shown = self.fontMetrics().elidedText(self._full, self.cut, max(20, self.width()))
         if shown != self.text():
             super().setText(shown)
         self.setToolTip(self._full if shown != self._full else "")
