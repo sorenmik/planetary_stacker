@@ -471,10 +471,10 @@ def test_the_whole_night_has_no_colour_of_its_own(app, window):
 def test_the_button_on_the_stack_tab_says_what_the_one_at_the_top_says(app, window):
     w, s = window, window.session
     w.show_tab(w.stacking)
-    assert w.stacking.go.text() == w.this_b.text() == "▶ This one"
+    assert w.stacking.go.text() == w.this_b.text() == "▶ Stack recording"
     s.choose(s.order[:3])
     pump(app, 0.2)
-    assert w.stacking.go.text() == w.this_b.text() == "▶ These 3"
+    assert w.stacking.go.text() == w.this_b.text() == "▶ Stack 3 recordings"
     assert w.this_b.text() in w.line.line.text, w.line.line.text
 
 

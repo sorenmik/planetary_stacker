@@ -77,8 +77,8 @@ class DerotateTab(Tab):
                               "else from the belts and from the way the planet turns.", step=0.5, decimals=1, suffix="°")
         self.north.changed.connect(self._north)
         c.field("North", self.north)
-        self.mirror = combo((("Find out by itself", None), ("No", False), ("Yes", True)),
-                            "Whether the picture is mirrored, as with a star diagonal. Found out by itself: from the way the "
+        self.mirror = combo((("Auto", None), ("No", False), ("Yes", True)),
+                            "Whether the picture is mirrored, as with a star diagonal. Auto: from the way the "
                             "planet turns.", self._mirrored)
         c.field("Mirrored", self.mirror)
         self.lines = check("Latitude, longitude and axis on the picture",

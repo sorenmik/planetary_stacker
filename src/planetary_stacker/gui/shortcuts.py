@@ -28,7 +28,7 @@ class Key:
 
 
 KEYS = (
-    Key(("R",), "R", "this_one", "This one: stack and sharpen the recording in the picture"),
+    Key(("R",), "R", "this_one", "Stack recording: stack and sharpen the one in the picture"),
     Key(("W",), "W", "whole_night", "Run batch: make everything that is ticked"),
     Key(("Esc",), "Esc", "stop", "Stop what is being done; leave “Choose by eye” or the frames"),
     Key(("Ctrl+Z",), "Ctrl + Z", "undo", "Undo", hold=True),

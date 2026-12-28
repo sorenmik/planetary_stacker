@@ -78,9 +78,9 @@ Every place of the picture chooses its own best frames, as the air is sharp here
 is moved only once: all movements are added up first. Moving a picture blurs it a little, and doing it three times would blur it
 three times.
 
-A colour camera sees only one colour in each pixel. The usual way fills in the two others by guessing. **From the raw pixels**
-does not: each pixel is put where it belongs, for its own colour only. The frames wander a little, so in the end every place has
-all three. This is "drizzle", made for the Hubble telescope.
+A colour camera sees only one colour in each pixel. The usual way, debayering, interpolates the two others from the pixels
+around. **Bayer drizzle** does not: each pixel is put where it belongs, for its own colour only. The frames wander a little, so in
+the end every place has all three. "Drizzle" was made for the Hubble telescope.
 
 Measured, simulated: detail lies within 0.02 to 0.03 pixels of its true place. The patches bring 2 to 13 points of 100 over
 moving whole frames. Letting each place choose its frames brings about 1 point, raw colour 0.2 to 0.5.

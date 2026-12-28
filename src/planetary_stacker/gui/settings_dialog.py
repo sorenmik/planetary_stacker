@@ -22,7 +22,7 @@ class SettingsDialog(QDialog):
                  "Its frames are looked at in the background, so that the quality graph and the patches are there when you "
                  "want them."),
                 ("save_at_once", "Save the files after stacking",
-                 "“This one” writes the picture, the stack and the settings into the folder with the results."),
+                 "“Stack recording” writes the picture, the stack and the settings into the folder with the results."),
                 ("open_last", "Open the last night at the start", "The folder you worked on last is opened again."),
                 ("end_sound", "A sound when long work is done", "After work of more than half a minute."),
                 ("check_updates", "Look for a newer version once a day",

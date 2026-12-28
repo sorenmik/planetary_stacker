@@ -30,8 +30,8 @@ You need no knowledge of stacking to begin. Everything has an automatic setting,
 simulated recordings.*
 
 **You have recordings.** Press **Open a folder…** and choose the folder of a night, or drop it on the window. Click a recording
-on the timeline, then press **▶ This one**. After some seconds to a few minutes the finished picture is there, and it is saved.
-Of a long recording you see a quick preview first. Your recordings are only read.
+on the timeline, then press **▶ Stack recording**. After some seconds to a few minutes the finished picture is there, and it is
+saved. Of a long recording you see a quick preview first. Your recordings are only read.
 
 **You have none yet.** Press **Try it with a simulated night**. The program makes the recordings of a simulated evening and
 opens them: the half Moon in overlapping pictures, Jupiter ten times within an hour, Saturn, and clouds in two of them. That
@@ -43,8 +43,8 @@ opened. Delete the folder when you no longer want it.
 ![The window with a stacked Jupiter](media/window.webp)
 
 * At the top: which **Object** and which **Night** you see, **Open…**, **Live** ([see below](#live-while-you-record)), the
-  **Recipe** (the settings to begin with), and the two buttons that do the work: **▶ This one** and **▶ Run batch**. While
-  something is being made, **■ Stop** takes their place. What is finished stays.
+  **Recipe** (the settings to begin with), and the two buttons that do the work: **▶ Stack recording** and **▶ Run batch**.
+  While something is being made, **■ Stop** takes their place. What is finished stays.
   A break of more than six hours begins a new night. The Sun by day has one of its own, apart from the planets of that evening.
 * In the middle: the picture. Turn the mouse wheel to zoom, and drag to move it. A double-click changes between the whole
   picture and 100 %. Drag the orange line to compare before and after.
@@ -101,8 +101,8 @@ This is the whole way once, with Jupiter. You can stop at any step and have a go
 
 1. **Open the night.** Press **Open…** or drop the folder on the window. The program reads the times, the scale and the
    direction of north from the files, and shows the recordings on the timeline. Red blocks had a problem.
-2. **Stack one.** Click a good recording: one where the orange line is low. Press **▶ This one**. The best frames are found,
-   laid on each other and added up. The result is sharpened as far as its detail is real.
+2. **Stack one.** Click a good recording: one where the orange line is low. Press **▶ Stack recording**. The best frames are
+   found, laid on each other and added up. The result is sharpened as far as its detail is real.
 3. **Make it yours.** On the **Sharpen** tab, move the slider between softer and sharper. Or press **Ask the AI** (key A): it
    sets the controls for you. Or press **Choose by eye…**: six versions appear beside each other. Click the one you like, then
    press the button that takes it ("Use number 2"). Every change is shown at once and can be undone.
@@ -122,7 +122,7 @@ For the Moon, step 4 is a mosaic instead: open the folder with the tiles and pre
 
 The first row is about the stack: **Quality**, **Align**, **Stack**, **Derotate**, **Mosaic**. The second row is about the
 finished picture: **Sharpen**, **Colour**, **Animate**, **Batch**, **Save**. Changes in the second row are shown at once. After
-a change on **Quality**, **Align** or **Stack** the recording has to be stacked again: press **▶ This one**.
+a change on **Quality**, **Align** or **Stack** the recording has to be stacked again: press **▶ Stack recording**.
 
 A number that the program has found by itself has a small **AUTO** beside it. Type another number to choose it yourself, and
 press **AUTO** to go back.
@@ -168,19 +168,23 @@ The air bends the picture, each place differently. So the picture is aligned in 
 ### Stack
 
 * **Size**: **1×** is right for most recordings. **1.5×**, **2×** and **3×** make a larger picture. It shows more only when the
-  camera's pixels were too large for the telescope. The line below tells whether that is so for your recording.
-* **Colour**: **Made** says how a colour camera's pixels become a picture. **From the raw pixels** invents nothing between the
-  pixels, but needs many frames. **From full colour frames** is for few frames. **Find out by itself** chooses between them.
-* **Long recordings**: with **Turn the planet back in long recordings**, a recording of Jupiter, Saturn or Mars that lasts more
-  than twice as long as the rotation limit on the **Quality** tab is stacked in short pieces. They are turned to the middle of
-  the recording and added up. This happens by itself, here and in a batch. The line below says how many pieces it will
-  be. The program must know when the recording was made: without a date it is stacked in one go, and you are told.
+  recording is undersampled: fewer than 2 pixels lie across the finest detail that the telescope can show. An oversampled
+  recording gains nothing. The line below tells which it is, as far as the scale and the telescope are known.
+* **Colour**: a colour camera sees only red, green or blue in each pixel, in the Bayer pattern. **Debayering** is how that
+  becomes a colour picture. **Bayer drizzle** adds up each raw pixel in its own colour only. Nothing is interpolated, but it
+  needs 100 frames or more. **Debayer every frame** interpolates the two missing colours from the neighbours before stacking.
+  It is better for few frames. **Auto** takes Bayer drizzle when there are enough frames. The line below says what was done.
+* **Long recordings**: with **Split into smaller pieces for derotation**, a recording of Jupiter, Saturn or Mars that lasts more
+  than twice as long as the rotation limit on the **Quality** tab is split into short pieces. Each piece is stacked, and the
+  stacks are derotated to the middle of the recording and added up. This happens by itself, here and in a batch. The line below
+  says how many pieces it will be. The program must know when the recording was made: without a date it is stacked in one go,
+  and you are told.
 * **Flats and darks**: **Use a flat when one fits** and **Use a dark when one fits**. They are looked for beside the recording,
   in a folder called `flats`, `darks` or `calibration` there, and in the folders of the days before and after. They are used
   only when they fit: the same camera, gain, binning and place on the sensor, and for a dark the same exposure. The card says
   what was used, or why not.
-* **This stack**: the button here is the same as the one at the top, with the same words: **▶ This one**, or "▶ These 3" when
-  several recordings are chosen.
+* **Result**: how many frames are in the stack, and its size. The button is the same as the one at the top, with the same words:
+  **▶ Stack recording**, or "▶ Stack 3 recordings" when several are chosen on the timeline.
 
 ### Derotate
 
@@ -418,7 +422,7 @@ Even steps in the smooth parts of the planet, like the skins of an onion, or a n
 * Look at the seeing. In bad air no program finds fine detail. Try the recording where the orange line is lowest.
 * Move the slider on the **Sharpen** tab to the right. When the graph's line has already fallen there, you sharpen noise.
 * Use fewer frames: a lower number at **Use**.
-* The recording was much longer than the rotation limit: see that **Turn the planet back in long recordings** is on (**Stack**
+* The recording was much longer than the rotation limit: see that **Split into smaller pieces for derotation** is on (**Stack**
   tab), and that the time of the recording is right.
 * Out of focus: all recordings of the night are then equally soft. That cannot be put right afterwards.
 * **Show the patches on the picture**: many red patches mean that few frames were sharp there.
@@ -437,7 +441,7 @@ Doubled spots, or the sentence that turning did not help.
 * **The time is wrong.** See [below](#the-time-is-wrong). A shared error of all recordings does little harm here. An error that
   differs between them does.
 * **North or mirrored is wrong.** Look at the **Derotate** tab. The imager's `.txt` says `NorthFrom=assumed` when nobody told
-  it. Clear **North** with **AUTO** and set **Mirrored** to **Find out by itself**.
+  it. Clear **North** with **AUTO** and set **Mirrored** to **Auto**.
 * **The outline is wrong.** The **Outline** line tells the size that was found. A planet that is cut off gives a wrong one.
 * **The recordings are too far apart.** On Jupiter keep to about 20 minutes, else one side has turned out of view.
 * One recording is much worse than the others. Leave it out on the timeline (Ctrl + click).

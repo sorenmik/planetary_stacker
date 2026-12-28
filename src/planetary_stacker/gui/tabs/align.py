@@ -14,7 +14,7 @@ class AlignTab(Tab):
 
     def build(self) -> None:
         c = self.card("What to hold on to")
-        self.mode = combo((("Find out by itself", None), ("A planet: its disk", False),
+        self.mode = combo((("Auto", None), ("A planet: its disk", False),
                            ("A surface: the Moon or the Sun close up", True)),
                           "What the frames are aligned on first. A planet: the middle of its disk. A surface: a place with "
                           "much detail that is found again in every frame.", lambda v: self.session.change("What to align on",

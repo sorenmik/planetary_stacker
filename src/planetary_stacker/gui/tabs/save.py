@@ -52,8 +52,8 @@ class SaveTab(Tab):
         self.folder = small()
         c.add(self.folder)
         self.at_once = check("Save by itself after stacking",
-                             "“This one” then writes the files as soon as the picture is ready. Later changes are saved here, "
-                             "under a new name.", s.save_at_once, lambda on: setattr(s, "save_at_once", on))
+                             "“Stack recording” then writes the files as soon as the picture is ready. Later changes are saved "
+                             "here, under a new name.", s.save_at_once, lambda on: setattr(s, "save_at_once", on))
         c.add(self.at_once)
 
         c = self.card("Save")

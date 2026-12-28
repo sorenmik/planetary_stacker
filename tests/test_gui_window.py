@@ -1050,3 +1050,39 @@ def test_the_graphs_of_the_quality_tab_use_the_room(app, window):
     w.show_tab(q)
     pump(app, 0.1)
     assert (q.sorted.height(), q.through.height()) == high[1000] and bar.maximum() == 0
+
+
+def test_the_stack_tab_says_what_its_choices_mean(app, window, monkeypatch):
+    from types import SimpleNamespace
+
+    from planetary_stacker.gui.tabs.stack import StackTab
+    w, s = window, window.session
+    w.show_tab(w.stacking)
+    tab = w.stacking
+
+    def size(scale, aperture):
+        known = {"scale": scale, "aperture_mm": aperture}
+        piece = SimpleNamespace(meta=SimpleNamespace(get_value=known.get))
+        with monkeypatch.context() as m:
+            m.setattr(StackTab, "piece", piece)
+            return tab._size_text()
+
+    # a telescope of 200 mm shows 0.52″: 2 pixels of 0.26″ are just enough
+    assert "Oversampled" in size(0.10, 200) and "5.2 pixels wide" in size(0.10, 200) and "1× shows everything" in size(0.10, 200)
+    assert "Well sampled" in size(0.24, 200) and "1× shows everything" in size(0.24, 200)
+    assert "Undersampled" in size(0.30, 200) and "1.5× can show more" in size(0.30, 200) and "2× can" in size(0.50, 200)
+    assert "undersampled" in size(None, 200) and "mm" not in size(None, 200) and "more than 516 mm" in size(0.10, None)
+    # the colours: what the choice means, then what was done
+    assert tab.colour.currentText() == "Auto" and "with 100" not in tab.colour_note.text()
+    assert "Bayer drizzle when there are enough frames" in tab.colour_note.text()
+    assert "not stacked yet" in tab.result.text()
+    s.change("Debayering", stack={"colour": "raw"})
+    assert tab.colour.currentText() == "Bayer drizzle" and "its own colour only" in tab.colour_note.text()
+    s.change("Debayering", stack={"colour": "auto"})
+    st = stacked(app, w).stack
+    for done, words in (("raw", "made with Bayer drizzle"), ("debayer", "was debayered first"), ("as recorded", "nothing to debayer")):
+        st.info["colour"] = done
+        tab.refresh()
+        assert words in tab.colour_note.text() and ("Auto chose this" in tab.colour_note.text()) == (done != "as recorded")
+    s.change("Debayering", stack={"colour": "debayer"})  # (not what this stack was made with)
+    assert "interpolated from its neighbours" in tab.colour_note.text()

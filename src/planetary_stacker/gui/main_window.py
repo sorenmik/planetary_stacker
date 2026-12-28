@@ -195,8 +195,8 @@ class MainWindow(QMainWindow):
         self.gear_menu = QMenu(self.gear_b)
         self.gear_menu.aboutToShow.connect(self._fill_gear)
         self.gear_b.setMenu(self.gear_menu)
-        self.this_b = button("▶ This one", "Stack and sharpen the recording in the picture (or all that are chosen on the "
-                                           "timeline).\nKey: R", self.run_this)
+        self.this_b = button("▶ Stack recording", "Stack and sharpen the recording in the picture (or all that are chosen on "
+                                                  "the timeline).\nKey: R", self.run_this)
         self.this_b.setStyleSheet(theme.record_button_stylesheet())
         self.night_run_b = button("▶ Run batch",
                                   "Make everything that is ticked on the Batch tab: pictures, derotated ones, animations, "
@@ -1276,7 +1276,7 @@ class MainWindow(QMainWindow):
         s = self.session
         self.this_b.setEnabled(bool(s.chosen) or s.current is not None and s.current.path is not None)
         n = len(s.chosen)
-        self.this_b.setText(f"▶ These {n}" if n > 1 else "▶ This one")
+        self.this_b.setText(f"▶ Stack {n} recordings" if n > 1 else "▶ Stack recording")
         if self.tab is self.stacking:
             self.stacking.refresh()
         self._show_line()
@@ -1362,7 +1362,7 @@ class MainWindow(QMainWindow):
         if (joined := st.info.get("mosaic")) and p.kind == "mosaic":
             right = [f"seams {joined.get('apart_px', 0):.1f} px", f"brightness {100 * joined.get('light_after', 0):.1f} %"]
         if p.old():
-            how = "Press ▶ This one (key R) to use them" if p.path is not None else "Its recording is not here to use them"
+            how = "Press ▶ Stack recording (key R) to use them" if p.path is not None else "Its recording is not here to use them"
             return Line("off", f"The settings have changed since it was stacked. {how}", " · ".join(right))
         return Line("done", what, " · ".join(right))
 
