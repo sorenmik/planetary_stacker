@@ -331,10 +331,28 @@ def test_north_up_and_not_mirrored(night):
     straight = [stack_at(T0 + 300 * i, rng, north=0.0) for i in range(2)]
     pictures = []
     for s in (turned, straight):
-        with make_frames([plain(x) for x in s], AnimationSettings(between=0, crop=1.3)) as f:
+        with make_frames([plain(x) for x in s], AnimationSettings(between=0, crop=1.3, up="north")) as f:
             pictures.append(f.without_words(0))
     a, b = (cv2.GaussianBlur(p, (0, 0), 1) for p in pictures)
     assert a.shape == b.shape and np.abs(a - b).mean() < 0.01
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_the_film_is_the_same_way_up_as_the_pictures(mirrored):
+    """Beside the finished pictures the planet must not suddenly lean to the other side, or be turned over."""
+    rng = np.random.default_rng(3)
+    s = [stack_at(T0 + 300 * i, rng, north=200.0, mirrored=mirrored) for i in range(3)]
+    with make_frames([plain(x) for x in s], AnimationSettings(between=0, each=1)) as f:
+        film, o = f.without_words(1), f._painter.canvas.view_at(f.times[1]).outline
+    was, still = s[1].outline, plain(s[1])[1].image
+    assert abs(o.pole_deg - was.pole_deg) < 0.5 and o.mirrored == was.mirrored == mirrored
+    k = was.radius / o.radius
+    m = np.float32([[k, 0, was.cx - k * o.cx], [0, k, was.cy - k * o.cy]])
+    still = cv2.warpAffine(still, m, film.shape[1::-1], flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP)
+    a, b = (cv2.GaussianBlur(np.asarray(p, np.float32), (0, 0), 1) for p in (film, still))
+    a, b = a / a.mean(), b / b.mean()
+    apart = np.abs(a - b).mean()
+    assert apart < 0.05 and np.abs(a - b[::-1, ::-1]).mean() > 3 * apart
 
 
 def test_play_order():
@@ -387,7 +405,10 @@ def test_settings_of_the_window():
     s = AnimationSettings.from_window(w)
     s.check()
     assert (s.fps, s.between, s.each, s.end, s.size, s.format, s.text) == (12, 1, 2, "pause", 700, "gif", ["time"])
-    assert s.up == "recorded" and not (s.steady or s.even_light or s.leave_out or s.fill_gaps) and s.same_look
+    assert not (s.steady or s.even_light or s.leave_out or s.fill_gaps) and s.same_look
+    assert s.up == "recorded" == AnimationSettings().up  # (as the finished pictures)
+    w.anim_north = True
+    assert AnimationSettings.from_window(w).up == "north"
 
 
 def test_settings_travel_and_are_checked():

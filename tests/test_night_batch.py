@@ -840,6 +840,7 @@ def test_the_animate_tab_reaches_the_nights_animation(folder, fakes):
     s = fakes.film_settings
     assert (s.fps, s.between, s.end, s.format, s.text, s.up, s.steady, s.fill_gaps) == \
         (12, 1, "pause", "gif", ["time", "scale"], "recorded", False, False)
+    assert replace(chosen, anim_north=True) != chosen and not Options().anim_north  # (as the pictures are)
     # another choice there: the animation is made again, the pictures are not
     report, _ = run(folder, replace(chosen, anim_fps=30))
     assert [p.what for p in report.made] == ["animation"] and fakes.film_settings.fps == 30 and len(fakes.stacked) == 12

@@ -305,7 +305,8 @@ warns when a version shows more than the frames contain.
   is not faded into the next. **Each made of** says how many of them are added up for every picture: more means less noise.
 * **Play**: **Speed** in pictures a second. **At the end**: **There and back**, **Begin again** or **Pause, then begin again**.
 * **The same look in every picture**: **One sharpening for all**, **Even out brightness and colour**, **Fill in recordings lost
-  to clouds**, **Hold the planet still, north up**. Leave them on, and nothing flickers or trembles.
+  to clouds**, **Hold the planet still**. Leave them on, and nothing flickers or trembles. **North up** is off at first: the
+  film is then the same way up as the finished pictures. Tick it, and a planet is turned with north up and east to the left.
 * **Written on the picture**: **Date and time (UTC)**, **Central meridian**, **Moons' names**, **Telescope and camera**.
 * **Do it**: **▶ Put it together** makes the film and plays it. The player is at the bottom of the picture: **▶ Play** (key
   Space) and a slider to go through the film by hand. A film that is saved already, by **▶ Run batch** for example, is opened by

@@ -50,7 +50,9 @@ class AnimationSettings:
     first: int | None = None  # number of the first and the last picture that is used (0 is the first there is)
     last: int | None = None
     # the picture
-    up: str = "north"  # "north" (celestial north up, east left) | "pole" (the planet's north pole up) | "recorded"
+    # "recorded" (the same way up as the finished pictures) | "north" (celestial north up, east left) | "pole" (the planet's north
+    # pole up)
+    up: str = "recorded"
     size: int = 0  # px of the longest side at most; 0: as large as the pictures are
     crop: float | None = None  # width of the picture in planet diameters (Saturn: of the rings); None: all that was recorded
     # the same look
@@ -91,9 +93,10 @@ class AnimationSettings:
         """What the Animate tab says. window: gui.settings.Settings, or anything with its anim_... values."""
         w = window
         return cls(fps=w.anim_fps, between=w.anim_between, each=w.anim_each, end=w.anim_end,
-                   up="north" if w.anim_hold else "recorded", steady=w.anim_hold, size=w.anim_size, same_look=w.anim_same,
-                   even_light=w.anim_even, leave_out=w.anim_fill, fill_gaps=w.anim_fill, text=list(w.anim_text),
-                   format=w.anim_format, piece=getattr(w, "anim_piece", cls.piece), every=getattr(w, "anim_every", cls.every))
+                   up="north" if getattr(w, "anim_north", False) else "recorded", steady=w.anim_hold, size=w.anim_size,
+                   same_look=w.anim_same, even_light=w.anim_even, leave_out=w.anim_fill, fill_gaps=w.anim_fill,
+                   text=list(w.anim_text), format=w.anim_format, piece=getattr(w, "anim_piece", cls.piece),
+                   every=getattr(w, "anim_every", cls.every))
 
     def check(self) -> None:
         """ValueError with a sentence for the user when something cannot be."""

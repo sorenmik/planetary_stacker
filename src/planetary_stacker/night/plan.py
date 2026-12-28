@@ -75,7 +75,8 @@ class Options:
     anim_same: bool = True  # one sharpening for all pictures
     anim_even: bool = True  # brightness and colour the same in every picture
     anim_fill: bool = True  # recordings lost to clouds are filled in
-    anim_hold: bool = True  # the planet held still, north up
+    anim_hold: bool = True  # the planet held still
+    anim_north: bool = False  # turned north up; off: the same way up as the finished pictures
     anim_piece: int = 60  # one long recording: seconds of each piece it is cut into ...
     anim_every: int = 60  # ... and from the start of one to the start of the next
 

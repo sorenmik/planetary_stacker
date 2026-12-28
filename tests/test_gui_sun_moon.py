@@ -156,9 +156,9 @@ def test_the_animate_tab_counts_in_the_batch(app):
     from planetary_stacker.gui import backend
     from planetary_stacker.gui.settings import Settings
     s = Settings(anim_fps=9, anim_between=7, anim_each=1, anim_end="pause", anim_size=300, anim_text=["time", "cm"],
-                 anim_same=False, anim_even=False, anim_fill=False, anim_hold=False, anim_format="gif")
+                 anim_same=False, anim_even=False, anim_fill=False, anim_hold=False, anim_north=True, anim_format="gif")
     film = backend.film_settings(s)
-    assert (film.fps, film.between, film.each, film.end, film.up, film.format) == (9, 7, 1, "pause", "recorded", "gif")
+    assert (film.fps, film.between, film.each, film.end, film.up, film.format) == (9, 7, 1, "pause", "north", "gif")
     options = backend.night_options(s)
     ours = [f.name for f in fields(options) if f.name.startswith("anim_")]
     if not ours:

@@ -72,10 +72,12 @@ class AnimateTab(Tab):
         self.fill = check("Fill in recordings lost to clouds",
                           "Pictures of recordings with clouds are made from the ones beside them.", s.anim_fill,
                           lambda on: self._set("anim_fill", on))
-        self.hold = check("Hold the planet still, north up", "The disk stays in one place, equally large, with north up.",
-                          s.anim_hold,
-                          lambda on: self._set("anim_hold", on))
-        for w in (self.same, self.even, self.fill, self.hold):
+        self.hold = check("Hold the planet still", "The disk stays in one place, equally large, and does not tremble.",
+                          s.anim_hold, lambda on: self._set("anim_hold", on))
+        self.north = check("North up", "A planet is turned so that north is up and east is left, and turned over when the "
+                                       "telescope shows it mirrored. Off: the film is the same way up as the finished "
+                                       "pictures.", s.anim_north, lambda on: self._set("anim_north", on))
+        for w in (self.same, self.even, self.fill, self.hold, self.north):
             c.add(w)
 
         c = self.card("Written on the picture")
