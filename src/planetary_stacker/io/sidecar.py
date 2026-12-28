@@ -7,9 +7,11 @@ Location is not read: a result that is passed on must not say where somebody liv
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import math
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -296,30 +298,48 @@ def _firecapture(head: str, v: dict[str, str]) -> SideFiles:
     return s
 
 
-_JAVA = {"yyyy": "%Y", "yy": "%y", "MMM": "%b", "MM": "%m", "dd": "%d", "HH": "%H", "mm": "%M", "ss": "%S"}
+_JAVA = {"yyyy": "%Y", "yy": "%y", "M": "%m", "d": "%d", "H": "%H", "m": "%M", "s": "%S"}
+# How months begin, without accents, in English, German, French, Italian, Spanish, Portuguese, Dutch, Danish, Norwegian,
+# Swedish and Polish: FireCapture writes them in the language of the computer
+_MONTHS = ("jan gen ene sty", "feb fev lut", "mar mrz mrt", "apr avr abr kwi", "may mai maj mei mag", "jun juin giu cze",
+           "jul juil lug lip", "aug aou ago sie", "sep set wrz", "oct okt ott out paz", "nov lis", "dec dez dic des gru")
 
 
 def _pattern(java: str) -> str:
-    """FireCapture's Date_format and Time_format, for strptime."""
-    return re.sub(r"yyyy|yy|MMM|MM|dd|HH|mm|ss", lambda m: _JAVA[m[0]], java.replace("%", "%%"))
+    """FireCapture's Date_format and Time_format, for strptime (a month's name as its number: see _month_as_number)."""
+    return re.sub(r"yyyy|yy|MMMM?|MM?|dd?|HH?|mm?|ss?", lambda m: _JAVA.get(m[0]) or _JAVA[m[0][0]], java.replace("%", "%%"))
+
+
+def _month_as_number(date_: str, java: str = "") -> str:
+    """"29Mai21" -> "290521"; as it was when no month is named."""
+    def number(m: re.Match) -> str:
+        word = unicodedata.normalize("NFD", m[0].lower()).encode("ascii", "ignore").decode()
+        return next((f"{k:02d}" for k, names in enumerate(_MONTHS, 1) if any(word.startswith(n) for n in names.split())), m[0])
+    dot = "" if "MMM." in java else r"\.?"  # (some languages shorten a month with a dot of its own)
+    return re.sub(r"[^\W\d_]{3,}" + dot, number, date_, count=1)
+
+
+NOT_READ = "The date or the time in its settings file could not be read (“{}”)"
 
 
 def _firecapture_times(v: dict[str, str]) -> tuple[dict[str, float], list[str]]:
     """(start, middle and end in UTC, what to tell). The date is the one of the local start. The lines that are called UT count
     for more than the time zone in "LT", which can be wrong: a real file has "LT=UT +1h", and the same times for both."""
     try:
-        day = datetime.strptime(v["Date"], _pattern(v.get("Date_format", "ddMMyy")))
+        java = v.get("Date_format", "ddMMyy")
+        day = datetime.strptime(_month_as_number(v["Date"], java), _pattern(java))
     except (KeyError, ValueError):
-        return {}, []
+        return {}, [NOT_READ.format(v["Date"])] if v.get("Date") else []
     fmt, whole_day = _pattern(v.get("Time_format", "HHmmss")), timedelta(days=1)
 
     def clock(key: str) -> timedelta | None:
-        text, _, part = v.get(key, "").partition(".")
-        try:
-            d = datetime.strptime(text, fmt)
-        except ValueError:
-            return None
-        return timedelta(hours=d.hour, minutes=d.minute, seconds=d.second + (float(f"0.{part}") if part.isdigit() else 0.0))
+        text = v.get(key, "")
+        m = re.fullmatch(r"(.+)[.,](\d+)", text)  # (parts of a second; "20.10.59" has none)
+        for whole, part in ((text, "0"), m.groups() if m else ("", "0")):
+            with contextlib.suppress(ValueError):
+                d = datetime.strptime(whole, fmt)
+                return timedelta(hours=d.hour, minutes=d.minute, seconds=d.second + float(f"0.{part}"))
+        return None
 
     zone = v.get("LT", "")
     told = None  # local time minus UTC
@@ -342,7 +362,8 @@ def _firecapture_times(v: dict[str, str]) -> tuple[dict[str, float], list[str]]:
     if first is None and ut["Start"] is not None and offset is not None:
         first = (ut["Start"] + offset) % whole_day
     if first is None or offset is None:
-        return {}, []
+        said = v.get("Start") or v.get("Start(UT)")
+        return {}, [NOT_READ.format(said)] if said and first is None else []
     out, start = {}, day + first - offset  # (in UTC from here on)
     midnight = datetime(start.year, start.month, start.day)
     for name in local:

@@ -224,6 +224,22 @@ def test_firecapture_with_other_formats():
     assert side.when["start"] == utc(2020, 5, 14, 6, 45, 20)
 
 
+@pytest.mark.parametrize("date, pattern", [("29Mai21", "ddMMMyy"), ("29 maj 2021", "dd MMM yyyy"), ("2021-mag-29", "yyyy-MMM-dd"),
+                                           ("29.5.2021", "d.M.yyyy"), ("29.Mai.21", "dd.MMM.yy")])
+def test_firecapture_in_other_languages(date, pattern):
+    side = sidecar.parse_settings(f"FireCapture v2.6  Settings\nDate={date}\nStart=9.05.03,250\nLT=UT\nDate_format={pattern}\n"
+                                  "Time_format=H.mm.ss")
+    assert side.when == {"start": utc(2021, 5, 29, 9, 5, 3) + 0.25} and not side.notes
+    # what cannot be read is told
+    side = sidecar.parse_settings("FireCapture v2.6  Settings\nDate=29???21\nStart=090503\nLT=UT\nDate_format=ddMMMyy")
+    assert not side.when and "29???21" in side.notes[0]
+
+
+def test_the_names_of_the_months():
+    told = [("Mär", 3), ("févr.", 2), ("juin", 6), ("juil.", 7), ("août", 8), ("Dez", 12), ("okt", 10), ("paź", 10), ("ago", 8)]
+    assert [sidecar._month_as_number(f"01{name}21") for name, _ in told] == [f"01{k:02d}21" for _, k in told]
+
+
 def firecapture_times(*lines):
     return sidecar.parse_settings("\n".join(("FireCapture v2.6  Settings", "Date_format=ddMMyy", "Time_format=HHmmss", *lines)))
 

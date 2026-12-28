@@ -17,7 +17,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C: measuring and stacking | 15 | 13 |
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 14 |
-| G: geometry, recordings and files | 12 | 7 |
+| G: geometry, recordings and files | 12 | 8 |
 | V: the window's code | 19 | 17 |
 
 ## W: using the window
@@ -171,7 +171,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | G5 | Medium | A wrong time on the first or the last frame is not noticed. The planet is then derotated for the wrong moment | done |
 | G6 | Medium | A recording with "dark" anywhere in its name is used as a dark frame: "Moon-dark-side.ser" spoils "Moon-limb.ser" | done |
 | G7 | Low | When an equatorial mount flips during a recording, the jump of north by 180° is read as an even turn | done |
-| G8 | Low | Some forms of date and time in FireCapture's settings files are not understood, and nothing says so | open |
+| G8 | Low | Some forms of date and time in FireCapture's settings files are not understood, and nothing says so | done |
 | G9 | Low | A SER file whose header names half as many frames as it holds is read as another type of pixels | open |
 | G10 | Low | "Sat 26 Dec" in a name is taken for Saturn and "Sun 27 Dec" for the Sun | open |
 | G11 | Low | When the folder for the results cannot be made, the message is the bare one of the system | open |
