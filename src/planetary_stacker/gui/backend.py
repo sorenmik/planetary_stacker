@@ -3,6 +3,7 @@ of them knows anything about Qt. A part that is not there yet says so in plain w
 window."""
 from __future__ import annotations
 
+import copy
 import importlib
 import importlib.util
 import inspect
@@ -670,6 +671,12 @@ class Look:
         self.stack = stack
         self.clean = clean(stack)  # signal to noise
         self._finisher = None
+
+    def without_cache(self) -> Look:
+        """The same stack, without what was worked out for it: that is done again when it is sharpened the next time."""
+        other = copy.copy(self)
+        other._finisher = None
+        return other
 
     def finish(self, settings: FinishSettings, job: Job | None = None) -> Picture:
         if not has("finish.finish"):

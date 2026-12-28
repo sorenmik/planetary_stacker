@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 MERGE_S = 1.2  # changes of the same control within so long are one step for Undo
 KEPT_BYTES = 1_500_000_000  # stacks kept in memory; the oldest go first (they are on the disk)
+LOOKS = 2  # so many can be sharpened at once: the one in the picture, and the one before it
 BOTH = frozenset({"stack", "finish"})
 
 
@@ -95,8 +96,10 @@ class Piece:
         return self.stack is not None and self.made_with is not None and self.made_with != self.stack_settings
 
     def bytes(self) -> int:
-        s = self.stack
-        return 0 if s is None else sum(getattr(s, a).nbytes for a in s.ARRAYS) + (s.singles.bytes() if s.singles else 0)
+        """Without the look: of those there are only a few (LOOKS)."""
+        s, pic = self.stack, self.picture.image if self.picture is not None else None
+        size = sum(a.nbytes for a in (pic, self.before, self.after) if a is not None)
+        return size if s is None else size + sum(getattr(s, a).nbytes for a in s.ARRAYS) + (s.singles.bytes() if s.singles else 0)
 
 
 @dataclass
@@ -330,6 +333,7 @@ class Session(QObject):
         self.current_key = key
         p = self.pieces[key]
         p.last_used = time.monotonic()
+        self._forget_old()
         self.current_changed.emit()
         if p.stack is None and p.finished_files and not p.error:
             self.load_project(p, p.finished_files[-1])
@@ -719,8 +723,8 @@ class Session(QObject):
             part = job.part(k / len(pieces), (k + 1) / len(pieces))
             part.step(0.0, f"{p.title}: opening")
             of.append(p)
-            if p.stack is not None:
-                out.append(p.stack)
+            if (stack := p.stack) is not None:  # (it may leave the memory just now)
+                out.append(stack)
             elif p.finished_files:
                 out.append(_open(p, p.finished_files[-1])[0])
             else:
@@ -786,10 +790,13 @@ class Session(QObject):
         return ("project", "stack", "picture") if self.settings.keep == "stacks" else ("project", "picture")
 
     def _forget_old(self) -> None:
-        """Stacks that were not looked at for long leave the memory, when there are too many."""
-        held = sorted((p for p in self.pieces.values() if p.stack is not None), key=lambda p: -p.last_used)
+        """Stacks that were not looked at for long leave the memory, when there are too many. What is kept for the sliders goes
+        first: it takes a dozen times the room of the stack."""
+        held = sorted((p for p in self.pieces.values() if p.stack is not None), key=lambda p: (p is not self.current, -p.last_used))
         total = 0
-        for p in held:
+        for k, p in enumerate(held):
+            if k >= LOOKS and p.look is not None:
+                p.look = p.look.without_cache()
             total += p.bytes()
             if total > KEPT_BYTES and p is not self.current and not p.unsaved and p.finished_files:
                 p.stack = p.look = p.picture = p.before = p.after = None

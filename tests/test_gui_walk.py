@@ -832,3 +832,22 @@ def test_the_look_for_the_whole_night_reaches_recordings_that_are_not_open(app, 
         assert ready(app, w) and c.picture.settings.strength == 0.8 and not w.unsaved(), "saved without being looked at"
     finally:
         tools.gone(app, w)
+
+
+def test_only_two_pictures_keep_what_their_sliders_need(app, window):
+    w, s = window, window.session
+
+    def ready_to_change() -> list[str]:
+        return [k for k in s.order[:3] if s.pieces[k].look._finisher is not None]
+
+    s.stack_these([s.pieces[k] for k in s.order[:3]])
+    assert ready(app, w)
+    a, b, c = (s.pieces[k] for k in s.order[:3])
+    assert ready_to_change() == [a.key, c.key], "the one in the picture, and the last one"
+    s.show(b.key)
+    s.show(c.key)
+    assert ready_to_change() == [c.key] and a.after is not None and a.look.clean, "its picture stays"
+    s.show(a.key)
+    s.change("Sharpness", finish={"strength": 0.5})
+    assert ready(app, w) and a.picture.settings.strength == 0.5 and ready_to_change() == [a.key, c.key]
+    assert a.bytes() > sum(x.nbytes for x in (a.stack.image, a.stack.half_a, a.stack.half_b, a.picture.image))
