@@ -217,7 +217,7 @@ class _Run:
             return False  # (the others were not kept: the older one with fewer in it stays)
         self.again.add(id(p))
         self.report.before.remove(p)
-        p.files, p.notes, p.derotated, p.impacts = {}, [], False, []
+        p.files, p.there, p.notes, p.derotated, p.impacts = {}, {}, [], False, []
         return True
 
     def _state(self, p: Piece) -> State:
@@ -507,11 +507,13 @@ class _Run:
         job.step(0.7, "Saving")
         made = pipeline.Made([i.path for i in p.sources], stack, picture, notes=list(p.notes))
         about = {"night": {"key": key, "what": p.what, "look": p.look}, "notes": list(p.notes)}
-        if p.keep:
-            pipeline.write_results(made, recipe, p.folder, p.stem, p.keep, about, state.wrote)
-            p.files = dict(made.files)
+        keep = tuple(k for k in p.keep if k not in p.there)  # (its picture may be there: only the stack was needed again)
+        if keep:
+            pipeline.write_results(made, recipe, p.folder, p.stem, keep, about, state.wrote)
+        p.files = p.there | made.files
         p.project = made.files.get("project")
-        if p.project is None and any(p in q.needs and not q.ended for q in self.pieces):
+        # (also for those that wait for more recordings: they are made in a later run)
+        if p.project is None and any(p in q.needs and not q.ended for q in self.plan.pieces):
             made.files = {}
             pipeline.write_results(made, recipe, p.folder / WORK, p.stem, ("project",), about)
             p.project = made.files["project"]
@@ -523,7 +525,7 @@ class _Run:
 
     def _clear_work(self) -> None:
         """Stacks that were only needed on the way, once everything made from them is there."""
-        waiting = {id(q) for p in self.pieces if p.state not in ("done", "before", "left out") for q in p.needs}
+        waiting = {id(q) for p in self.plan.pieces if p.state not in ("done", "before", "left out") for q in p.needs}
         for p in self.pieces:
             if p.project is not None and p.project.parent.name == WORK and id(p) not in waiting:
                 p.project.unlink(missing_ok=True)

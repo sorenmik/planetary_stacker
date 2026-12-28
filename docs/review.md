@@ -13,12 +13,12 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 26 | 0 |
-| B: batch, command line, release | 17 | 1 |
+| B: batch, command line, release | 17 | 2 |
 | C: measuring and stacking | *being read* | |
 | F: sharpening, colour, the Sun | 16 | 0 |
 | A: animations and mosaics | *being read* | |
 | G: geometry, recordings and files | *being read* | |
-| V: the window's code | *being read* | |
+| V: the window's code | 19 | 0 |
 
 ## W: using the window
 
@@ -56,7 +56,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | | | What is wrong | State |
 |---|---|---|---|
 | B1 | High | After a crash or Ctrl + C, the next batch deletes pictures that the user made in the meantime from the same recording | done |
-| B2 | Medium | With "Finished pictures only", recordings are stacked twice when the batch watches the folder or gets one more recording, and every picture is there twice | open |
+| B2 | Medium | With "Finished pictures only", recordings are stacked twice when the batch watches the folder or gets one more recording, and every picture is there twice | done |
 | B3 | Medium | `derotate stacked/` takes every stack twice, and the old derotated result as well | open |
 | B4 | Medium | The command line never uses the user's own recipes | open |
 | B5 | Medium | A finished picture that was deleted is never made again: "Everything is made already" | open |
@@ -93,3 +93,27 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F14 | Low | "The recipe is deleted" is written also when it could not be deleted | open |
 | F15 | Low | For an object without a recipe of its own, one that was saved for another telescope and camera can be chosen | open |
 | F16 | Low | Leftovers: a class that nothing uses, and a reference to a document that is gone | open |
+
+## V: the window's code
+
+| | | What is wrong | State |
+|---|---|---|---|
+| V1 | High | A control moved while a recording is being stacked is ignored: the picture and the file are made without it, and nothing says that they are not saved | open |
+| V2 | High | **Apply to the whole night** is lost for every recording that is not open at that moment. So is a change made while a finished file is still being opened | open |
+| V3 | High | The memory limit counts a fourteenth of what is held. On a long night the program can take 20 GB | open |
+| V4 | High | **Undo** on another recording changes it without marking it as not saved | open |
+| V5 | Medium | Opening the same file a second time throws the changes away and leaves an empty picture | open |
+| V6 | Medium | When a recording is stacked again or another one is clicked at a bad moment, the picture shown can belong to older settings | open |
+| V7 | Medium | **Choose by eye…** goes on when another recording is clicked, and gives that one the settings of the first | open |
+| V8 | Medium | A derotation or mosaic that ends after another folder was opened lands in that folder's window | open |
+| V9 | Medium | A time typed on the Derotate tab is kept for the next night, with the old date | open |
+| V10 | Medium | A saved project can name stacking settings that its stack was not made with | open |
+| V11 | Medium | After **Stop**, a recording can stay "Being worked on" | open |
+| V12 | Medium | Saving automatically ignores the picture formats that are ticked | open |
+| V13 | Low | **North** and **Mirrored** jump back after typing when a derotated picture is in view | open |
+| V14 | Low | The Save tab says "Saved" after the picture has been changed, and two of its boxes can show an old state | open |
+| V15 | Low | Recordings of different objects are all stacked before the animation is refused | open |
+| V16 | Low | Names with a colon or a question mark give an unclear error, or an empty file | open |
+| V17 | Low | Large pictures are worked on in the window's own thread: the window can stand still for seconds | open |
+| V18 | Low | The Object view can report an error of the program when the time of a picture is not known | open |
+| V19 | Low | A damaged settings file can keep the program from starting | open |

@@ -680,6 +680,42 @@ def test_finished_work_is_not_done_again(folder, fakes):
     assert len(fakes.stacked) == 10
 
 
+def test_pictures_only_and_one_more_recording(folder, fakes):
+    """Only the finished pictures are kept. For the new derotated picture the stacks are needed again, the pictures are not."""
+    options = Options(keep="pictures", page=False)
+    sequence(folder, 4, frames=30)
+    run(folder, options)
+    out = folder / "stacked"
+    first = {f: f.read_bytes() for f in out.glob("*.png") if "derotated" not in f.name}
+    assert len(first) == 4 and not (out / WORK).exists()
+    record(folder, T0 + 960, frames=30, Seeing_arcsec=1.0)
+    report, _ = run(folder, options)
+    assert len(fakes.stacked) == 9 and not report.failed and not (out / WORK).exists()
+    assert len([f for f in out.glob("*.png") if "derotated" not in f.name]) == 5
+    assert all(f.read_bytes() == data for f, data in first.items()) and not [f for f in out.glob("*_2.png") if f in first]
+    assert all(p.files["picture"].exists() for p in report.made if p.what == "picture")
+    stacked = len(fakes.stacked)
+    report, _ = run(folder, options)
+    assert len(fakes.stacked) == stacked and not report.made
+
+
+def test_pictures_only_while_watching_stacks_everything_once(folder, fakes):
+    """The derotated picture waits for more recordings: the stacks it will need are kept until then."""
+    from planetary_stacker.night.watch import Watcher
+    now = [time.time()]
+    for k in range(4):
+        record(folder, now[0] - 960 + 240 * k, frames=30, Seeing_arcsec=1.0)
+    w, out = Watcher(folder, Options(keep="pictures", page=False), clock=lambda: now[0]), folder / "stacked"
+    plan, _ = w.look()
+    assert any(p.waits for p in plan.pieces)
+    run_plan(plan, recording_now=lambda: False)
+    assert len(fakes.stacked) == 4 and len(list((out / WORK).glob("*.stacker"))) == 4
+    now[0] += 700
+    plan, _ = w.look()
+    run_plan(plan, recording_now=lambda: False)
+    assert len(fakes.stacked) == 4 and fakes.joined == [4] and not (out / WORK).exists() and not list(out.glob("*_2*"))
+
+
 def test_a_deleted_stack_that_is_needed_is_made_again(folder, fakes):
     sequence(folder, 3, frames=30)
     run(folder, Options(make_derotated=False, page=False))

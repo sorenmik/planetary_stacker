@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 
 FILE = "planetary-stacker-night.json"
 LOCK = "planetary-stacker-night.lock"
+ALONE = ("picture", "derotated", "colour")  # works whose files are each written from the same stack
 PROJECT = ".stacker"
 PIECE_FILE = re.compile(r"-piece-(\d+)(?:_\d+)?\.png$")  # the picture of one piece of a recording
 SAVING = re.compile(r"\.(.+)\.\d+-\d+\.part")  # io.save.write_new: ".<the file's name>.<process>-<thread>.part"
@@ -244,16 +245,18 @@ class State:
 
     def take(self, key: str, p: Piece, need_project: bool, need_pieces: bool = False) -> bool:
         """Whether it was made earlier and is still there; then `p` gets what is known about it. need_pieces: its project must
-        have the single stacks of the pieces in it; older versions did not keep them."""
+        have the single stacks of the pieces in it; older versions did not keep them. When only its stack is missing, `p.there`
+        gets the files that need not be written again."""
+        p.there = {}
         rec = self.made.get(key)
         if rec is None:
             return False
         files = {k: self.folder / f for k, f in rec.get("files", {}).items()}
         there = {k: f for k, f in files.items() if f.exists()}
         project = self.folder / rec["project"] if rec.get("project") else None
-        if (files and not there) or (need_project and (project is None or not project.exists())):
-            return False
-        if need_pieces and singles.lost(project):
+        lacking = need_project and (project is None or not project.exists())
+        if (files and not there) or lacking or (need_pieces and singles.lost(project)):
+            p.there = there if lacking and p.what in ALONE else {}
             return False
         p.files, p.project = there, project
         p.notes, p.detail, p.detail_px = list(rec.get("notes", [])), rec.get("detail"), bool(rec.get("detail_px"))
