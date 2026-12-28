@@ -201,6 +201,16 @@ def test_an_impact_is_placed_on_the_stack_of_all_pieces():
             place_on(whole)
 
 
+@pytest.mark.parametrize("minutes", [1.5, 20])
+def test_what_does_not_fit_in_the_memory_is_told_before_a_frame_is_read(minutes, monkeypatch):
+    rec, read = Turning(minutes, 300), []
+    monkeypatch.setattr(rec, "raw", read.append)
+    monkeypatch.setenv("PLANETARY_STACKER_MEMORY_GB", "0.000001")
+    with pytest.raises(ValueError, match="not enough free memory"):
+        stacked(rec)
+    assert not read
+
+
 def test_it_can_be_stopped_between_and_inside_the_pieces(twenty_minutes):
     from planetary_stacker.jobs import Stopped
     said = []

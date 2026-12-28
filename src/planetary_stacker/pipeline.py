@@ -107,7 +107,7 @@ def tell(rec, known: dict) -> None:
 
 def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tuple[Stack, list[str]]:
     from .core.analyse import analyse
-    from .core.stacker import stack_recording
+    from .core.stacker import fit_in_memory, stack_recording
 
     notes = list(getattr(rec, "notes", []))
     calibration = None
@@ -127,6 +127,7 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
             notes += why
         else:  # (told by `look_at`, with what else is wrong with the stack)
             smeared = ". ".join(why)
+    fit_in_memory(rec, settings, 1, rec.n)  # said before the frames are measured, not after
     if analysis is None:
         analysis = analyse(rec, settings, job.part(0.02, 0.25), calibration=calibration)
     if settings.derotate == "frames":

@@ -139,7 +139,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
                  calibration=None) -> tuple[Stack | None, list[str]]:
     """The recording stacked in `count` pieces, which are turned to its middle and added up. (None, why) when they cannot be
     turned: then it has to be stacked in one go."""
-    from .core.stacker import stack_recording
+    from .core.stacker import fit_in_memory, stack_recording
     from .geometry.derotate import derotate_if_it_helps
     from .geometry.fit import find_orientation, way_known
     from .io import singles
@@ -151,6 +151,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     if len(parts) < 2:
         return None, [f"{said}. It has too few frames to be cut into pieces"]
     one = replace(settings, derotate="off")
+    fit_in_memory(rec, one, 1, max(p.n for p in parts))  # (each piece would be refused, and taken for one with clouds)
     stacks, notes, lost = [], [], 0
     seen: list[tuple[int, list[dict]]] = []  # possible impacts: (first frame of the piece, what was found in it)
     for k, p in enumerate(parts):

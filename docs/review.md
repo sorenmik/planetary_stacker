@@ -14,7 +14,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 |---|---|---|
 | W: using the window | 26 | 25 |
 | B: batch, command line, release | 17 | 17 |
-| C: measuring and stacking | 15 | 6 |
+| C: measuring and stacking | 15 | 7 |
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 14 |
 | G: geometry, recordings and files | 12 | 4 |
@@ -148,7 +148,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C2 | Medium | The time of a possible impact does not follow when the time of the recording is corrected | done |
 | C3 | Medium | In a long recording, a possible impact can get a wrong place on the planet, or none | done |
 | C4 | Medium | A small share of the frames can be refused with "not enough usable frames", which is not true | done |
-| C5 | Medium | Work that is too large for the memory is refused only after all frames were measured | open |
+| C5 | Medium | Work that is too large for the memory is refused only after all frames were measured | done |
 | C6 | Medium | A results folder that cannot be written is noticed only when all the work is done | open |
 | C7 | Medium | Notes about the stacking (graphics card not used, two objects) are not told for long recordings | open |
 | C8 | Medium | A `.stacker` file of a newer version cannot be opened when it has one more field | done |
