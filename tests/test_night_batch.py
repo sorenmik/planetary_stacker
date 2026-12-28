@@ -759,6 +759,21 @@ def test_pictures_only_while_watching_stacks_everything_once(folder, fakes):
     assert len(fakes.stacked) == 4 and fakes.joined == [4] and not (out / WORK).exists() and not list(out.glob("*_2*"))
 
 
+def test_stacks_of_a_stopped_run_do_not_stay_for_good(folder, fakes):
+    """Only the pictures are kept. After a stop the stacks wait in the hidden folder; then every recording has changed."""
+    options = Options(keep="pictures", page=False, make_animation=False)
+    paths, job = sequence(folder, 3, frames=30), Job()
+    work = folder / "stacked" / WORK
+    fakes.on_stack = lambda path: job.stop() if len(fakes.stacked) == 3 else None
+    report, _ = run(folder, options, job=job)
+    assert report.stopped and len(list(work.glob("*.stacker"))) == 2
+    fakes.on_stack = lambda path: None
+    for p in paths:
+        os.utime(p, (time.time() + 5, time.time() + 5))
+    report, _ = run(folder, options)
+    assert not report.stopped and fakes.joined == [3] and not work.exists()
+
+
 def test_a_deleted_stack_that_is_needed_is_made_again(folder, fakes):
     sequence(folder, 3, frames=30)
     run(folder, Options(make_derotated=False, page=False))

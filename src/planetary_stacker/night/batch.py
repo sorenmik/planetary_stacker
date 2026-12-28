@@ -553,7 +553,11 @@ class _Run:
             if p.project is not None and p.project.parent.name == WORK and id(p) not in waiting:
                 p.project.unlink(missing_ok=True)
                 p.project = None
+        needed = {p.project for p in self.pieces}
         for folder in {p.folder / WORK for p in self.pieces}:
+            if not self.report.stopped and not self.report.halted:  # (those of a stopped run whose settings were changed since)
+                for f in set(folder.glob(f"*{PROJECT}")) - needed:
+                    f.unlink(missing_ok=True)
             with contextlib.suppress(OSError):
                 folder.rmdir()  # (only when it is empty)
 
