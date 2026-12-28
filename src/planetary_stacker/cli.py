@@ -345,6 +345,13 @@ WORDS = {("StackSettings", "colour"): ("auto", "debayer", "raw"), ("StackSetting
          ("FinishSettings", "sun_colour"): ("auto", "none", "gold", "red", "yellow")}
 
 
+# what makes sense: as far as the window's sliders go, or a little farther where that still gives a picture
+RANGES = {"StackSettings": {"percent": (0.01, 100), "patch": (8, 1000), "enlarge": (1, 3), "rounds": (0, 10)},
+          "FinishSettings": {"strength": (-2, 2), "psf_fwhm": (0.01, 100), "denoise": (0, 4), "saturation": (0, 5),
+                             "black": (-1, 1), "white": (0.0001, 4), "gamma": (0.1, 10), "local_contrast": (0, 2),
+                             "even_limb": (0, 1), "terminator": (0, 1), "prominences": (0, 2)}}
+
+
 def _changed(settings, pairs: list[str], names: tuple[str, ...] | None = None):
     """The settings with NAME=VALUE pairs put in. Problem: a name that is not there (names: only these), or a value the
     setting cannot have."""
@@ -377,6 +384,9 @@ def _value(owner: str, f, text: str):
         whole = "float" not in kinds
         if not math.isfinite(number) or whole and number != int(number):
             raise Problem(f"'{f.name}' is a {'whole ' if whole else ''}number, not '{text}'")
+        low, high = RANGES.get(owner, {}).get(f.name, (-math.inf, math.inf))
+        if not low <= number <= high:
+            raise Problem(f"'{f.name}' is a number from {low:g} to {high:g}, not {text}")
         return int(number) if whole else number
     if "list" in kinds:
         try:
@@ -384,6 +394,10 @@ def _value(owner: str, f, text: str):
         except json.JSONDecodeError:
             value = None
         if isinstance(value, list):
+            if f.name == "balance" and not (len(value) == 3 and all(_is_number(v, 0.01, 100) for v in value)):
+                raise Problem(f"'balance' is three numbers from 0.01 to 100, for red, green and blue, not '{text}'")
+            if f.name == "layers" and not (0 < len(value) <= 6 and all(_is_number(v, 0, 100) or _is_layer(v) for v in value)):
+                raise Problem(f"'layers' is up to six pairs [how much, noise taken out], the finest first, not '{text}'")
             return value
         if owner == "Options":  # (the words written on the night's animations)
             return [w for w in (x.strip() for x in text.split(",")) if w and w != "none"]
@@ -394,6 +408,14 @@ def _value(owner: str, f, text: str):
     if words and text not in words:
         raise Problem(f"'{f.name}' is one of {', '.join(words)}, not '{text}'")
     return text
+
+
+def _is_number(v, low: float, high: float) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and low <= v <= high
+
+
+def _is_layer(v) -> bool:
+    return isinstance(v, list) and len(v) == 2 and _is_number(v[0], 0, 100) and _is_number(v[1], 0, 100)
 
 
 def _store():
@@ -418,7 +440,7 @@ def _recipe(a: argparse.Namespace, path: Path):
     s = recipe.stack
     if a.percent is not None:
         if not 0 < a.percent <= 100:
-            raise Problem("--percent is a number from 0 to 100")
+            raise Problem("--percent is a number above 0, up to 100")
         s = replace(s, percent=a.percent)
     if a.enlarge:
         s = replace(s, enlarge=float(a.enlarge))

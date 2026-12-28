@@ -147,6 +147,21 @@ def test_a_value_a_setting_cannot_have_is_refused():
             cli._changed(cls(), [pair])
 
 
+def test_a_number_that_makes_no_sense_is_refused():
+    for cls, pair, why in ((FinishSettings, "gamma=-1", "from 0.1 to 10, not -1"), (FinishSettings, "white=0", "from 0.0001"),
+                           (FinishSettings, "denoise=-0.5", "from 0 to 4"), (StackSettings, "percent=0", "from 0.01 to 100"),
+                           (StackSettings, "enlarge=20", "from 1 to 3"), (FinishSettings, "balance=[1,2]", "three numbers"),
+                           (FinishSettings, "balance=[1,0,1]", "three numbers"), (FinishSettings, "layers=[[1]]", "six pairs"),
+                           (FinishSettings, "layers=[1,1,1,1,1,1,1]", "six pairs")):
+        with pytest.raises(cli.Problem, match=why):
+            cli._changed(cls(), [pair])
+    s = cli._changed(FinishSettings(), ["layers=[[2,0.1],1.5]", "strength=-1", "black=-0.05", "even_limb=1"])
+    assert (s.layers, s.strength, s.black, s.even_limb) == ([[2, 0.1], 1.5], -1, -0.05, 1)
+    names = {f"{cls.__name__}.{f}" for cls in (StackSettings, FinishSettings) for f, v in cls.__annotations__.items()
+             if "float" in v or "int" in v}
+    assert names == {f"{owner}.{name}" for owner, some in cli.RANGES.items() for name in some}  # (a new one gets a range too)
+
+
 def test_the_words_of_an_animation_still_come_as_one_text():
     from planetary_stacker.animate.make import AnimationSettings
     s = cli._changed(AnimationSettings(), ["text=time, scale", "seconds=5", "between=2", "end=pause", "rotation=none"])
