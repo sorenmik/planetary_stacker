@@ -52,6 +52,18 @@ def shown(name: str, s: FinishSettings, stack: Stack | None = None) -> str:
     return f"{v:.2f}"
 
 
+def in_a_row(names, s: FinishSettings, stack: Stack | None = None) -> str:
+    """"Sharpness 0.12, Blur 0.60″, ..."."""
+    grey = stack is not None and not stack.colour
+    return ", ".join(f"{NAME[n]} {shown(n, s, stack)}" for n in names if not (grey and n in _COLOUR))
+
+
+def _tidy(v: float) -> float:
+    """0.6 for 0.6000003, what a number becomes on its way through pixels and back; every other number as it is."""
+    short = round(v, 4)
+    return short if abs(v - short) <= 2e-6 * abs(v) else v
+
+
 def as_text(asked: FinishSettings, used: FinishSettings | None = None, stack: Stack | None = None) -> str:
     """All settings that count for this picture, one to a line, tab by tab. used: with what the program found by itself, which
     is told behind "auto"."""
@@ -78,6 +90,7 @@ def as_options(s: FinishSettings) -> str:
     usual, out = FinishSettings(), []
     for name, v in s.to_json().items():
         if v != getattr(usual, name):
+            v = _tidy(v) if isinstance(v, float) else v
             word = str(v).lower() if isinstance(v, bool) else json.dumps(v).replace(" ", "") if isinstance(v, list) else str(v)
             out.append(f"--set {name}={word}")
     return " ".join(out)

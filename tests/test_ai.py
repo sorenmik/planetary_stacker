@@ -133,6 +133,15 @@ def test_the_settings_in_words(stack, advice):
     assert "How sharp: By hand" in text and "2.00 (noise out 0.50)" in text and "Sharpness" not in text
 
 
+def test_numbers_for_files_and_pages(stack, advice):
+    """The way through pixels leaves 0.6000003: nobody can type that, and it is the same picture."""
+    s = replace(advice.settings, psf_fwhm=0.6000002895, black=0.012349285185337067)
+    assert "psf_fwhm=0.6 " in numbers.as_options(s) and "black=0.012349285185337067" in numbers.as_options(s)
+    said = ai.told(s, stack)
+    assert said.startswith("The AI has set the controls: Sharpness ") and "Blur 0.60″" in said and "colours" in said
+    assert "colours" not in ai.told(s, replace(stack, image=stack.image[..., 1]))
+
+
 def test_from_the_command_line(stack, tmp_path, capsys):
     path = pipeline.save_project(tmp_path / f"a{pipeline.PROJECT}", stack, built_in("jupiter"), [])
 

@@ -307,6 +307,7 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
 * **The same look**: **Settings** are **Found once for each object**, on its best recording, so that the pictures can be
   compared. Or they are **Found for every recording**. **Let the AI set the controls** does for the whole night what **Ask the
   AI** does for one picture. With one look for each object it is asked about the best recording, and the others follow.
+  The page about the night says to which numbers the controls were set.
 * **By itself**: **Watch the folder: process what is new** works on every recording as soon as it is finished: it
   gets its block on the timeline and its line in the table when it comes, until you press **■ Stop**. **Slow down while
   Planetary Imager records** leaves the computer to the camera. **Shut the computer down at the end** asks a last time for one

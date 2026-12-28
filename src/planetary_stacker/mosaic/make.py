@@ -539,7 +539,10 @@ def make_mosaic(files: Sequence[str | Path], out_dir: str | Path | None = None, 
     if opt.ai and not ai.can_say(done.stack):
         picture, advice = pipeline.finish_with_ai(done.stack, recipe.finish, job.part(0.93, 0.98))
         recipe = replace(recipe, name=ai.NAME, finish=advice.settings)
+        notes += [ai.told(advice.settings, done.stack), *([advice.note] if advice.note else [])]
     else:
+        if opt.ai:
+            notes.append(f"{ai.can_say(done.stack)} Finished as the recipe says.")
         picture = finish_mosaic(done.stack, recipe.finish, job.part(0.93, 0.98), opt.workers)
     made = pipeline.Made(sources, done.stack, picture, notes=notes + done.notes + picture.info.get("notes", []))
     job.step(0.98, "Saving")

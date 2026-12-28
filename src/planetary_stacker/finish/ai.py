@@ -264,6 +264,11 @@ def best_moves(x: np.ndarray, net: Nets, colours: bool = True, doubt: float = DO
 SETS = ("strength", "psf_fwhm", "denoise", "local_contrast", "saturation", "gamma", "black", "white")  # what the user reads about
 
 
+def told(settings: FinishSettings, stack: Stack) -> str:
+    """For who was not there when it was asked: the page of the night, the notes in a file."""
+    return f"The AI has set the controls: {numbers.in_a_row(SETS, settings, stack)}."
+
+
 class CannotSay(ValueError):
     """The AI has not learned this kind of picture; the text says so."""
 

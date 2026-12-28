@@ -495,6 +495,7 @@ def test_the_ai_sets_the_controls_of_a_night(folder, fakes, monkeypatch):
         head = pipeline.read_project_head(p.files["project"])["recipe"]
         assert head["name"] == ai.NAME and head["finish"]["strength"] == 0.2
         assert head["finish"]["white"] == pytest.approx(0.6 * (1 + k / 100))
+        assert [t for t in p.notes if t.startswith("The AI has set the controls: Sharpness 0.20, Blur ")]
     assert len(run(folder, options)[0].before) == 3 and len(asked) == 3  # nothing is made twice ...
     assert len(run(folder, replace(options, ai=False))[0].made) == 3 and len(fakes.finished) == 3  # ... but it is without the AI
     assert Options.from_json(options.to_json()).ai
@@ -510,6 +511,7 @@ def test_the_ai_and_what_it_does_not_know(folder, fakes, monkeypatch):
     sequence(folder, 2)
     report, _ = run(folder, Options(ai=True, page=False, make_derotated=False))
     assert len(report.made) == 2 and not report.failed and len(fakes.finished) == 2
+    assert all("It has not learned the Sun yet. Finished as the recipe says." in p.notes for p in report.made)
 
 
 def test_one_look_for_the_night(folder, fakes):

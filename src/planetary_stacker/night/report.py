@@ -183,8 +183,10 @@ def _pictures(r: Row) -> str:
     first = [shown.pop(id(still[0]))] if still and (not films or still[0].what != "picture") and id(still[0]) in shown else []
     out += first
     # how the joined ones were made; of the single ones the table tells
-    told = [*films, *(still[:1] if first and still[0].what != "picture" else [])]
-    lines = "".join(f"<p class=muted>{_t(t)}</p>" for p in told for t in p.notes)
+    told = [t for p in [*films, *(still[:1] if first and still[0].what != "picture" else [])] for t in p.notes]
+    if first and still[0].what == "picture":
+        told += [t for t in still[0].notes if t.startswith("The AI ")]
+    lines = "".join(f"<p class=muted>{_t(t)}</p>" for t in told)
     small = [shown[id(p)] for p in sorted(still, key=lambda p: (order[p.what], p.sources[0].start or 0.0)) if id(p) in shown]
     text = f"<div class=pics>{''.join(out)}</div>{lines}" if out else ""
     return text + (f"<div class=pics style='margin-top:10px'>{''.join(small)}</div>" if small else "")

@@ -400,8 +400,10 @@ class _Run:
             if first:
                 state.keep_look(p.look, plain, _shared(recipe.finish, advice.start), advice.moves)
             recipe = replace(recipe, name=ai.NAME, finish=advice.settings)
-            notes = [*notes, advice.note] if advice.note else notes
+            notes = [*notes, ai.told(advice.settings, stack), *([advice.note] if advice.note else [])]
         else:
+            if self.plan.options.ai and not p.tile:
+                notes = [*notes, f"{ai.can_say(stack)} Finished as the recipe says."]
             picture = pipeline.finish_stack(stack, recipe.finish, job.part(0.0, 0.7))
             if first:
                 recipe = replace(recipe, finish=_shared(recipe.finish, picture.settings))
