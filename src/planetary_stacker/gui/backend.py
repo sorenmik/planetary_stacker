@@ -58,7 +58,7 @@ def use_graphics_card(on: bool) -> None:
 def no_graphics_card() -> str:
     """Why this copy of the program cannot use graphics cards at all; "" when it can try."""
     return "" if part("core.gpu", "The graphics card").installed() else (
-        "This copy of the program lacks the part for it (the Python package wgpu).")
+        "Not in this copy of the program: it needs the Python package wgpu. The ready-made program has it.")
 
 
 def has(module: str) -> bool:

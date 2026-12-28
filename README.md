@@ -63,6 +63,8 @@ You need Python 3.11 or newer and Git (Planetary Imager, which this program uses
     python -m pytest              # the tests
 
 `scripts/py.sh` runs Python for this project without installing it, with a `planetary_imager` folder beside this one.
+Packages which that Python lacks can lie in `.packages`. For stacking on the graphics card:
+`pip install --target .packages wgpu`, with the same version of Python.
 
 `scripts/make_executable.sh` builds the stand-alone program for the system it runs on, into `dist/`.
 

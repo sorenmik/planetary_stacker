@@ -116,13 +116,22 @@ def test_files_and_folders_can_be_dropped(app, night):
 
 
 def test_the_graphics_card_is_a_choice(app, window, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
     from planetary_stacker.core import gpu
     from planetary_stacker.gui.settings_dialog import SettingsDialog
     monkeypatch.setattr(gpu, "USE", "off")
+
+    def missing(d) -> list[str]:
+        return [lab.text() for lab in d.findChildren(QLabel) if "wgpu" in lab.text()]
+
     monkeypatch.setattr(gpu, "installed", lambda: False)
-    box = SettingsDialog(window, window.settings).boxes["graphics_card"]
-    assert not box.isEnabled() and not box.isChecked() and "wgpu" in box.toolTip()  # (it says what is missing)
+    d = SettingsDialog(window, window.settings)
+    box = d.boxes["graphics_card"]
+    assert not box.isEnabled() and not box.isChecked() and "wgpu" in box.toolTip()
+    assert len(missing(d)) == 1  # (what is missing can be read without the tooltip)
     monkeypatch.setattr(gpu, "installed", lambda: True)
+    assert not missing(SettingsDialog(window, window.settings))
 
     def ok(d) -> bool:
         d.boxes["graphics_card"].setChecked(not d.boxes["graphics_card"].isChecked())

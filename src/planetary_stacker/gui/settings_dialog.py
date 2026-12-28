@@ -40,6 +40,8 @@ class SettingsDialog(QDialog):
             settings.graphics_card and not why)
         self.boxes["graphics_card"].setEnabled(not why)
         c.add(self.boxes["graphics_card"])
+        if why:
+            c.add(note(why))
         lay.addWidget(c)
         c = Card("WHERE THE TELESCOPE STANDS")
         self.site = check("Show how high the planet stood",

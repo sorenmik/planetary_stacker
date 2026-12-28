@@ -559,7 +559,8 @@ In the menu behind **⚙**:
 [the same picture](how-it-works.md#3-laying-the-frames-on-each-other). When the card cannot be used, the processor does the work,
 and a note in the log says why. Short recordings are left to the processor. If the computer screen flickers or freezes while it
 works, switch it off again and press **Report a problem**. On the command line it is
-`--graphics-card`.
+`--graphics-card`. When the switch is grey, the program was started from its source code without the Python package `wgpu`; the
+ready-made program has it.
 
 ## 10. The command line
 
