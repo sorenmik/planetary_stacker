@@ -186,10 +186,11 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     result, helped = derotate_if_it_helps(stacks, job=job.part(0.93, 1.0))
     singles.keep(result, stacks)
     _tell_all(result, rec, settings, stacks, len(parts))
-    # (the frames may have been measured before the recording's time was corrected)
-    known = [{**e, "time": float(rec.times[e["frame"]])} for e in known or []]
-    result.info["impacts"] = impact.joined([*seen, (0, _from_middle(known, None))])
-    _place_impacts(result, stacks)
+    if known is not None or impact.LOOK:  # (no entry: not looked for)
+        # (the frames may have been measured before the recording's time was corrected)
+        known = [{**e, "time": float(rec.times[e["frame"]])} for e in known or []]
+        result.info["impacts"] = impact.joined([*seen, (0, _from_middle(known, None))])
+        _place_impacts(result, stacks)
     text = f"{said}{MADE}{len(parts)} pieces, "
     text += (TURNED if helped is None or helped.helped else
              "but adding them up did not help. This is the best of them")
