@@ -350,6 +350,16 @@ def test_moon_gets_brighter_as_the_sun_climbs():
     assert np.ptp(error) / error.mean() < 0.03, error
 
 
+def test_a_first_recording_at_another_scale_is_held_still_too(monkeypatch):
+    monkeypatch.setitem(globals(), "SIZE", (480, 400))
+    rng = np.random.default_rng(3)
+    s = [stack_at(T0 + 240 * i, rng, off=(*rng.normal(0, 0.5, 2), rng.normal(0, 0.5)), scale=SCALE if i else SCALE / 3)
+         for i in range(5)]
+    with make_frames([plain(x) for x in s], AnimationSettings(between=0, each=1, leave_out=False)) as f:
+        done = f.info["steadied"]
+    assert done["wobble_before"] > 0.3 and done["wobble_after"] < 0.05
+
+
 def test_north_up_and_not_mirrored(night):
     rng = np.random.default_rng(2)
     turned = [stack_at(T0 + 300 * i, rng, north=200.0, mirrored=True) for i in range(2)]

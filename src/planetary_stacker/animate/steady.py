@@ -116,24 +116,25 @@ def steady(shots: Sequence[Shot], picture, job: Job | None = None, rotation=None
                 part.step(k / len(jobs))
                 if p is not None:
                     pairs.append(p)
-            off, gains, more = _solve(shots, pairs, small[0].k, moved, creep)
+            ks = _against(shots, small)
+            off, gains, more = _solve(shots, pairs, ks, moved, creep)
             if before is None:
                 before = off, gains
                 done.pairs = len(pairs)
                 fitted = {k for p in pairs for k in (p.i, p.j)}
                 done.failed = [i for i in range(n) if i not in fitted]
-            if not place or r == ROUNDS - 1 or (np.abs(off).max() < CLOSE * small[0].k and abs(more) < 1e-3):
+            if not place or r == ROUNDS - 1 or (np.abs(off / ks[:, None]).max() < CLOSE and abs(more) < 1e-3):
                 break
-            for s, e in zip(shots, off):
-                _move(s, e, small[0].k)
+            for s, e, k in zip(shots, off, ks):
+                _move(s, e, k)
             moved, creep = moved + off, creep + more
             for s in shots if more else ():
                 o = s.view.outline
                 pole = o.pole_deg + math.degrees(-more if o.mirrored else more)
                 s.view = s.view.with_outline(replace(o, pole_deg=pole % 360.0))
         if place and shots[0].colours == 3:
-            done.colours_before = _put_colours_right(shots, small, pairs, pool, rotation)
-    k, done.pole_put_right = small[0].k, math.degrees(creep)
+            done.colours_before = _put_colours_right(shots, small, ks, pairs, pool, rotation)
+    k, done.pole_put_right = float(ks[0]), math.degrees(creep)
     radius = shots[0].view.outline.radius if shots[0].view is not None else 0.5 * math.hypot(*shots[0].shape)
     done.wobble_before, done.wobble_after = _jumps(before[0][:, :2]) / k, _jumps(off[:, :2]) / k
     done.turn_before, done.turn_after = (math.degrees(_jumps(o[:, 2:3]) / k / radius) for o in (before[0], off))
@@ -203,6 +204,18 @@ def _small(shot: Shot, img: np.ndarray) -> _Small:
     return _Small(small.reshape(*small.shape[:2], -1), None, k)
 
 
+def _radius(small: list[_Small]) -> float:
+    """px: planets are compared at one size, also when some of the recordings show them larger than others."""
+    return float(np.median([s.view.outline.radius for s in small]))
+
+
+def _against(shots: Sequence[Shot], small: list[_Small]) -> np.ndarray:
+    """(n,): how many px of the comparison one px of each picture is."""
+    if shots[0].view is None:
+        return np.array([s.k for s in small])
+    return _radius(small) / np.array([s.view.outline.radius for s in shots])
+
+
 def _zoom(k: float) -> np.ndarray:
     """From the px of a picture made k times as large to the px of the picture."""
     return np.array([[1 / k, 0, 0.5 / k - 0.5], [0, 1 / k, 0.5 / k - 0.5]])
@@ -213,12 +226,12 @@ def _side_by_side(i: int, j: int, shots: Sequence[Shot], small: list[_Small], ro
     a, b = small[i], small[j]
     if a.view is not None:
         mid = 0.5 * (shots[i].time + shots[j].time)
-        side = 2 * int(math.ceil(a.view.outline.radius * 1.02)) + 1
+        half = _radius(small)
+        side = 2 * int(math.ceil(half * 1.02)) + 1
         c = (side - 1) / 2
         # drawn with the pole up and not mirrored, whatever the pictures are like
-        to = PlanetView.for_time(a.view.body, mid, Outline(c, c, a.view.outline.radius, 1.0, 0.0, False), a.view.system)
+        to = PlanetView.for_time(a.view.body, mid, Outline(c, c, half, 1.0, 0.0, False), a.view.system)
         got = [_look(s, sm, to, (side, side), rotation) for s, sm in ((shots[i], a), (shots[j], b))]
-        half = a.view.outline.radius
     else:
         h, w = a.flat.shape[:2]
         got = [_look_surface(sm) for sm in (a, b)]
@@ -341,7 +354,7 @@ def align(a: np.ndarray, b: np.ndarray, weight: np.ndarray, half: float,
     return p, math.sqrt(max(var * (inv[0, 0] + inv[1, 1]) / 2 * float(wr.mean()), 0.0)), alike
 
 
-def _put_colours_right(shots: Sequence[Shot], small: list[_Small], pairs: list[Pair], pool, rotation) -> float:
+def _put_colours_right(shots: Sequence[Shot], small: list[_Small], ks: np.ndarray, pairs: list[Pair], pool, rotation) -> float:
     """Sets shot.fringe: how far red, green and blue lie beside the whole picture. Returns how much that jumped."""
     def one(p: Pair) -> tuple[np.ndarray, np.ndarray]:
         pa, pb, weight, half = _side_by_side(p.i, p.j, shots, small, rotation)
@@ -354,22 +367,22 @@ def _put_colours_right(shots: Sequence[Shot], small: list[_Small], pairs: list[P
         return 0.0
     got = list(pool.map(one, pairs))
     i, j = np.array([p.i for p in pairs]), np.array([p.j for p in pairs])
-    k, none = small[0].k, np.zeros(len(pairs))
+    none = np.zeros(len(pairs))
     off = np.zeros((len(shots), 3, 2))
     for c in range(3):
         for d in range(2):
             measured, sigma = np.array([m[c, d] for m, _ in got]), np.array([s[c] for _, s in got])
-            x = _differences(len(shots), i, j, measured, sigma, SURE_FRINGE * k, none, 0.0)[0]
+            x = _differences(len(shots), i, j, measured, sigma, SURE_FRINGE * ks, none, 0.0)[0]
             off[:, c, d] = x - np.median(x)  # (one bad picture must not move all the others)
-    for s, o in zip(shots, off / k):
+    for s, o in zip(shots, off / ks[:, None, None]):
         s.fringe = -o @ s.view._axes.T
-    return float(max(_jumps(off[:, c]) for c in range(3))) / k
+    return float(max(_jumps(off[:, c]) for c in range(3)) / ks[0])
 
 
 # --- all together -------------------------------------------------------------------------------------------------------------
 
 
-def _solve(shots: Sequence[Shot], pairs: list[Pair], k: float, moved: np.ndarray,
+def _solve(shots: Sequence[Shot], pairs: list[Pair], ks: np.ndarray, moved: np.ndarray,
            creep: float) -> tuple[np.ndarray, np.ndarray, float]:
     """(off, light, more): how far each shot is still off (n, 4) in the comparison's px, and the log of its brightness (n,
     colours), so that the differences between them are as measured; and by how much the pole is still wrong in all of them
@@ -380,10 +393,10 @@ def _solve(shots: Sequence[Shot], pairs: list[Pair], k: float, moved: np.ndarray
     i, j = np.array([p.i for p in pairs]), np.array([p.j for p in pairs])
     move = np.stack([p.move for p in pairs])
     sigma = np.array([p.sigma for p in pairs])
-    r = (shots[0].view.outline.radius if shots[0].view is not None else 1e9) * k
+    r = (shots[0].view.outline.radius if shots[0].view is not None else 1e9) * float(ks[0])
     trust = (30.0,) * 4
     if shots[0].view is not None:
-        trust = SURE_CENTRE * k, SURE_CENTRE * k, math.radians(SURE_POLE) * r, SURE_SIZE * k
+        trust = SURE_CENTRE * ks, SURE_CENTRE * ks, math.radians(SURE_POLE) * r, SURE_SIZE * ks
     move += moved[j] - moved[i]
     grows, sure = np.zeros(len(pairs)), (0.0,) * 4
     if shots[0].turns:
@@ -402,10 +415,10 @@ def _solve(shots: Sequence[Shot], pairs: list[Pair], k: float, moved: np.ndarray
     return np.column_stack([x for x, _ in found]) - moved, gains - gains.mean(axis=0), found[1][1] - creep
 
 
-def _differences(n: int, i: np.ndarray, j: np.ndarray, d: np.ndarray, sigma: np.ndarray, trust: float, grows: np.ndarray,
+def _differences(n: int, i: np.ndarray, j: np.ndarray, d: np.ndarray, sigma: np.ndarray, trust, grows: np.ndarray,
                  sure: float) -> tuple[np.ndarray, float]:
-    """The n numbers x and the one number g for which x[j] - x[i] + g * grows is closest to d, each x near 0 within `trust` and
-    g within `sure` (0: there is no g). Pairs that do not fit in with the rest count less."""
+    """The n numbers x and the one number g for which x[j] - x[i] + g * grows is closest to d, each x near 0 within `trust` (one
+    number, or one for each) and g within `sure` (0: there is no g). Pairs that do not fit in with the rest count less."""
     w = 1.0 / sigma
     x, rows, m = np.zeros(n + 1), np.arange(len(d)), len(d)
     size = max(float(np.abs(grows).max()), 1e-12)  # (g is counted in what it does to the longest pair, for well-made equations)
