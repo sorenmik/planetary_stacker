@@ -68,7 +68,7 @@ class QualityTab(Tab):
         self.through = TimeGraph()
         self.through.picked.connect(self.win.show_frame)
         c.add(self.through)
-        self.measure_b = button("Measure the frames",
+        self.measure_b = button("Measure frames",
                                 "Look at every frame: how sharp it is, and where the planet is in it. This is done by itself "
                                 "before stacking.", lambda: self.session.measure())
         c.add(self.measure_b, None)

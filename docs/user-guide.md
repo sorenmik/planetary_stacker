@@ -142,7 +142,7 @@ press **AUTO** to go back.
 The upper graph shows all frames, sorted from sharp to blurred. Drag its line to choose. The lower graph shows the same frames
 in the order of time, so you see when the air was steady.
 
-**Measure the frames** looks at every frame without stacking. This happens by itself before a stack.
+**Measure frames** looks at every frame without stacking. This happens by itself before a stack.
 
 **Look through** shows single frames in the picture. **In time** goes through them as they were recorded. **Sharpest first**
 goes from the sharpest to the worst, and those that are left out come last. The title at the top left tells how sharp the frame
