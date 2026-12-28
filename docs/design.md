@@ -274,7 +274,7 @@ a radius of 5 px in a frame of 640 × 480; from 0.8 % of the frame on, and in ni
 **Impacts.** During the same pass `core/impact.py` keeps a small picture of every frame of a planet and looks for a round flash that comes and goes at
 one place of it ([how](how-it-works.md#flashes-of-impacts)). What it finds is in `info["impacts"]` of the analysis and of the stack: frames, time,
 place on the picture, brightness, and longitude and latitude once the outline is known. `long.py` joins what the pieces found and looks at the cuts
-again. `animate/flash.py` writes the small animation. The limit (7 times a cell's own flicker) was chosen on made-up flashes in real and simulated
+again, unless the whole recording was measured before. `animate/flash.py` writes the small animation. The limit (7 times a cell's own flicker) was chosen on made-up flashes in real and simulated
 recordings: at 9 the search misses a third of those with 8 % of the disk's brightness, at 6 there are twice as many wrong candidates to look at.
 
 **Every frame is moved once.** The move of the whole frame, the bending by the air, the colour shift and the enlargement are added up

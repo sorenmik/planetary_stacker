@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -65,8 +66,8 @@ class Turning(Recording):
         return (np.clip(a, 0, 1) * 65535).astype(np.uint16)
 
 
-def stacked(rec: Recording, **settings):
-    return pipeline._stack(rec.path, rec, StackSettings(use_flat=False, use_dark=False, percent=60.0, **settings), Job(), None)
+def stacked(rec: Recording, analysis=None, **settings):
+    return pipeline._stack(rec.path, rec, StackSettings(use_flat=False, use_dark=False, percent=60.0, **settings), Job(), analysis)
 
 
 def kept(stack) -> float:
@@ -126,8 +127,13 @@ def twenty_minutes() -> Recording:
     return Turning(20, 500)
 
 
-def test_a_long_recording_is_sharper_in_pieces_than_in_one_go(twenty_minutes):
-    st, notes = stacked(twenty_minutes)
+def test_a_long_recording_is_sharper_in_pieces_than_in_one_go(twenty_minutes, monkeypatch):
+    # its frames were measured before: the impact seen then is taken over, and nothing is measured again at the cuts
+    monkeypatch.setattr(long, "_at_cut", None)
+    seen = {"frame": 30, "first": 28, "last": 33, "time": float(twenty_minutes.times[30]), "seconds": 1.0, "x": 9.0, "y": 9.0,
+            "dx": 5.0, "dy": -4.0, "peak": 0.2, "size": 3.0, "sigma": 20.0}
+    st, notes = stacked(twenty_minutes, SimpleNamespace(info={"impacts": [seen]}))
+    assert notes.pop(0).startswith("Possible impact") and "latitude" in pipeline.impacts_told(st)[0]
     plain, why = stacked(twenty_minutes, derotate="off")
     assert kept(st) > 0.95 and kept(plain) < 0.85
     # it is about the whole recording
@@ -182,8 +188,6 @@ def test_pieces_that_cannot_be_used_are_left_out(twenty_minutes, monkeypatch):
 
 def test_an_impact_is_placed_on_the_stack_of_all_pieces():
     """Every piece has its own reference picture. The planet drifted, and the picture turned a little (alt-azimuth mount)."""
-    from types import SimpleNamespace
-
     from planetary_stacker.core.impact import place_on
     meta = Meta()
     meta.put("object", "jupiter", "imager")

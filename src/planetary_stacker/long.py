@@ -136,9 +136,10 @@ def derotated_in(project: Path | None) -> bool:
 
 
 def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: float, job: Job | None = None,
-                 calibration=None) -> tuple[Stack | None, list[str]]:
+                 calibration=None, analysis=None) -> tuple[Stack | None, list[str]]:
     """The recording stacked in `count` pieces, which are turned to its middle and added up. (None, why) when they cannot be
-    turned: then it has to be stacked in one go."""
+    turned: then it has to be stacked in one go. analysis: when all its frames were measured before, for the impacts in it."""
+    from .core import impact
     from .core.stacker import fit_in_memory, stack_recording
     from .geometry.derotate import derotate_if_it_helps
     from .geometry.fit import find_orientation, way_known
@@ -154,9 +155,13 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     fit_in_memory(rec, one, 1, max(p.n for p in parts))  # (each piece would be refused, and taken for one with clouds)
     stacks, notes, lost = [], [], 0
     seen: list[tuple[int, list[dict]]] = []  # possible impacts: (first frame of the piece, what was found in it)
+    known = analysis.info.get("impacts") if analysis is not None else None  # (None: not looked for)
     for k, p in enumerate(parts):
         now = job.part(0.92 * k / len(parts), 0.92 * (k + 1) / len(parts))
         now.step(0.0, f"Piece {k + 1} of {len(parts)}")
+        if k and known is None and impact.LOOK:
+            seen += _at_cut(rec, p.start, one, calibration, now.part(0.0, 0.1))
+            now = now.part(0.1, 1.0)
         try:
             st = stack_recording(p, one, now, calibration=calibration)
         except ValueError as e:  # (clouds all through it: no frame can be used)
@@ -178,10 +183,12 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     if not way_known(stacks):
         found = find_orientation(stacks)
         way = [found.sentence]
-    result, helped = derotate_if_it_helps(stacks, job=job.part(0.93, 0.99))
+    result, helped = derotate_if_it_helps(stacks, job=job.part(0.93, 1.0))
     singles.keep(result, stacks)
     _tell_all(result, rec, settings, stacks, len(parts))
-    result.info["impacts"] = _impacts(rec, parts, seen, one, calibration, job.part(0.99, 1.0))
+    # (the frames may have been measured before the recording's time was corrected)
+    known = [{**e, "time": float(rec.times[e["frame"]])} for e in known or []]
+    result.info["impacts"] = impact.joined([*seen, (0, _from_middle(known, None))])
     _place_impacts(result, stacks)
     text = f"{said}{MADE}{len(parts)} pieces, "
     text += (TURNED if helped is None or helped.helped else
@@ -194,21 +201,15 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
 CUT_S = 9.0  # seconds before and after a cut that are looked at once more for impacts
 
 
-def _impacts(rec: Recording, parts: list[Part], seen: list[tuple[int, list[dict]]], settings: StackSettings, calibration,
-             job: Job) -> list[dict]:
-    """The possible impacts of the whole recording: those found in its pieces, and those that a cut went through."""
-    from .core import impact
+def _at_cut(rec: Recording, start: int, settings: StackSettings, calibration, job: Job) -> list[tuple[int, list[dict]]]:
+    """The possible impacts that the cut at this frame went through: [(first frame that was looked at, what was found)]."""
     from .core.analyse import analyse
-    if not impact.LOOK:
-        return []
     t = np.asarray(rec.times, np.float64)
-    for k, p in enumerate(parts[1:]):
-        job.step(k / len(parts), "Looking for impacts where the recording was cut")
-        a, b = np.searchsorted(t, (t[p.start] - CUT_S, t[p.start] + CUT_S))
-        if b - a >= 50:
-            found = analyse(Part(rec, int(a), int(b)), settings, calibration=calibration)
-            seen = [*seen, (int(a), _from_middle(found.info.get("impacts") or [], None))]
-    return impact.joined(seen)
+    a, b = (int(i) for i in np.searchsorted(t, (t[start] - CUT_S, t[start] + CUT_S)))
+    if b - a < 50:
+        return []
+    found = analyse(Part(rec, a, b), settings, job, calibration)
+    return [(a, _from_middle(found.info.get("impacts") or [], None))]
 
 
 def _from_middle(found: list[dict], o: Outline | None) -> list[dict]:

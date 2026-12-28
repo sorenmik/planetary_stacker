@@ -16,6 +16,7 @@ from planetary_stacker.core import impact  # noqa: E402
 from planetary_stacker.core.analyse import Analysis, analyse  # noqa: E402
 from planetary_stacker.core.stacker import stack_recording  # noqa: E402
 from planetary_stacker.io.parts import Part  # noqa: E402
+from planetary_stacker.jobs import Stopped  # noqa: E402
 from planetary_stacker.model import StackSettings  # noqa: E402
 from test_core import SIZE, Memory, digital, planet, see  # noqa: E402
 
@@ -109,8 +110,14 @@ def test_a_flash_at_a_cut_is_found_once(hit):
     rec, _ = hit
     parts = [Part(rec, 0, 176), Part(rec, 176, rec.n)]
     seen = [(p.start, analyse(p).info["impacts"]) for p in parts]
-    e, = long._impacts(rec, parts, seen, StackSettings(), None, pipeline.Job())
+    e, = impact.joined(seen + long._at_cut(rec, 176, StackSettings(), None, pipeline.Job()))
     assert abs(e["frame"] - 175) <= 6
+
+    def stop(_part, text):
+        raise Stopped
+
+    with pytest.raises(Stopped):
+        long._at_cut(rec, 176, StackSettings(), None, pipeline.Job(stop))
     # and one that was seen in a piece, and at the cut beside it, is told once
     assert len(impact.joined([(0, [e]), (100, [{**e, **{k: e[k] - 100 for k in ("frame", "first", "last")}}])])) == 1
 

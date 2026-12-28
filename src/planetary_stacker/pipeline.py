@@ -120,7 +120,7 @@ def _stack(path: Path, rec, settings: StackSettings, job: Job, analysis) -> tupl
     used = {k: name for k in ("flat", "dark") if (name := getattr(calibration, f"{k}_file", None))}
     smeared = ""
     if settings.derotate != "frames":
-        stack, why = _in_pieces(rec, settings, job.part(0.02, 0.97), calibration)
+        stack, why = _in_pieces(rec, settings, job.part(0.02, 0.97), calibration, analysis)
         if stack is not None:
             stack.info["calibration"] = used
             job.step(1.0)
@@ -159,7 +159,7 @@ def impacts_told(stack: Stack) -> list[str]:
     return [told(e) for e in stack.info.get("impacts") or []]
 
 
-def _in_pieces(rec, settings: StackSettings, job: Job, calibration) -> tuple[Stack | None, list[str]]:
+def _in_pieces(rec, settings: StackSettings, job: Job, calibration, analysis) -> tuple[Stack | None, list[str]]:
     """A recording that is longer than its planet's rotation allows (long.py). (None, []) when it is not."""
     from . import long
     if rec.times is None or rec.n < 2 or settings.surface:
@@ -174,7 +174,7 @@ def _in_pieces(rec, settings: StackSettings, job: Job, calibration) -> tuple[Sta
     if rec.meta.get_value("time_from") == "file's date":
         return None, [f"{long.smeared(seconds, limit)}. It could not be turned, as its date is not known: type in when it was "
                       f"recorded"]
-    return long.stack_pieces(rec, settings, count, limit, job, calibration)
+    return long.stack_pieces(rec, settings, count, limit, job, calibration, analysis)
 
 
 def place(stack: Stack) -> list[str]:
