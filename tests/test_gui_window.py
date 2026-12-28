@@ -444,7 +444,7 @@ def test_a_click_on_what_is_finished_shows_it_in_a_window_of_its_own(app, window
     row[0].state, row[0].files = "done", {"picture": photo}
     row[-1].what, row[-1].state, row[-1].files = "animation", "done", {"animation": film}
     w.batch_view.refresh()
-    file, text, small, kind = w.batch_view.finished.items[-1]
+    file, text, small, kind = w.batch_view.finished.items[-1][:4]
     assert file == str(film) and text == kind == "animation" and small is not None and not small.isNull()
     elsewhere = []
     monkeypatch.setattr(viewer.QDesktopServices, "openUrl", lambda url: elsewhere.append(Path(url.toLocalFile())))
@@ -499,6 +499,28 @@ def test_the_pieces_of_a_long_recording_among_what_is_finished(app, window, tmp_
     assert [i[1] for i in items[:3]] == ["piece 1 · 23:11", "piece 2 · 23:12", "piece 3 · 23:13"]
     assert items[3][1].endswith(" derotated") and len(items) == 4 and all(i[2] is not None for i in items)
     assert [i.kind for i in items] == ["single"] * 3 + ["derotated"]
+    # the pieces lie on one pile. A click lays them out beside it, another one puts them back
+    strip, shelf, opened = w.batch_view.finished, w.batch_view.scroll, []
+    w.batch_view.file_wanted.disconnect()
+    w.batch_view.file_wanted.connect(opened.append)
+
+    def click(k):
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.place(k).center().toPoint())
+        pump(app, 0.05)
+    assert [len(c.outputs) for c in strip.cells] == [3, 1] and all(i.near is not None for i in items[:3])
+    assert "3 pieces" in strip._said(strip.cells[0]) and not strip.grab().isNull()
+    click(0)
+    assert [len(c.outputs) for c in strip.cells] == [3, 1, 1, 1, 1] and not opened
+    assert not strip.grab().isNull() and shelf.maximumHeight() == strip.height()
+    click(2)
+    w.batch_view.refresh()  # (new ones come while they are laid out: they stay so)
+    assert opened == [items[1].file] and len(strip.cells) == 5
+    click(0)
+    assert len(strip.cells) == 2 and len(opened) == 1
+    click(1)
+    assert opened[1:] == [items[3].file]
+    w.batch_view.file_wanted.disconnect()
+    w.batch_view.file_wanted.connect(w.show_finished)
     # from its window to the Derotate tab, with this one in the picture
     for k in (1, 2):
         w.show_finished(items[k][0])

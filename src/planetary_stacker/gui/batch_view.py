@@ -3,6 +3,7 @@ picture is while the Batch tab is up."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import groupby
 from pathlib import Path
 from typing import NamedTuple
 
@@ -10,7 +11,7 @@ import cv2
 import numpy as np
 from planetary_imager.gui import theme
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem,
     QVBoxLayout,
@@ -38,6 +39,16 @@ class Output(NamedTuple):
     text: str  # below it
     picture: QPixmap | None = None
     kind: str = ""  # one of KINDS
+    pile: str = ""  # those with the same one lie on one pile: the pieces of a recording
+    near: QPixmap | None = None  # only the planet, square, for the pile
+
+
+class Cell(NamedTuple):
+    """What stands in one place: a finished picture, or a pile of them."""
+
+    outputs: list[Output]
+    pile: str = ""  # its key; "": one picture
+    out: str = ""  # laid out: the pile this one was taken from
 
 
 def kind_of(p) -> str:
@@ -45,6 +56,48 @@ def kind_of(p) -> str:
     if p.what in KINDS:
         return p.what
     return "derotated" if p.what == "picture" and turned(p.notes) else "single"
+
+
+def around_planet(img: np.ndarray) -> np.ndarray:
+    """The part of a picture with the planet in it, square, with a little sky."""
+    light = cv2.GaussianBlur(img if img.ndim == 2 else img.max(axis=2), (0, 0), 4)
+    ys, xs = np.nonzero(light > 0.3 * float(light.max()))
+    if not len(xs):
+        return img
+    half = max(8.0, 0.75 * float(max(np.ptp(xs), np.ptp(ys))))
+    side = round(2 * half)
+    move = np.float32([[1, 0, half - (xs.min() + xs.max()) / 2], [0, 1, half - (ys.min() + ys.max()) / 2]])
+    return cv2.warpAffine(img, move, (side, side))
+
+
+def draw_pile(p: QPainter, r: QRectF, some: list[Output], out: bool) -> None:
+    """Three sheets on each other, seen from the side, with the first picture on top. out: they are laid out beside it."""
+    n, a, b, step = 3, 52.0, 26.0, 14.0  # (a, b: half the width and half the height of a sheet)
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    for k in reversed(range(n)):
+        x, y = r.center().x(), r.center().y() + (k - (n - 1) / 2) * step
+        sheet = QPolygonF([QPointF(x, y - b), QPointF(x + a, y), QPointF(x, y + b), QPointF(x - a, y)])
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0))
+        p.setOpacity(1.0)
+        p.drawPolygon(sheet)
+        p.setOpacity(0.45 if out else 1.0)
+        one = some[k * (len(some) - 1) // (n - 1)]
+        if (pm := one.near or one.picture) is not None:
+            w, h = pm.width() / pm.devicePixelRatio(), pm.height() / pm.devicePixelRatio()
+            p.save()
+            p.setTransform(QTransform(a / SMALL, -b / SMALL, a / SMALL, b / SMALL, x - a, y), True)
+            p.drawPixmap(QPointF((SMALL - w) / 2, (SMALL - h) / 2), pm)
+            p.restore()
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(theme.TEXT if k == 0 else theme.MUTED), 1.3))
+        p.drawPolygon(sheet)
+    p.restore()
+    # an arrow: to lay them out, or to put them back
+    x, y, d = r.right() - 13, r.y() + 14, -4.0 if out else 4.0
+    p.setPen(QPen(QColor(theme.ORANGE_HI), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    p.drawPolyline(QPolygonF([QPointF(x - d / 2, y - 5), QPointF(x + d / 2, y), QPointF(x - d / 2, y + 5)]))
 
 
 def draw_badge(p: QPainter, kind: str, corner: QPointF) -> None:
@@ -128,21 +181,43 @@ class Progress(QWidget):
 
 
 class Finished(QWidget):
-    """The finished pictures of one object, in as many rows as they need. A click opens one."""
+    """The finished pictures of one object, in as many rows as they need. A click opens one. The pieces of a long recording
+    lie on a pile: a click on it lays them out, and another one puts them back."""
 
     clicked = Signal(str)
+    folded = Signal()  # a pile was laid out or put back: more or fewer rows
 
     def __init__(self) -> None:
         super().__init__()
         self.items: list[Output] = []
+        self.cells: list[Cell] = []  # as they are seen
+        self.out: set[str] = set()  # the piles that are laid out
         self.columns = 1
         self.setMouseTracking(True)
         self.setAccessibleName("Finished pictures")
 
     def set_items(self, items: list[Output]) -> None:
         self.items = items
+        self._lay_out()
+
+    def _lay_out(self) -> None:
+        self.cells = []
+        for pile, some in groupby(self.items, key=lambda o: o.pile):
+            some = list(some)
+            if not pile or len(some) < 2:
+                self.cells += [Cell([o]) for o in some]
+                continue
+            self.cells.append(Cell(some, pile, pile if pile in self.out else ""))
+            if pile in self.out:
+                self.cells += [Cell([o], out=pile) for o in some]
         self.resize(self.sizeHint())
         self.update()
+
+    def turn_pile(self, pile: str) -> None:
+        """Lay it out, or put it back."""
+        self.out ^= {pile}
+        self._lay_out()
+        self.folded.emit()
 
     def arrange(self, width: int) -> None:
         """As many side by side as fit into this width."""
@@ -154,11 +229,11 @@ class Finished(QWidget):
         return SMALL + self.fontMetrics().height() + 8
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        rows = max(1, -(-len(self.items) // self.columns))
+        rows = max(1, -(-len(self.cells) // self.columns))
         return QSize(self.columns * (SMALL + GAP), rows * self.row_height())
 
     def place(self, k: int) -> QRectF:
-        """Where the picture of this one is."""
+        """Where the picture of this one is (of the cells)."""
         row, column = divmod(k, self.columns)
         return QRectF(column * (SMALL + GAP), row * self.row_height(), SMALL, SMALL)
 
@@ -166,33 +241,52 @@ class Finished(QWidget):
         """Which one is here."""
         column, row = int(pos.x() // (SMALL + GAP)), int(pos.y() // self.row_height())
         k = row * self.columns + column
-        return k if 0 <= column < self.columns and 0 <= k < len(self.items) else None
+        return k if 0 <= column < self.columns and 0 <= k < len(self.cells) else None
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         k = self.at(e.position())
-        if k is not None:
-            self.clicked.emit(self.items[k].file)
+        if k is None:
+            return
+        if self.cells[k].pile:
+            self.turn_pile(self.cells[k].pile)
+        else:
+            self.clicked.emit(self.cells[k].outputs[0].file)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         k = self.at(e.position())
         self.setCursor(Qt.CursorShape.ArrowCursor if k is None else Qt.CursorShape.PointingHandCursor)
-        said = "" if k is None else KINDS.get(self.items[k].kind, "")
-        self.setToolTip(f"{said}. Click to look at it." if said else "")
+        self.setToolTip("" if k is None else self._said(self.cells[k]))
+
+    @staticmethod
+    def _said(c: Cell) -> str:
+        if c.pile:
+            return ("Click to put the pieces back on their pile." if c.out else
+                    f"The {len(c.outputs)} pieces of a long recording, a single stack each. Click to lay them out.")
+        said = KINDS.get(c.outputs[0].kind, "")
+        return f"{said}. Click to look at it." if said else ""
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for k, (_f, text, pm, kind) in enumerate(self.items):
+        for k, c in enumerate(self.cells):
             r = self.place(k)
+            text, pm, kind = c.outputs[0].text, c.outputs[0].picture, c.outputs[0].kind
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0))
-            p.drawRoundedRect(r, 4, 4)
+            if c.out:  # (a strip behind all that belong to the pile)
+                p.setBrush(QColor(theme.ORANGE_TINT))
+                p.drawRect(QRectF(r.x() - GAP / 2, r.y(), SMALL + GAP, self.row_height() - 2))
+            if c.pile:
+                draw_pile(p, r, c.outputs, bool(c.out))
+                text, pm = "close the pile" if c.out else f"{len(c.outputs)} pieces", None
+            else:
+                p.setBrush(QColor(0, 0, 0))
+                p.drawRoundedRect(r, 4, 4)
             if pm is not None:
                 w, h = pm.width() / pm.devicePixelRatio(), pm.height() / pm.devicePixelRatio()
                 p.drawPixmap(QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h).topLeft(), pm)
             if kind:
                 draw_badge(p, kind, r.topLeft() + QPointF(4, 4))
-            if k == len(self.items) - 1:
+            if k == len(self.cells) - 1:
                 p.setPen(QPen(QColor(theme.ORANGE), 1))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
@@ -232,6 +326,7 @@ class BatchView(QWidget):
         super().__init__()
         self.session, self.thumb_of = session, thumb_of
         self.pictures: dict[str, QPixmap | None] = {}  # finished ones, by file
+        self.near: dict[str, QPixmap | None] = {}  # the same of the pieces, only the planet
         self._row_id = ""
         self._filling = False
         self._follow = True
@@ -276,6 +371,7 @@ class BatchView(QWidget):
         self.finished = Finished()
         self.finished.clicked.connect(self.file_wanted)
         self.scroll = Shelf(self.finished)
+        self.finished.folded.connect(self.scroll.arrange)
         lay.addWidget(self.scroll, 2)
         lay.addStretch(0)
         self._show_finished()
@@ -424,32 +520,38 @@ class BatchView(QWidget):
             w.setVisible(bool(done))
         from ..night.items import utc_hm
 
-        there: list[tuple[Path, str, str]] = []
+        there: list[tuple[Path, str, str, str]] = []  # (file, what stands below it, its kind, its pile)
         for p in done:
             if film := p.files.get("animation"):
-                there.append((film, "animation", "animation"))
+                there.append((film, "animation", "animation", ""))
             for when, f in p.pictures:
                 n = piece_number(f)
                 there.append((f, f"piece {n + 1} · {when[:5]}" if n is not None else p.what if p.what != "picture" else
-                              f"{utc_hm(p.sources[0].mid)}{' derotated' if turned(p.notes) else ''}", kind_of(p)))
+                              f"{utc_hm(p.sources[0].mid)}{' derotated' if turned(p.notes) else ''}", kind_of(p),
+                              str(f.parent) if n is not None else ""))
         items = []
-        for path, text, kind in there[-MOST:]:
+        for path, text, kind, pile in there[-MOST:]:
             f = str(path)
             if f not in self.pictures:
-                self.pictures[f] = self._load_film(path) if kind == "animation" else self._load(path)
-            items.append(Output(f, text, self.pictures[f], kind))
+                self.pictures[f] = self._load_film(path) if kind == "animation" else self._load(path, bool(pile))
+            items.append(Output(f, text, self.pictures[f], kind, pile, self.near.get(f)))
         if items != self.finished.items:
             self.finished.set_items(items)
             self.scroll.arrange()
             bar = self.scroll.verticalScrollBar()
             bar.setValue(bar.maximum())
 
-    def _load(self, path: Path) -> QPixmap | None:
+    def _load(self, path: Path, near: bool = False) -> QPixmap | None:
         try:
             img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
         except (OSError, cv2.error):
             return None
-        return None if img is None else pixmap(cv2.cvtColor(img, cv2.COLOR_BGR2RGB), SMALL, self.devicePixelRatioF())
+        if img is None:
+            return None
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        if near:
+            self.near[str(path)] = pixmap(around_planet(img), SMALL, self.devicePixelRatioF())
+        return pixmap(img, SMALL, self.devicePixelRatioF())
 
     def _load_film(self, path: Path) -> QPixmap | None:
         from ..animate.save import first_picture

@@ -356,6 +356,8 @@ The finished pictures of the chosen object are shown below the table as they are
 the corner says what each one is: sheets on each other for a single stack, a planet with an arrow around it for a derotated
 picture, a screen for an animation, three circles for a colour picture made through filters, four squares for a mosaic.
 
+The pieces of a long recording lie on one pile. Click the pile to lay them out, and click it again to put them back.
+
 Click one to look at it in a window of its own: a picture can be zoomed, an animation plays. ◀ and ▶ (the arrow keys) go on to
 the others.
 **Change it …** opens a picture on the **Sharpen** tab, **To the Animate tab** does the same for an animation, **To the

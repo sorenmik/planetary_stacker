@@ -37,5 +37,6 @@ The first version. In development; not yet compared with other programs on the s
   over the planet can be switched off there. A list on the picture chooses between them and the derotated picture on the *Quality*,
   *Align*, *Stack*, *Sharpen* and *Colour* tabs too.
 * Finished pictures and animations of a batch are looked at in a window of the program. A small icon on each says whether it is a
-  single stack, a derotated picture, an animation, a colour picture or a mosaic. The *Animate* tab plays saved animations too.
+  single stack, a derotated picture, an animation, a colour picture or a mosaic. The pieces of a long recording lie on one pile, and
+  a click lays them out. The *Animate* tab plays saved animations too.
 * Live stacking while recording; recipes; a command line; a simulated night to try it.
