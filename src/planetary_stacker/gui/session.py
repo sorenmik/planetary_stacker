@@ -734,6 +734,7 @@ class Session(QObject):
                 try:
                     got = make(_named(part, p.title))
                 except Stopped:
+                    self.working.discard(p.key)
                     raise
                 except Exception as e:  # noqa: BLE001  (one that cannot be stacked does not stop the others)
                     self.working.discard(p.key)

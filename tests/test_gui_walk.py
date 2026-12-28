@@ -365,6 +365,22 @@ def test_a_typed_time_is_of_one_night(app, window, night, tmp_path):
     assert tab.time is None and tab.when_note.text() == "the middle"
 
 
+def test_after_stop_no_recording_is_being_worked_on(app, window, monkeypatch):
+    from planetary_stacker.gui import backend
+    w, s = window, window.session
+
+    def slow(_path, _settings, job, *_a):
+        while True:
+            job.step(0.5)
+            time.sleep(0.01)
+
+    monkeypatch.setattr(backend, "stack", slow)
+    s.derotate([s.pieces[k] for k in s.order[:2]], None)
+    assert pump(app, 1, lambda: s.working)
+    w.work.stop()
+    assert ready(app, w) and not s.working and s.state_of(s.order[0]) == "waiting"
+
+
 def test_derotate_says_why_not_before_anything_is_stacked(app, window):
     w, s = window, window.session
     w.show_tab(w.derotate)
