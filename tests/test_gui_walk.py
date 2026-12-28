@@ -521,8 +521,8 @@ def test_values_of_the_nights_look_are_not_called_by_hand(app, window):
     w.show_tab(w.sharpen)
     w._settings_changed()
     pump(app, 0.3)
-    assert w.sharpen.blur.badge.text() == "NIGHT" and "look" in w.sharpen.blur.badge.toolTip()
-    assert w.recipe_box.currentText() == "The night's look"
+    assert w.sharpen.blur.badge.text() == "BATCH" and "Set by the batch" in w.sharpen.blur.badge.toolTip()
+    assert w.recipe_box.currentText() == "Set by the batch"
     w.session.change("Blur", finish={"psf_fwhm": 3.0})
     pump(app, 0.3)
     assert w.sharpen.blur.badge.text() == "BY HAND"

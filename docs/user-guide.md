@@ -629,8 +629,8 @@ middle of the recording, in tenths of a minute) tells all three. Without the tim
 ## 9. Recipes and settings
 
 A recipe is a set of settings for one object with one telescope and camera. **Auto** in the **Recipe** list uses the one that
-suits the object. The program brings one for every planet, the Moon and the Sun. After **▶ Run batch** the list says "The
-night's look" and the values carry the mark NIGHT: they were found on the best recording of the object and used for all of
+suits the object. The program brings one for every planet, the Moon and the Sun. After **▶ Run batch** the list says "Set by
+the batch" and the values carry the mark BATCH: they were found on the best recording of the object and used for all of
 them. Nobody typed them. After **Ask the AI** the list says "Set by the AI" and the mark is AI.
 
 In the menu behind **⚙**:

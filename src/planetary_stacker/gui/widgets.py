@@ -325,11 +325,11 @@ class AutoSpin(QWidget):
         badge(self.badge, self._auto, "Found by the program. Type a number to choose it yourself." if self._auto else
               "Set by the AI. Type another number to change it, or press to let the program find it instead." if
               self._recipe == "ai" else
-              "From the night's look: found on the best recording of this object and used for all of them, so that they "
+              "Set by the batch: found on the best recording of this object and used for all of them, so that they "
               "can be compared. Press to let the program find it for this one instead." if self._recipe == "night" else
               "From the recipe for this object. Press to let the program find it instead." if self._recipe else
               "Chosen by you. Press to let the program find it again.",
-              {"night": "NIGHT", "ai": "AI", True: "RECIPE"}.get(self._recipe, "BY HAND"))
+              {"night": "BATCH", "ai": "AI", True: "RECIPE"}.get(self._recipe, "BY HAND"))
 
 
 class Slider(QSlider):

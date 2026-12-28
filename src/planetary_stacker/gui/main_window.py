@@ -637,7 +637,7 @@ class MainWindow(QMainWindow):
             if best is not None and not self._like(p, best):
                 now = next((k for k in range(1, box.count()) if box.itemData(k)[1] == p.recipe_name), -1)
                 if p.night_look and p.given is not None and p.finish_settings == p.given:
-                    box.addItem("The night's look", ("night", ""))  # (found by the whole night, typed by nobody)
+                    box.addItem("Set by the batch", ("night", ""))  # (found by the batch, typed by nobody)
                     now = box.count() - 1
                 elif p.recipe_name == self.session.AI_NAME:
                     box.addItem(p.recipe_name, ("ai", ""))
