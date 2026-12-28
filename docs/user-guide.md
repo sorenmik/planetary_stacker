@@ -71,6 +71,7 @@ and mirrored as the picture is, so you can compare the two.
   telescope stood), the central meridian, the Great Red Spot, Saturn's rings, and how long a recording may last. ⓘ shows more: the
   distance, the brightness, the axis, and what Jupiter's moons did in the hours around. All times are UTC.
 * It follows what is in the picture: a frame, one piece of a long recording, or an animation while it plays.
+* When neither the files nor the folder tell what was recorded, it says so. Choose it in the menu behind ⚙, **This is …**
 
 Click its title to fold it up to one line, and again to open it. The program remembers that.
 **Object view: draw the planet beside the picture** in the settings takes it away.

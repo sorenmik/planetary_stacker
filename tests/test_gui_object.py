@@ -161,6 +161,29 @@ def test_what_nobody_knows_is_said(app, window):
     assert v.isVisible() and v.title.text() == "▾ Mars" and "is not known" in v.source.text() and not v.canvas.isVisible()
 
 
+def test_an_object_that_nobody_knows_is_asked_for(app, master, tmp_path):
+    import shutil
+    place = tmp_path / "some recordings"
+    place.mkdir()
+    shutil.copy(next(master.glob("*.ser")), place / "first.ser")
+    w = make(app, measure_at_once=False)
+    try:
+        w.open_paths([str(place)])
+        assert pump(app, 1, lambda: w.session.current is not None and w.session.current.peek is not None and w.work.idle())
+        v, p = w.object_view, w.session.current
+        assert p.object is None and w.log.toPlainText().count("What was recorded is not known: choose it") == 1
+        assert v.isVisible() and v.title.text() == "▾ Object not known" and "This is …" in v.source.text()
+        assert not v.canvas.isVisible()
+        w._set_object("jupiter")
+        assert "Jupiter" in v.title.text() and "This is …" not in v.source.text()
+        p.object = None
+        p.meta.put("target", "ISS", "file")  # (it has a name: nothing is asked)
+        w.redraw()
+        assert not v.isVisible()
+    finally:
+        tools.gone(app, w)
+
+
 def test_the_setting_takes_it_away(app, window, monkeypatch):
     from planetary_stacker.gui.settings_dialog import SettingsDialog
 

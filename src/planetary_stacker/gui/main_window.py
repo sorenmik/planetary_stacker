@@ -443,6 +443,9 @@ class MainWindow(QMainWindow):
             if not again:
                 self.log_line(f"{Path(paths[0]).name if len(paths) == 1 else 'Files'}: {n} recording{'s' if n > 1 else ''}, "
                               f"{night.size / 1e9:.1f} GB")
+                if unknown := sum(not i.object and not i.meta.get_value("target") for i in night.recordings):
+                    self.log_line(f"What was recorded is not known{f' for {unknown} of them' if 1 < n != unknown else ''}: choose it "
+                                  "in the menu behind ⚙, “This is …”")
             elif n > old:
                 self.log_line(f"{n - old} new")
             for t in night.notes:

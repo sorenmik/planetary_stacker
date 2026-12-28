@@ -835,7 +835,7 @@ def lines_on(outline: Outline | None, object_key: str | None, time: float | None
 class Sky:
     """What the Object view draws: a body at a moment, turned as the picture is."""
 
-    object: str  # bodies.catalog key
+    object: str  # bodies.catalog key; "": nobody knows what it is
     time: float | None  # UTC seconds; None: nobody knows when it was
     pole: float | None = None  # where the planet's own north pole points on the picture, degrees clockwise from up
     north: float | None = None  # where celestial north is, when the pole is not known
@@ -848,6 +848,8 @@ class Sky:
 
 
 TURNED = "Turned as the picture is."
+NO_OBJECT = ("What was recorded is not known. Choose it in the menu behind ⚙, “This is …”. Then it is sharpened as it suits the "
+             "object, drawn here, and a planet can be derotated.")
 NO_TIME = "When this was recorded is not known. Say it in the menu behind ⚙, and the object is drawn here as it looked."
 
 
@@ -855,6 +857,8 @@ def sky_of(object_key: str | None, time: float | None, meta: Meta, settings, out
            info: dict | None = None, typed: dict | None = None) -> Sky | None:
     """info: a stack's own. typed: what the user said about the recording. None: it is no body of the solar system."""
     from planetary_imager.bodies.catalog import BODIES
+    if not object_key and not meta.get_value("target"):  # (neither its name nor its folder's nor its settings say it)
+        return Sky("", None, turned=NO_OBJECT, sure=False)
     if not object_key or object_key not in BODIES:
         return None
     guess = meta.get_value("time_from") == "file's date" and "mid" not in (typed or {})

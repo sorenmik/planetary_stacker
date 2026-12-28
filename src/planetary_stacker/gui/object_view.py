@@ -173,7 +173,7 @@ class ObjectView(QFrame):
         self.fold_b.setAccessibleName("Fold the Object view" if is_open else "Open the Object view")
         if s is not None:
             at = f" · {backend.hm(s.time)} UTC" if s.time is not None else ""
-            self.title.setText(f"{'▾' if is_open else '▸'} {backend.body_name(s.object)}{at}")
+            self.title.setText(f"{'▾' if is_open else '▸'} {backend.body_name(s.object) or 'Object not known'}{at}")
 
     def _fill(self) -> None:
         """The parts below the title, as far as there is room for them."""
