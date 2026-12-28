@@ -100,6 +100,23 @@ def test_the_stack_has_the_animation_beside_it(app, window, night):
     assert len(films) == 1 and w._impact.isVisible() and str(w._impact.file()) == str(films[0])
 
 
+def test_its_time_goes_with_a_time_that_is_typed_in(app, window):
+    w, s = window, window.session
+    p = s.current
+    s.measure()
+    assert pump(app, 1, lambda: p.measured is not None and ready(app, w))
+    at, first, mid = p.measured.impacts[0]["time"], p.times[0], p.time
+    w.set_time([p], "2026-12-26 21:00:30")
+    assert ready(app, w)
+    moved = p.time - mid
+    assert abs(moved) > 60 and abs(p.measured.impacts[0]["time"] - at - moved) < 0.01 and abs(p.times[0] - first - moved) < 0.01
+    w.run_this()
+    assert pump(app, 1, lambda: p.stack is not None and ready(app, w), 120), w.log.toPlainText()
+    assert abs(p.stack.info["impacts"][0]["time"] - p.times[20]) < 0.01
+    w.set_time([p], "2026-12-26 22:00:30")
+    assert ready(app, w) and abs(p.stack.info["impacts"][0]["time"] - p.times[20]) < 0.01
+
+
 def test_the_batch_tells_it_shows_it_and_remembers_it(app, window, night):
     w = window
     w.run_night()

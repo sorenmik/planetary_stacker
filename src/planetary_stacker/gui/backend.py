@@ -629,6 +629,13 @@ def _set_time(st: Stack, mid: float, before: float | None, source: str) -> None:
         if (t := st.meta.get_value(name)) is not None:
             st.meta.put(name, t + d, source)
     st.time, st.first, st.last = (None if t is None else t + d for t in (st.time, st.first, st.last))
+    move_impacts(st.info.get("impacts") or [], d)
+
+
+def move_impacts(some: list[dict], d: float) -> None:
+    for e in some:
+        if e.get("time") is not None:
+            e["time"] += d
 
 
 def read_time(text: str, like: float | None) -> float:

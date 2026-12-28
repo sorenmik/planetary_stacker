@@ -486,6 +486,9 @@ class Session(QObject):
             if p.info.mid is None and p is not pieces[0]:
                 continue
             p.typed["mid"] = mid if p.info.mid is None else p.info.mid + d
+            if p.info.mid is not None:
+                p.times = None if p.times is None else p.times + d
+                backend.move_impacts(p.measured.impacts if p.measured is not None else [], d)
             _say(p)
         self._fill_order()
         self._place_again(pieces)
@@ -573,6 +576,8 @@ class Session(QObject):
         def run(job: Job):
             began = time.monotonic()
             with backend.open_file(p.path) as rec:
+                if "mid" in p.typed:
+                    backend.part("pipeline", "Measuring").tell(rec, {"mid": (p.typed["mid"], "typed in")})
                 a = backend.analyse(rec, settings, job)
                 p.times = rec.times
             m = backend.measured(a)

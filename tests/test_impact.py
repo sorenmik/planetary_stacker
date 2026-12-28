@@ -91,9 +91,11 @@ def test_the_stack_is_the_same_and_the_search_can_be_switched_off(hit, monkeypat
     for k in Analysis.ARRAYS:
         assert np.array_equal(getattr(a, k), getattr(b, k)), k
     one = StackSettings(percent=30, rounds=1)
-    s, t = stack_recording(rec, one, analysis=a), stack_recording(rec, one, analysis=b)
+    later = Memory(rec.frames, times=rec.times + 3600)  # (its time was corrected after it was measured)
+    s, t = stack_recording(later, one, analysis=a), stack_recording(rec, one, analysis=b)
     assert np.abs(s.image - t.image).max() < 1e-6  # (the threads add up in another order each time: the last digit)
     assert len(s.info["impacts"]) == 1 and "impacts" not in t.info
+    assert s.info["impacts"][0]["time"] == a.info["impacts"][0]["time"] + 3600
     assert pipeline.impacts_told(s)[0].startswith(impact.SAID) and pipeline.impacts_told(t) == []
 
 
@@ -127,6 +129,9 @@ def test_its_place_on_the_planet():
     e = stack.info["impacts"][0]
     assert abs(e["lat"] - 22) < 0.2 and abs((e["lon"] - view.central_meridian - 15 + 180) % 360 - 180) < 0.2
     assert impact.where(e).endswith("(System II)")
+    stack.outline = None  # (the place of before does not stay)
+    impact.place_on(stack)
+    assert impact.where(e) == ""
 
 
 def test_the_animation_shows_it_twice_and_slowly_the_second_time(hit, tmp_path):

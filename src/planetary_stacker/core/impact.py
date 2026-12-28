@@ -330,6 +330,8 @@ def place_on(stack) -> None:
     o, body = stack.outline, stack.meta.get_value("object")
     k = float(stack.settings.enlarge or 1.0)
     for e in stack.info.get("impacts") or []:
+        for name in ("lon", "lat", "system"):  # (of the time, north or object before)
+            e.pop(name, None)
         if o is None or not body or e.get("time") is None or not (stack.info.get("outline") or {}).get("turn_known", True):
             continue
         system = DEFAULT_SYSTEM.get(body)
