@@ -198,10 +198,15 @@ class AnimateTab(Tab):
         self.win.player.stop()
         self.win.player.show_up(False)
 
+    @property
+    def frames(self) -> bool:
+        """Until there is a film: that has its own slider."""
+        return self.session.film is None
+
     def _play_state(self) -> None:
         film = self.session.film
         player = self.win.player
-        if film is None or self.win.live.on:
+        if film is None or self.win.live.on or self.win.frame is not None:
             player.stop()
             player.show_up(False)
         elif player.pictures is not film.pictures:

@@ -140,8 +140,12 @@ press **AUTO** to go back.
 The upper graph shows all frames, sorted from sharp to blurred. Drag its line to choose. The lower graph shows the same frames
 in the order of time, so you see when the air was steady.
 
-**Measure the frames** looks at every frame without stacking. This happens by itself before a stack. **Look at the frames** lets
-you step through the recording (keys F and Shift + F).
+**Measure the frames** looks at every frame without stacking. This happens by itself before a stack.
+
+The slider at the bottom of the picture goes through the frames of the recording. It is there on **Quality**, **Align**,
+**Stack**, **Sharpen** and **Colour**, and on **Animate** until there is a film. Drag it, or press ◀ and ▶ (keys Shift + F and F,
+which work on every tab with a picture). A click in the lower graph and **Look at the frames** show a frame too. ✕ or Esc goes
+back to the picture, and so does a change on **Sharpen** or **Colour**.
 
 The second card shows what is known about the recording. With files from Planetary Imager it is called **What the imager knew**:
 **Seeing**, **Exposure**, **Rotation** (how long a recording may last before the planet's rotation smears it), **Lost** frames,

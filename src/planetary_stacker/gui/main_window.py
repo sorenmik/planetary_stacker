@@ -927,6 +927,8 @@ class MainWindow(QMainWindow):
         self._show_line()
 
     def _settings_changed(self) -> None:
+        if self.tab in (self.sharpen, self.colour):  # (on a single frame there is nothing to see of what was changed)
+            self.leave_frames()
         self._refresh_tab()
         self._fill_recipes()
         self._show_line()
@@ -977,6 +979,7 @@ class MainWindow(QMainWindow):
             self.batch_view.refresh()
         if kind != "picture":
             return
+        self._show_frame_bar()
         p, view = self.session.current, self.view
         if self.live.on:
             view.empty_text = self.live.empty_text()
@@ -1059,8 +1062,22 @@ class MainWindow(QMainWindow):
             if self.frame is not None:
                 self.leave_frames()
                 return
-            i = max(0, (getattr(p.info, "frames", 0) or 1) // 2)
+            self.frames.begin(p.key, getattr(p.info, "frames", 0) or 0)
+            i = self.frames.slider.value()
         self._want_frame(i)
+
+    def _show_frame_bar(self) -> None:
+        """The slider through the frames: while one is in the picture, and on the tabs that have it as soon as the picture is
+        that of a recording."""
+        p = self.session.current
+        n = (getattr(p.info, "frames", 0) or 0) if p is not None and p.path is not None else 0
+        on = n > 1 and not self.live.on and (self.frame is not None or self.tab.frames)
+        if on:
+            self.frames.begin(p.key, n)
+            if self.frame is None:
+                self.frames.rest()
+        if on != self.frames.isVisibleTo(self.view):
+            self.frames.show_up(on)
 
     def step_frame(self, d: int) -> None:
         if self.frame is None:
@@ -1078,10 +1095,9 @@ class MainWindow(QMainWindow):
         self.live.stop()
         if self.frame is None:
             self.player.show_up(False)
-            self.frames.set_count(n)
-            self.frames.show_up(True)
             self._frame_stretch = None
         self.frame = i
+        self._show_frame_bar()
         key, path, stretch = p.key, p.path, self._frame_stretch
 
         def run(_job):
@@ -1116,7 +1132,7 @@ class MainWindow(QMainWindow):
         if self.frame is None:
             return
         self.frame, self._frame_picture = None, None
-        self.frames.show_up(False)
+        self._show_frame_bar()
         self.quality.through.set_frame(None)
         self.work.preview("frame", lambda _job: self._close_recording())
         if self.tab is self.animate:

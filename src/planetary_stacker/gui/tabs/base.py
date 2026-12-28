@@ -34,6 +34,7 @@ class Tab(QWidget):
     tab_tip = ""
     stage = "picture"  # what stands where the picture is: "picture" | "choose" | "batch"
     strip = True  # the timeline is shown
+    frames = False  # the slider through the frames lies on the picture as soon as a recording is in it
 
     def __init__(self, win: MainWindow) -> None:
         super().__init__()

@@ -12,6 +12,9 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSlider,
 from .widgets import style, tip
 
 PAUSE_S = 1.0  # at the ends, when that is chosen
+# the slider through the frames while none of them is in the picture
+RESTING = (f"QSlider::sub-page:horizontal {{ background: {theme.FIELD}; }} "
+           f"QSlider::handle:horizontal {{ background: {theme.MUTED}; }}")
 
 
 class Strip(QFrame):
@@ -80,7 +83,8 @@ class Bar(Strip):
 
 
 class FrameBar(Bar):
-    """Step through the frames of a recording."""
+    """Step through the frames of a recording. It is there before one is looked at: then it rests, grey, and the first touch
+    brings a frame into the picture."""
 
     frame_wanted = Signal(int)
     closed = Signal()
@@ -89,30 +93,65 @@ class FrameBar(Bar):
         super().__init__(view, ("◀", "Frame before", "The frame before.\nKey: Shift + F"),
                          ("▶", "Next frame", "The next frame.\nKey: F"))
         tip(self.slider, "Drag to look through the recording, frame by frame.")
-        self.close_b = self._button("✕", "Back to the picture", "Back to the picture.")
+        self.close_b = self._button("✕", "Back to the picture", "Back to the picture.\nKey: Esc")
+        stay = self.close_b.sizePolicy()
+        stay.setRetainSizeWhenHidden(True)  # (the slider must not change its length under the pointer that drags it)
+        self.close_b.setSizePolicy(stay)
         self.lay.addWidget(self.close_b)
+        self._of: tuple[str, int] = ("", 0)  # the recording and how many frames it has
+        self.resting = False
         self.first_b.clicked.connect(lambda: self.step(-1))
         self.last_b.clicked.connect(lambda: self.step(1))
         self.slider.valueChanged.connect(self.frame_wanted)
+        self.slider.sliderPressed.connect(self._touched)
         self.close_b.clicked.connect(self.closed)
         for b in (self.first_b, self.last_b):
             b.setAutoRepeat(True)
             b.setAutoRepeatInterval(70)
 
-    def set_count(self, n: int) -> None:
+    def begin(self, key: str, n: int) -> None:
+        """For this recording. It begins in its middle; when one comes back to it, where it was left."""
+        if self._of == (key, n):
+            return
+        self._of = key, n
         self.slider.blockSignals(True)
         self.slider.setRange(0, max(0, n - 1))
         self.slider.setPageStep(max(1, n // 50))
+        self.slider.setValue(n // 2)
         self.slider.blockSignals(False)
+        self.text.setMinimumWidth(self.text.fontMetrics().horizontalAdvance(f"frame {n:,} of {n:,} · 00:00:00.00"))
+        self.resting = False
+        self.rest()
+
+    def rest(self) -> None:
+        """There is no frame in the picture."""
+        if not self.resting:
+            self.resting = True
+            self.slider.setStyleSheet(RESTING)
+            self.close_b.hide()
+        self.text.setText(f"{self._of[1]:,} frames")
 
     def set_frame(self, i: int, text: str) -> None:
-        self.slider.blockSignals(True)
-        self.slider.setValue(i)
-        self.slider.blockSignals(False)
+        """This one is in the picture."""
+        if self.resting:
+            self.resting = False
+            self.slider.setStyleSheet("")
+            self.close_b.show()
+        if not self.slider.isSliderDown():  # (a dragged one is further on already)
+            self.slider.blockSignals(True)
+            self.slider.setValue(i)
+            self.slider.blockSignals(False)
         self.text.setText(text)
 
     def step(self, d: int) -> None:
-        self.slider.setValue(self.slider.value() + d)
+        if self.resting:
+            self.frame_wanted.emit(self.slider.value())
+        else:
+            self.slider.setValue(self.slider.value() + d)
+
+    def _touched(self) -> None:
+        if self.resting:
+            self.frame_wanted.emit(self.slider.value())
 
 
 class Player(Bar):

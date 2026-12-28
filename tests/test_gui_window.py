@@ -531,6 +531,81 @@ def test_frames_can_be_looked_at_one_by_one(app, window):
     assert w.frame is None and ready(app, w)
 
 
+def test_the_slider_through_the_frames_is_there_by_itself(app, window):
+    w, s, bar = window, window.session, window.frames
+    n = s.current.info.frames
+    for tab in (w.quality, w.align, w.stacking, w.sharpen, w.colour, w.animate):
+        w.show_tab(tab)
+        assert bar.isVisibleTo(w.view) and bar.resting and bar.text.text() == f"{n:,} frames", tab.title
+    for tab in (w.derotate, w.mosaic, w.save_tab):
+        w.show_tab(tab)
+        assert not bar.isVisibleTo(w.view), tab.title
+    # the first touch brings a frame, and the slider keeps its length and its place under the pointer
+    w.show_tab(w.stacking)
+    long, at = bar.slider.width(), bar.slider.value()
+    assert at == n // 2 and bar.close_b.isHidden()
+    bar.last_b.click()
+    assert pump(app, 1, lambda: w._frame_picture is not None) and w.frame == at and not bar.resting
+    assert bar.slider.width() == long and not bar.close_b.isHidden() and bar.text.text().startswith(f"frame {at + 1:,} of")
+    bar.last_b.click()
+    assert pump(app, 1, lambda: w.frame == at + 1 and "frame" in bar.text.text())
+    bar.slider.setValue(5)
+    assert pump(app, 1, lambda: bar.text.text().startswith("frame 6 of"))
+    # back to the picture: the slider stays, and remembers the place
+    bar.close_b.click()
+    assert w.frame is None and bar.resting and bar.isVisibleTo(w.view) and bar.slider.value() == 5
+    w.show_frame(None)
+    assert pump(app, 1, lambda: w._frame_picture is not None) and w.frame == 5
+    # on a tab without it the keys still work, and then it goes again
+    w.show_tab(w.save_tab)
+    assert w.frame is None and not bar.isVisibleTo(w.view)
+    w.step_frame(1)
+    assert pump(app, 1, lambda: w._frame_picture is not None) and bar.isVisibleTo(w.view)
+    w.escape()
+    assert not bar.isVisibleTo(w.view)
+    # another recording begins in its own middle
+    s.show(s.order[1])
+    w.show_tab(w.quality)
+    assert bar.slider.value() == s.current.info.frames // 2 and bar.resting and ready(app, w)
+
+
+def test_a_change_of_the_look_leaves_the_single_frame(app, window):
+    w, s = window, window.session
+    stacked(app, w)
+    w.show_tab(w.colour)
+    w.show_frame(None)
+    assert pump(app, 1, lambda: w._frame_picture is not None)
+    s.change("Strength of the colours", finish={"saturation": 1.5})
+    assert w.frame is None and w.frames.resting and ready(app, w)
+    w.show_tab(w.quality)  # (which frames are used is something to look at frames for)
+    w.show_frame(None)
+    assert pump(app, 1, lambda: w._frame_picture is not None)
+    s.change("How many frames", stack={"percent": 30.0})
+    assert w.frame is not None
+    w.escape()
+    assert ready(app, w)
+
+
+def test_the_slider_is_not_there_without_frames(app, window):
+    """A finished picture that was opened has none, and the film has a slider of its own."""
+    w = window
+    p, w.session.current.info.frames = w.session.current, 1
+    w.redraw()
+    assert not w.frames.isVisibleTo(w.view)
+    p.info.frames = 40
+    w.redraw()
+    assert w.frames.isVisibleTo(w.view)
+    path, p.path = p.path, None
+    w.redraw()
+    assert not w.frames.isVisibleTo(w.view)
+    p.path = path
+    w.show_tab(w.animate)
+    assert w.frames.isVisibleTo(w.view)
+    w.session.film = object()
+    assert not w.animate.frames
+    w.session.film = None
+
+
 @pytest.mark.slow
 def made_by_hand(app, w, night):
     """A picture made by hand counts as the batch's own, unless the recording's flat is newer."""

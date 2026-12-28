@@ -21,6 +21,7 @@ SOURCES = {"imager": "Planetary Imager wrote it down.", "measured": "Measured on
 
 class QualityTab(Tab):
     title = "Quality"
+    frames = True
     tab_tip = "Which frames of the recording are used: only the sharp ones."
 
     def build(self) -> None:

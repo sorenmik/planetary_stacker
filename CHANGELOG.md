@@ -27,4 +27,5 @@ The first version. In development; not yet compared with other programs on the s
 * Animations as GIF, WebP, APNG, MP4, WebM or single pictures, of many recordings or of one long one.
 * A whole night in one go, with a page about it, and with an animation even when there is only one long recording. The *Batch* tab says
   what is missing for the things a night cannot have.
+* A slider under the picture goes through the frames of the recording.
 * Live stacking while recording; recipes; a command line; a simulated night to try it.
