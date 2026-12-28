@@ -346,8 +346,9 @@ warns when a version shows more than the frames contain.
   after its start the next one starts. 60 and 60 are right for most: ten minutes give ten pieces. With 30 at **Piece
   interval** there are twice as many, which overlap, and it takes twice as long. The pieces are stacked once: other settings
   of the animation use them again.
-* **Interpolate** is how many frames are calculated between two recordings or pieces. The planet is derotated to each moment,
-  one frame is not faded into the next. **Stack per frame** says how many of them are stacked for every frame: more means less
+* **Interpolate** is how many frames are calculated between two recordings or pieces. A planet is derotated to each moment, one
+  frame is not faded into the next. The Moon, the Sun, Venus and Mercury cannot be derotated: there each recording fades into the
+  next, and with 0 it changes at once. **Stack per frame** says how many of them are stacked for every frame: more means less
   noise. Where a planet turned by more than 50 degrees between two recordings, nothing is calculated: the animation jumps there,
   and a line says so. Jupiter needs 80 minutes for that, Mars more than three hours. An animation of the Moon or the Sun jumps
   over every gap that is more than five times as long as the usual distance of its recordings.

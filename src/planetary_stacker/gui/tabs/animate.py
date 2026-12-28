@@ -47,7 +47,8 @@ class AnimateTab(Tab):
         self.piece_row = [w for label, box, unit in rows for w in (c.field(label, box, unit), box, unit)]
         self.between = self._spin(0, 20, s.anim_between,
                                   "Frames calculated between each two recordings or pieces, so that the animation runs smoothly. "
-                                  "The planet is derotated to each moment; nothing is faded.", "anim_between")
+                                  "A planet is derotated to each moment, and nothing is faded. The Moon, the Sun, Venus and "
+                                  "Mercury cannot be derotated: each recording fades into the next.", "anim_between")
         self.between_note = small("frames between each two")
         self.between_label = c.field("Interpolate", self.between, self.between_note)
         self.each = combo(EACH, "Each frame of the animation can be a stack of several neighbouring recordings or pieces, "
@@ -237,9 +238,12 @@ class AnimateTab(Tab):
         pick(self.source, one is not None)
         for w in self.piece_row:
             w.setEnabled(one is not None)
-        planet = backend.turns(some[0].object if some else None)
-        for w in (self.between_label, self.between, self.between_note, self.each_label, self.each, self.each_note, self.hold):
-            w.setEnabled(planet)
+        what = some[0].object if some else None
+        planet = backend.turns(what)
+        self.hold.setEnabled(planet)
+        # (pictures of the Moon and the Sun lie on each other, so they can be stacked)
+        for w in (self.each_label, self.each, self.each_note):
+            w.setEnabled(planet or what in ("moon", "sun"))
         for key, w in self.texts.items():  # (date and time can be chosen on the Batch tab too)
             tick(w, key in s.anim_text)
         for k, (text, _) in enumerate(EACH):
@@ -250,7 +254,7 @@ class AnimateTab(Tab):
         pick(self.format, s.anim_format)
         pick(self.size, s.anim_size)
         self.format_note.setText(next((f.note for f in backend.animation_formats() if f.key == self.format.currentData()), ""))
-        count = len(film.pictures) if film is not None else backend.film_length(n, s.anim_between if planet else 0)
+        count = len(film.pictures) if film is not None else backend.film_length(n, s.anim_between)
         seconds = max(0, count - 1) / max(1, s.anim_fps)
         span = (n - 1) * s.anim_every if one is not None else last - first if n > 1 else 0
         real = span / seconds if n > 1 and seconds else 0

@@ -536,6 +536,24 @@ def test_the_pieces_of_a_long_recording_among_what_is_finished(app, window, tmp_
 
 
 @pytest.mark.slow
+def test_the_animate_tab_counts_the_faded_pictures_of_the_moon(app, window):
+    from planetary_stacker.animate.make import make_plan
+    from planetary_stacker.gui import backend
+    w, s, tab = window, window.session, window.animate
+    s.choose(s.order[:3])
+    w.show_tab(tab)
+    for thing, stacked in (("moon", True), ("venus", False)):
+        for p in s.pieces.values():
+            p.object = thing
+        for w.settings.anim_between in (3, 0):
+            tab.refresh()
+            assert tab.between.isEnabled() and tab.each.isEnabled() == stacked and not tab.hold.isEnabled()
+            times = [p.time for p in tab._pieces()]
+            made = len(make_plan(times, [], backend.film_settings(w.settings), False, laid=stacked).times)
+            assert made == 3 + 2 * w.settings.anim_between
+            assert f"lasts {(made - 1) / w.settings.anim_fps:.1f} s" in tab.fps_note.fullText()
+
+
 def test_several_recordings_derotated_and_animated(app, window, night):
     w, s = window, window.session
     s.choose(s.order[:3])
