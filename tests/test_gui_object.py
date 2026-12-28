@@ -97,6 +97,23 @@ def test_a_low_window_keeps_the_drawing(app, window):
     assert lines(700) > few and not v.canvas.isVisible()
 
 
+def test_it_lies_on_no_other_part(app, window):
+    w, v = window, window.object_view
+    assert drawn(app, w)
+    w.show_tab(w.quality)  # (this one has the slider through the frames)
+    for wide, high in ((1024, 640), (1280, 720), (1280, 900), (1700, 720), (1700, 1000)):
+        for night in (False, True):
+            w.night_b.setChecked(night)
+            w.resize(wide, high)
+            pump(app, 0.2)
+            mine, view = v.geometry(), w.view
+            assert w.frames.isVisible() and v.isVisible()
+            for other in (w.bar, w.frames, *([w.dimmer] if night else [])):
+                assert not mine.intersects(other.geometry()), (wide, high, night, mine, other.geometry())
+            assert mine.bottom() < view.height() - view.fontMetrics().height() - 14, "the zoom stands there"
+    w.night_b.setChecked(False)
+
+
 def test_what_nobody_knows_is_said(app, window):
     w, v, s = window, window.object_view, window.session
     p = s.current

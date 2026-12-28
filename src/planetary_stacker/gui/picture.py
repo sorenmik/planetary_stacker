@@ -252,6 +252,10 @@ class PictureView(QWidget):
             self.below = most
             self.update()
 
+    def bars(self) -> list[QWidget]:
+        """The bars that lie on it now."""
+        return [bar for bar, px in self._bars.items() if px]
+
     def _clamp(self, pan: QPointF, s: float) -> QPointF:
         if self.zoom == "fit" or self._after is None:
             return QPointF(0, 0)

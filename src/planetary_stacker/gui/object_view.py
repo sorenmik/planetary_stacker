@@ -64,6 +64,7 @@ class ObjectView(QFrame):
         self.rows: list[tuple[str, str, bool]] = []
         self._busy: backend.Sky | None = None
         self._last = 0.0
+        self._had = (0, 0)  # the room when it was filled
         self.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
         self.setCursor(Qt.CursorShape.ArrowCursor)
         style(self, "objectView", f"background: rgba(10, 10, 12, 225); border: 1px solid {theme.BORDER}; border-radius: 4px;")
@@ -136,7 +137,7 @@ class ObjectView(QFrame):
             self.hide()
             return
         new, self.sky = sky != self.sky, sky
-        if new or not self.isVisibleTo(self.win.view):
+        if new or not self.isVisibleTo(self.win.view) or self._room() != self._had:
             self._title()
             self.setVisible(True)
             self._fill()
@@ -153,6 +154,16 @@ class ObjectView(QFrame):
     def _details(self, on: bool) -> None:
         self.win.settings.object_view_details = on
         self._fill()
+
+    def _room(self) -> tuple[int, int]:
+        """(its top, how high it may be): below the picture's buttons, above the zoom and every bar that reaches under it."""
+        view, bar = self.win.view, self.win.bar
+        top = bar.y() + bar.height() + 6 if bar.isVisibleTo(view) else EDGE
+        left, end = view.width() - self.width() - EDGE, view.height() - view.fontMetrics().height() - 20
+        for w in (*view.bars(), self.win.dimmer):
+            if w.isVisibleTo(view) and w.geometry().right() + 6 > left:
+                end = min(end, w.y() - 6)
+        return top, end - top
 
     # -- what it says -------------------------------------------------------------------------------------------
     def _title(self) -> None:
@@ -178,19 +189,25 @@ class ObjectView(QFrame):
         self.source.setVisible(is_open)
         rows = [(a, b) for a, b, key in self.rows if key or everything] if is_open and known else []
         self._say(rows)
-        bar = self.win.bar
-        top = bar.y() + bar.height() + 6 if bar.isVisibleTo(self.win.view) else EDGE
-        room = self.win.view.height() - top - EDGE
-        # a low window: first the smallest line goes, then the last facts. Who asks for all of them gets them, without the drawing
+        self._had = top, room = self._room()
+        # a low window: first the smallest line goes, then the last facts, then the drawing. Who asks for all of the facts gets
+        # them without the drawing
         if self.height() > room and known:
             self.source.hide()
             self._fit()
         if self.height() > room and everything and rows:
             self.canvas.hide()
             self._fit()
-        while self.height() > room and rows:
-            rows.pop()
+        few = list(rows)
+        while self.height() > room and few:
+            few.pop()
+            self._say(few)
+        if self.height() > room and rows and self.canvas.isVisibleTo(self):
+            self.canvas.hide()
             self._say(rows)
+            while self.height() > room and rows:
+                rows.pop()
+                self._say(rows)
         self.move(self.win.view.width() - self.width() - EDGE, top)
 
     def _say(self, rows: list[tuple[str, str]]) -> None:
@@ -210,7 +227,12 @@ class ObjectView(QFrame):
     def eventFilter(self, _view, e) -> bool:  # noqa: N802
         if e.type() == e.Type.Resize and self.isVisibleTo(self.win.view):
             self._fill()
+            QTimer.singleShot(0, self, self._moved)  # (the bars take their new places after this one)
         return False
+
+    def _moved(self) -> None:
+        if self.isVisibleTo(self.win.view) and self._room() != self._had:
+            self._fill()
 
     # -- the drawing ---------------------------------------------------------------------------------------------
     def _draw(self) -> None:
