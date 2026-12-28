@@ -18,7 +18,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 14 |
 | G: geometry, recordings and files | 12 | 4 |
-| V: the window's code | 19 | 9 |
+| V: the window's code | 19 | 10 |
 
 ## W: using the window
 
@@ -107,7 +107,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | V7 | Medium | **Choose by eye…** goes on when another recording is clicked, and gives that one the settings of the first | done |
 | V8 | Medium | A derotation or mosaic that ends after another folder was opened lands in that folder's window | done |
 | V9 | Medium | A time typed on the Derotate tab is kept for the next night, with the old date | done |
-| V10 | Medium | A saved project can name stacking settings that its stack was not made with | open |
+| V10 | Medium | A saved project can name stacking settings that its stack was not made with | done |
 | V11 | Medium | After **Stop**, a recording can stay "Being worked on" | open |
 | V12 | Medium | Saving automatically ignores the picture formats that are ticked | open |
 | V13 | Low | **North** and **Mirrored** jump back after typing when a derotated picture is in view | open |

@@ -816,6 +816,7 @@ def held_back(monkeypatch, name: str) -> threading.Event:
 
 
 def test_a_control_moved_while_it_is_stacked_counts(app, window, night, monkeypatch):
+    from planetary_stacker.gui import backend
     w, s, go = window, window.session, held_back(monkeypatch, "stack")
     p = s.current
     w.run_this()
@@ -824,8 +825,11 @@ def test_a_control_moved_while_it_is_stacked_counts(app, window, night, monkeypa
     go.set()
     assert pump(app, 1, lambda: p.after is not None) and ready(app, w)
     assert p.picture.settings.strength == 1.0 and w.unsaved() == [p], "its file was written with the older settings"
+    s.change("Drizzle", stack={"enlarge": 2.0})  # (not stacked again)
     s.save(p)
     assert ready(app, w) and not w.unsaved() and len(list(night.glob("stacked/*.stacker"))) == 2
+    _stack, recipe, _head = backend.open_stack(p.project)
+    assert recipe.stack.enlarge == 1.0 and recipe.finish.strength == 1.0, "what the stack in the file was made with"
 
 
 def test_the_look_for_the_whole_night_reaches_recordings_that_are_not_open(app, night, monkeypatch):

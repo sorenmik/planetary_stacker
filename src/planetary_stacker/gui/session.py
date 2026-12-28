@@ -1273,7 +1273,8 @@ class Session(QObject):
         if p is None or p.stack is None and not p.finished_files:
             return None
         in_memory, look, file = p.stack, p.look, p.finished_files[-1] if p.stack is None else None
-        settings, finish = replace(p.stack_settings), replace(p.finish_settings)
+        settings = replace(p.made_with or p.stack_settings)  # (the stack is not that of a control moved since)
+        finish = replace(p.finish_settings)
         where = folder or backend.results_folder(p.sources[0] if p.sources else Path.cwd() / "x", self.settings, self.night)
         stem = stem or p.file_name
         s = self.settings
