@@ -528,5 +528,5 @@ class Histogram(Graph):
 
 KEY = (f'<span style="color:{theme.ORANGE}">━</span> this stack')
 KEY_SHARED = (f'{KEY} &nbsp;<span style="color:{SHARED.name()}">━</span> shared, but not real')
-KEY_USED = (f'Through the recording &nbsp;<span style="color:{theme.ORANGE}">▮</span> used &nbsp;<span '
-            f'style="color:{SKY}">▮</span> before Record')
+KEY_USED = f'Through the recording &nbsp;<span style="color:{theme.ORANGE}">▮</span> used'
+KEY_EARLY = f'{KEY_USED} &nbsp;<span style="color:{SKY}">▮</span> before Record'  # (Planetary Imager can keep some of those)

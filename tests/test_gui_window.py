@@ -1018,6 +1018,10 @@ def test_the_quality_tab_tells_how_auto_chooses(app, window, monkeypatch):
     s.measure()
     assert pump(app, 1, lambda: s.current.measured is not None) and ready(app, w)
     guess, why = s.current.measured.percent, w.quality.why
+    for early in (3.0, 0.0):  # (blue is explained only when there is some)
+        s.current.meta.put("lookback_s", early, "file")
+        w.quality.refresh()
+        assert ("before Record" in w.quality.key.text()) == bool(early)
     tries = backend.shares_to_try(s.current.measured)
     assert "How Auto chooses" in why.text() and shares(tries) in why.text() and f"{guess:.0f} % is a first guess" in why.text()
     # stacked: with what it tried and what it took, and the graph's number is that one

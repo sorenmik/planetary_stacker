@@ -10,7 +10,7 @@ from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QGridLayout, QLabel
 
 from .. import backend
-from ..graphs import KEY_USED, SortedGraph, TimeGraph
+from ..graphs import KEY_EARLY, KEY_USED, SortedGraph, TimeGraph
 from ..picture import Marks
 from ..widgets import Choice, button, note, small, tip
 from .base import Shown, Tab
@@ -65,7 +65,8 @@ class QualityTab(Tab):
         self.sorted.moved.connect(self._drag)
         self.sorted.let_go.connect(self._percent)
         c.add(self.sorted)
-        c.add(note(KEY_USED))
+        self.key = note(KEY_USED)
+        c.add(self.key)
         self.through = TimeGraph()
         self.through.picked.connect(self.win.show_frame)
         c.add(self.through)
@@ -215,13 +216,15 @@ class QualityTab(Tab):
     def _mark(self, percent: float | None) -> None:
         p = self.piece
         m = p.measured if p is not None else None
+        early = p.meta.get_value("lookback_s") or 0.0 if m is not None else 0.0
+        self.key.setText(KEY_EARLY if early else KEY_USED)
         if m is None:
             self.sorted.set_percent(percent)
             self.through.set_frames(None)
             return
         self.sorted.set_percent(percent, m.percent)
         self.through.set_frames(m.quality, backend.used_frames(m, percent, self.win.patch), m.good, self.win.frame_times(),
-                                p.meta.get_value("lookback_s") or 0.0)
+                                early)
         self.show_place(self.win.frame)
 
     def show_place(self, frame: int | None) -> None:
