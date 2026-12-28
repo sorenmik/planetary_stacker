@@ -968,6 +968,11 @@ def test_the_picture_is_always_that_of_the_stack_and_the_settings_of_now(app, wi
     assert ready(app, w) and a.picture.settings.strength == 0.2 and a.behind
     s.show(a.key)
     assert ready(app, w) and a.picture.settings.strength == 0.9 and not a.behind
+    was = b.picture
+    s.set_object([b], "saturn")
+    assert ready(app, w) and b.picture is was
+    s.show(b.key)
+    assert ready(app, w) and b.picture is not was and not b.behind, "another object is sharpened in another way"
 
 
 def test_a_derotation_that_ends_after_another_folder_was_opened(app, window, night, tmp_path, monkeypatch):

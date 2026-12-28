@@ -504,7 +504,7 @@ class Session(QObject):
     def set_object(self, pieces: Sequence[Piece], key: str) -> None:
         """The user says what was recorded."""
         for p in pieces:
-            p.object, p.typed["object"], p.look = key, key, None  # (another object may be sharpened in another way)
+            p.object, p.typed["object"], p.look, p.behind = key, key, None, True  # (another object may be sharpened in another way)
             _say(p)
             r = self.recipe_of(p)
             if r is not None and p.stack is None:
