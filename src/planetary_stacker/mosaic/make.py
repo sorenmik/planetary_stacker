@@ -429,7 +429,7 @@ def _shorter(tiles, k: int, clear: float) -> str:
     ms = [s.meta.get_value("exposure_ms") for s in tiles]
     if any(not v or v <= 0 for v in ms):
         return ""
-    usual = float(np.median(ms))
+    usual = float(sorted(ms)[len(ms) // 2])  # (one that a tile really had: the median of 4 and 10 ms would be 7)
     if ms[k] >= CLOUDED / 0.9 * usual or clear < 0.7 * ms[k] / usual:  # (darker than the shorter time makes it: clouds)
         return ""
     return f"recorded with {ms[k]:g} ms instead of {usual:g} ms"
@@ -437,7 +437,7 @@ def _shorter(tiles, k: int, clear: float) -> str:
 
 def _gaps(listed: dict, numbers, placing: Placing, chosen, weight: np.ndarray, notes: list[str],
           grow: float = 1.0) -> list[PlacedTile]:
-    """Tiles of the imager's plan that have no recording, and how much of them is empty."""
+    """Tiles of the imager's plan that are not in the mosaic, and how much of them is empty."""
     left = [n for n, t in sorted(listed.items()) if n not in numbers and t.get("status") != "skipped"
             and t.get("x") is not None and t.get("y") is not None]
     done = [(listed[numbers[c]], placing.places[k]) for k, c in enumerate(chosen)
@@ -450,7 +450,7 @@ def _gaps(listed: dict, numbers, placing: Placing, chosen, weight: np.ndarray, n
     if g is None:
         return []
     w, h = done[0][1].size
-    out = []
+    out, others = [], []
     for n in left:
         x, y = grow * float(listed[n]["x"]), grow * float(listed[n]["y"])
         c = np.array([[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]])
@@ -462,10 +462,17 @@ def _gaps(listed: dict, numbers, placing: Placing, chosen, weight: np.ndarray, n
         m = m[:small.shape[0], :small.shape[1]] > 0
         full = abs(cv2.contourArea(o.astype(np.float32))) / k**2
         empty = float((m & ~small).sum() + max(0.0, full - m.sum())) / max(1.0, full)
-        out.append(PlacedTile(n, np.round(o, 1).tolist(), "missing", note=f"Not recorded: {100 * empty:.0f} % of it is empty"))
+        there = bool(listed[n].get("file"))  # (recorded, but not among those that were given)
+        out.append(PlacedTile(n, np.round(o, 1).tolist(), "missing",
+                              note=f"{'Not chosen' if there else 'Not recorded'}: {100 * empty:.0f} % of it is empty"))
+        if there:
+            others.append(str(n))
+            continue
         notes.append(f"Tile {n} is missing: {100 * empty:.0f} % of its place is empty (black), the rest is on its "
                      "neighbours." if empty > 0.005
                      else f"Tile {n} is missing, but its neighbours show all of its place.")
+    if others:
+        notes.append(f"The list has more tiles that were not chosen: {', '.join(others)}.")
     return out
 
 

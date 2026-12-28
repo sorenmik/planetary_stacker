@@ -371,6 +371,18 @@ def test_damaged_list_does_not_stop_the_mosaic(moon):
     assert sum(p.state == "placed" for p in m.placed) == 4 and any(p.state == "missing" and p.number == 3 for p in m.placed)
 
 
+def test_tiles_that_were_not_chosen_are_not_called_missing(moon):
+    t = make_trial(moon, 620, 440, missing=(2,))
+    for listed in t.hints["tiles"]:
+        listed["file"] = None if listed["status"] == "missing" else f"tile-{listed['index'] + 1}.ser"
+    m = make.join(t.tiles[:4], t.hints, PLAIN)
+    text = " ".join(m.notes)
+    assert "Tile 3 is missing" in text and text.count("missing") == 1
+    others = [p for p in m.placed if p.state == "missing" and p.number != 3]
+    assert len(others) == len(t.tiles) - 4 > 1 and all(p.note.startswith("Not chosen") for p in others)
+    assert f"more tiles that were not chosen: {', '.join(str(p.number) for p in others)}." in text
+
+
 def test_two_tiles_that_do_not_touch_go_by_the_list(goal):
     middle = [np.array(t.to_truth(234.5, 164.5)).ravel() for t in goal.true]
     far = max(range(len(middle)), key=lambda k: float(np.hypot(*(middle[k] - middle[0]))))
@@ -435,4 +447,5 @@ def test_a_shorter_exposure_is_not_called_a_cloud():
 
     assert _shorter(tiles(10.0, 2.0, 10.0), 1, 0.2) == "recorded with 2 ms instead of 10 ms"
     assert _shorter(tiles(10.0, 2.0, 10.0), 1, 0.05) == ""  # much darker than that: clouds as well
+    assert _shorter(tiles(10.0, 4.0, 10.0, 4.0), 1, 0.4) == "recorded with 4 ms instead of 10 ms"
     assert _shorter(tiles(10.0, 10.0, 10.0), 1, 0.3) == "" and _shorter(tiles(10.0, None, 10.0), 1, 0.2) == ""
