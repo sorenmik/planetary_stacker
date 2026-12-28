@@ -640,7 +640,8 @@ In the menu behind **⚙**:
 * **Save these settings as a recipe…** keeps your settings for the next recordings of this object with this telescope and
   camera. [The command line](#10-the-command-line) uses your recipes too.
 * **Back to the automatic settings** forgets your changes to this recording.
-* **Delete a recipe** is for those you saved.
+* **Delete a recipe** is for those you saved. A recipe file that is damaged, or that needs a newer version of the program, is
+  not in the list. The log names it.
 * **This is …** and **The time it was recorded…** correct what the files say.
 * **Settings…** opens the program's own settings: **Measure a recording as soon as it is chosen**, **Save the files after
   stacking**, **Open the last night at the start**, **A sound when long work is done**, **Look for a newer version once a day**,

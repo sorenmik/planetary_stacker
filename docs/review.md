@@ -15,7 +15,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W: using the window | 26 | 24 |
 | B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 2 |
-| F: sharpening, colour, the Sun | 16 | 4 |
+| F: sharpening, colour, the Sun | 16 | 5 |
 | A: animations and mosaics | 17 | 0 |
 | G: geometry, recordings and files | 12 | 0 |
 | V: the window's code | 19 | 0 |
@@ -83,7 +83,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F4 | Medium | An animation of the Sun fails when the circle of its middle picture is measured wrong | open |
 | F5 | Medium | The copied line "The same picture again" gives another picture for Venus, Uranus and Jupiter when a control stands where the program's default is | open |
 | F6 | Medium | Copied settings leave out **Sharpness** and **Blur** under **By hand**, although the picture depends on them | open |
-| F7 | Medium | One damaged recipe file can make all recipes unusable, and the window's list of recipes with them | open |
+| F7 | Medium | One damaged recipe file can make all recipes unusable, and the window's list of recipes with them | done |
 | F8 | Medium | On the Sun a typed **Blur** means something else than the one that is shown | open |
 | F9 | Medium | The copied **White point** is wrong when **Black point** is automatic and **White point** was typed | open |
 | F10 | Low | A saved file says that the trained network took noise out also when it did not | open |

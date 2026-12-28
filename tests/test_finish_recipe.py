@@ -1,3 +1,9 @@
+import json
+
+import pytest
+
+from planetary_stacker import cli
+from planetary_stacker.finish import recipe as recipe_
 from planetary_stacker.finish.recipe import Recipe, Store, Undo, built_in, built_ins
 from planetary_stacker.model import FinishSettings, StackSettings
 
@@ -36,6 +42,28 @@ def test_recipes_with_nearly_the_same_name_keep_their_own_files(tmp_path):
     assert len(store.all()) == 6 and store.get("mars").finish.strength == 0.9 and store.get("Mars").finish.strength == 0.2
     path.rename(tmp_path / "from a friend.json")  # a recipe's file may have any name
     assert store.delete("mars") and not store.delete("mars") and store.get("Mars") and len(store.all()) == 5
+
+
+def test_a_damaged_recipe_does_not_take_the_others_with_it(tmp_path, caplog):
+    store = Store(tmp_path)
+    store.save(Recipe("Mine", "jupiter", finish=FinishSettings(saturation=1.9)))
+    bad = ["[]", "null", "5", "", "{", '{"name": "x", "version": "3"}', '{"name": "x", "object": 5}', '{"stack": null}',
+           '{"finish": "abc"}', '{"finish": {"strength": "a lot"}}', '{"finish": {"layers": [[1, 0]]}}',
+           '{"finish": {"balance": [1, "a", 1]}}', '{"version": 9, "finish": {"sun_colour": "blue"}}',
+           '{"version": 9, "finish": {"method": "new"}}']
+    for i, text in enumerate(bad):
+        (tmp_path / f"bad {i}.json").write_text(text, encoding="utf-8")
+        with pytest.raises((ValueError, TypeError)):
+            recipe_.read(tmp_path / f"bad {i}.json")
+    assert [r.name for r in store.all()] == ["Mine"] and store.best("jupiter").name == "Mine"
+    assert len([m for m in caplog.messages if "is left out" in m]) == len(bad)  # each is said once
+    good = {"version": 9, "name": "Newer", "finish": {"strength": 1, "something_new": [3]}, "stack": {"percent": 20}}
+    (tmp_path / "good.json").write_text(json.dumps(good), encoding="utf-8-sig")
+    assert store.get("Newer").finish.strength == 1 and store.get("Newer").stack.percent == 20
+    for (owner, name), words in cli.WORDS.items():  # the same words as on the command line
+        assert owner == "Options" or set(recipe_.WORDS[name]) - {None} == set(words)
+    assert all(recipe_._check(r.finish.to_json(), FinishSettings) is None and recipe_._check(r.stack.to_json(), StackSettings) is None
+               for r in built_ins())
 
 
 def test_the_best_recipe_for_object_telescope_and_camera(tmp_path):

@@ -7,15 +7,24 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, get_type_hints
+
+import numpy as np
 
 from ..model import FinishSettings, StackSettings
 
+log = logging.getLogger(__name__)
 
 VERSION = 2  # of the user's recipe files. 2: long recordings are stacked in pieces ("auto")
+# what a setting in a file can be, where its kind alone does not say it (model.py). A newer version may know more words
+WORDS = {"colour": ("auto", "debayer", "raw"), "derotate": ("auto", "off", "frames"),
+         "method": ("wiener", "richardson-lucy", "none"), "sun_light": (None, "halpha", "white"),
+         "sun_colour": ("auto", "none", "gold", "red", "yellow")}
+SHAPES = {"layers": (6, 2), "balance": (3,)}
 
 
 @dataclass
@@ -86,16 +95,34 @@ def built_ins() -> list[Recipe]:
     return [copy.deepcopy(r) for r in _BUILT_IN.values()]
 
 
-def _same(a: str | None, b: str | None) -> bool:
-    return bool(a) and bool(b) and a.strip().lower() == b.strip().lower()
+def _check(d: Any, cls: type) -> None:
+    """ValueError when a setting in `d` is something it cannot be. Names that are not known are fine: they are left out."""
+    if not isinstance(d, dict):
+        raise ValueError(f"{d!r} is not a set of settings")
+    for name, kind in get_type_hints(cls).items():
+        v = d.get(name, getattr(cls, name))
+        if type(v) is int and isinstance(0.0, kind):
+            v = float(v)  # (2 is written for 2.0 too)
+        if (not isinstance(v, kind) or v not in WORDS.get(name, (v,))
+                or v is not None and name in SHAPES and np.asarray(v, float).shape != SHAPES[name]):
+            raise ValueError(f"{name} cannot be {v!r}")
 
 
 def read(path: str | Path) -> Recipe:
-    """A recipe that was saved, also by an older version. Something else is a ValueError, TypeError or AttributeError."""
-    d = json.loads(Path(path).read_text(encoding="utf-8"))
-    if d.get("version", 1) < VERSION and (d.get("stack") or {}).get("derotate") == "off":
+    """The recipe in a file, of this version or an older one. ValueError or TypeError: the file is damaged, or it holds
+    something that only a newer version knows."""
+    d = json.loads(Path(path).read_text(encoding="utf-8-sig"))  # (some editors put a mark before the text)
+    if not isinstance(d, dict) or not all(isinstance(d.get(k), str | None) for k in ("name", "object", "telescope", "camera")):
+        raise ValueError("this is not a recipe")
+    if d.get("version", 1) < VERSION and isinstance(d.get("stack"), dict) and d["stack"].get("derotate") == "off":
         d["stack"]["derotate"] = "auto"  # (there was no "auto" when it was saved, and "off" was the usual)
+    _check(d.get("stack", {}), StackSettings)
+    _check(d.get("finish", {}), FinishSettings)
     return Recipe.from_json(d)
+
+
+def _same(a: str | None, b: str | None) -> bool:
+    return bool(a) and bool(b) and a.strip().lower() == b.strip().lower()
 
 
 class Store:
@@ -103,15 +130,18 @@ class Store:
 
     def __init__(self, folder: str | Path) -> None:
         self.folder = Path(folder)
+        self._told: set[Path] = set()  # files that were left out, each said once
 
     def _files(self) -> list[tuple[Path, Recipe]]:
-        """Every recipe with its file. Files that cannot be read are left out."""
+        """Every recipe with its file. Files that cannot be read are left out, and the log says so."""
         out = []
         for p in sorted(self.folder.glob("*.json")) if self.folder.is_dir() else ():
             try:
                 out.append((p, read(p)))
-            except (OSError, ValueError, TypeError):
-                continue
+            except (OSError, ValueError, TypeError) as e:
+                if p not in self._told:
+                    self._told.add(p)
+                    log.warning("The recipe %s is left out: %s", p.name, e)
         return out
 
     def _path(self, name: str) -> Path:
