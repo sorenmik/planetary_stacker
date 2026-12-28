@@ -275,6 +275,27 @@ def test_light_that_glows_out_on_one_side_does_not_move_a_colour(jupiter):
     assert math.hypot(*by_limb) > 0.8 and math.hypot(*found) < 0.5 * math.hypot(*by_limb)
 
 
+def test_a_colour_that_is_missing_is_left_as_it_is(jupiter):
+    truth, outline, stack, f = jupiter
+    lit = f.prepared()["lit"]
+    grown = cv2.dilate(lit.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+    noise = stack.half_a - cv2.GaussianBlur(stack.half_a, (0, 0), 1.0)
+
+    def with_blue(part: float) -> tuple[Finisher, np.ndarray]:
+        some = [np.dstack([v[..., :2], (v[..., 2] - stack.black) * part + stack.black + k * noise[..., 2]])
+                for v, k in ((stack.image, 0), (stack.half_a, 1), (stack.half_b, -1))]
+        g = Finisher(replace(stack, image=some[0], half_a=some[1], half_b=some[2]))
+        return g, g.finish(FinishSettings()).image
+
+    g, img = with_blue(0.0)
+    used, info = g.linear(FinishSettings())[1:]
+    assert used.balance[2] == 1.0 and max(used.balance[:2]) < 5 and "left as it is" in info["balance_from"]
+    assert img[~grown].max() < 0.05 and img[..., 2][lit].mean() < 0.1  # (the sky was as blue as the planet)
+    weak = with_blue(0.1)[1]  # weak, but there: balanced as ever
+    assert np.abs(weak[lit].mean(axis=0) - f.finish(FinishSettings()).image[lit].mean(axis=0)).max() < 0.03
+    assert colour.balance([1.0, 0.0, 0.0], None)[0] == [1.0, 1.0, 1.0]
+
+
 def test_six_versions_to_choose_from(jupiter):
     truth, outline, stack, f = jupiter
     for what in ("sharpness", "noise", "contrast", "colour"):

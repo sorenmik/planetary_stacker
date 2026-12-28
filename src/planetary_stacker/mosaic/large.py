@@ -153,16 +153,17 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
     sky = light.sky_level(whole, _lit(stack.image, coarse, on, whole.mean(axis=2)))
     black = sky if sky is not None else np.broadcast_to(np.asarray(stack.black, np.float32).ravel(), (nc,))
     asked, bal_from = s, None
-    if nc == 3 and s.balance is None:
-        bright = disk.lit_mask((whole - black).mean(axis=2))[0]
-        means = np.array([float((whole[..., c] - black[c])[bright].sum()) for c in range(nc)])
-        bal, bal_from = colour_.balance(means, stack.meta.get_value("object"))
-        asked = replace(s, balance=bal)
     piece = best_piece(stack, on=on)
     here = on[piece]
     cut = replace(stack, image=filled(stack.image[piece], here), half_a=filled(stack.half_a[piece], here),
                   half_b=filled(stack.half_b[piece], here),
                   weight=np.where(here, stack.weight[piece], 0).astype(np.float32), outline=None)
+    if nc == 3 and s.balance is None:
+        bright = disk.lit_mask((whole - black).mean(axis=2))[0]
+        means = np.array([float((whole[..., c] - black[c])[bright].sum()) for c in range(nc)])
+        noise = 0.5 * (cut.half_a - cut.half_b)[here].std(axis=0) * bright.sum()
+        bal, bal_from = colour_.balance(means, stack.meta.get_value("object"), noise)
+        asked = replace(s, balance=bal)
     one = f_.Finisher(cut)
     _, used, info = one.linear(asked, job.part(0.0, 0.1))
     if bal_from is not None:

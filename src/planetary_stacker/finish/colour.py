@@ -50,17 +50,22 @@ def disk_colour(obj: str | None) -> tuple[float, float, float] | None:
     return DISK_COLOUR.get((obj or "").strip().lower())
 
 
-def balance(means: np.ndarray, obj: str | None) -> tuple[list[float], str]:
+def balance(means: np.ndarray, obj: str | None, noise: np.ndarray | float = 0.0) -> tuple[list[float], str]:
     """Factors for red, green and blue that give the object's light (means: its red, green, blue added up over the lit part,
     sky taken out) the object's known colour; and where the aim came from. The brightness stays about the same.
-    An unknown object: the average becomes grey ("grey world"), the best guess without knowledge."""
+    An unknown object: the average becomes grey ("grey world"), the best guess without knowledge.
+    noise: what the noise of a pixel would add up to in the same way. A colour that is far weaker than the others and has less
+    light than noise (a red filter before a colour camera) is left as it is: made as bright as it should be, only its noise
+    would be seen, all over the sky too."""
     target = disk_colour(obj)
     source = "the object's known colour" if target else "the average is taken as grey"
     t = np.array(target or (1.0, 1.0, 1.0), np.float64)
-    m = np.maximum(np.asarray(means, np.float64), 1e-12)
-    f = t / m
+    m = np.asarray(means, np.float64)
+    lost = (m <= noise) & (m < 0.1 * m.max())
+    m = np.where(lost, 0.0, np.maximum(m, 1e-12))
+    f = np.where(lost, 0.0, t / np.maximum(m, 1e-12))
     f = f / float(np.dot(f * m, LUMA) / np.dot(m, LUMA))  # the luminance of the disk stays
-    return [float(v) for v in f], source
+    return [float(v) for v in np.where(lost, 1.0, f)], source + ("; a colour without light is left as it is" if lost.any() else "")
 
 
 def saturate(img: np.ndarray, amount: float) -> np.ndarray:

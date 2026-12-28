@@ -288,6 +288,7 @@ class Finisher:
         p["img"], p["a"], p["b"] = img, a, b
         p["certainty"] = detail_.certainty(ra.mean(axis=2), rb.mean(axis=2), window, d.detail_px)
         p["means"] = np.array([float(img[..., c][lit].sum()) for c in range(nc)])
+        p["means_noise"] = np.array([0.5 * float((a[..., c][lit] - b[..., c][lit]).std()) * lit.sum() for c in range(nc)])
         # where sharpening is done: the object and a little around it, not the empty sky (it holds only noise)
         grow = int(max(4, 2 * guess))
         near = cv2.dilate(lit.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
@@ -600,7 +601,7 @@ class Finisher:
             if s.balance is not None:
                 bal, bal_from = [float(v) for v in s.balance], "typed in"
             else:
-                bal, bal_from = colour_.balance(p["means"], self.stack.meta.get_value("object"))
+                bal, bal_from = colour_.balance(p["means"], self.stack.meta.get_value("object"), p["means_noise"])
         else:
             bal, bal_from = [1.0], "one colour"
         balv = np.array(bal, np.float32)
