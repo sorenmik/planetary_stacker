@@ -50,9 +50,10 @@ class AlignTab(Tab):
         c.add(self.about)
 
         c = self.card("RGB alignment")
-        self.colours = check("Align red and blue to green",
+        self.colours = check("Align red and blue in every frame",
                              "Low in the sky the air splits the light like a prism: red and blue are shifted. This puts them "
-                             "back.", True, lambda on: self.session.change("RGB alignment", stack={"align_colours": on}))
+                             "back on green before the frames are added up. The Colour tab does the same with the finished "
+                             "stack, for what is left.", True, lambda on: self.session.change("RGB alignment", stack={"align_colours": on}))
         c.add(self.colours)
 
     def refresh(self) -> None:

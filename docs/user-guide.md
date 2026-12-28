@@ -194,7 +194,8 @@ The air bends the picture, each place differently. So the picture is aligned in 
 * **Alignment patches**: **Patches** tells how many were placed, **Size** how wide they are. With **Each patch picks its own
   best frames** every place is made from the frames that were sharp there. Switch it off when clouds passed. **Show the patches
   on the picture** (key O) colours them: green where many frames were sharp, red where few were.
-* **RGB alignment**: **Align red and blue to green** takes away colour fringes from the air (atmospheric dispersion).
+* **RGB alignment**: **Align red and blue in every frame** takes away colour fringes from the air (atmospheric dispersion)
+  before the frames are added up. The **Colour** tab does it once more with the finished stack.
 
 ### Stack
 
@@ -465,7 +466,8 @@ Even steps in the smooth parts of the planet, like the skins of an onion, or a n
 
 ### Colour fringes: red on one side, blue on the other
 
-* The air does this when the planet is low. See that **Align red and blue to green** is on (**Align** and **Colour** tab).
+* The air does this when the planet is low. See that **Align red and blue in every frame** is on (**Align** tab), and **Align red
+  and blue to green** (**Colour** tab).
 * What is left is a smear inside each colour, blue the most. See that **Correct dispersion within each colour** is on
   (**Colour** tab). It takes out much of it, but not all: what the smear has wiped out is gone. An atmospheric dispersion
   corrector in front of the camera prevents it.

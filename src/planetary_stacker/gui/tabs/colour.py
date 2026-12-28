@@ -36,7 +36,8 @@ class ColourTab(Tab):
             c.field(name, row(s, s.number(), stretch=(1, 0)))
         self.fringes = check("Align red and blue to green",
                              "Low in the sky the air splits the light like a prism: one edge of the planet gets a red rim, "
-                             "the other a blue one. This puts the colours back on each other.", True,
+                             "the other a blue one. This puts the colours of the finished stack back on each other. The Align "
+                             "tab does it in every frame.", True,
                              lambda on: self.session.change("RGB alignment", finish={"align_colours": on}))
         c.add(self.fringes)
         self.smear = check("Correct dispersion within each colour",
