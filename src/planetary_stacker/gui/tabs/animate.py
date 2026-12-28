@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 from dataclasses import replace
 
+from planetary_imager.bodies.info import fmt_duration
 from PySide6.QtWidgets import QGridLayout, QSpinBox
 
 from .. import backend
@@ -14,6 +15,7 @@ from .base import Shown, Tab
 SIZES = (("As large as the pictures", 0), ("At most 1080 px", 1080), ("At most 720 px", 720), ("At most 480 px", 480))
 ENDS = (("There and back", "back"), ("Begin again", "again"), ("Pause, then begin again", "pause"))
 EACH = (("One recording", 1), ("3 recordings", 3), ("5 recordings", 5))
+FROM = (("Several recordings", False), ("One long recording", True))
 TEXTS = (("time", "Date and time (UTC)", "When each picture was taken."), ("meridian", "Central meridian",
                                                                           "The longitude in the middle of the disk."),
          ("moons", "Moons' names", "The names of the moons in the picture."), ("telescope", "Telescope and camera",
@@ -22,20 +24,33 @@ TEXTS = (("time", "Date and time (UTC)", "When each picture was taken."), ("meri
 
 class AnimateTab(Tab):
     title = "Animate"
-    tab_tip = "Play the recordings of a night one after the other, and save them as a film."
+    tab_tip = "Play the recordings of a night one after the other, or the pieces of a long one, and save them as a film."
 
     def build(self) -> None:
         s = self.settings
+        self._one, self._one_for = None, ()  # what the user chose at "From", and for which recordings; None: found by itself
         c = self.card("Pictures")
+        self.source = combo(FROM, "Several recordings: the chosen ones, or all of this object. Each gives one picture.\nOne "
+                                  "long recording: the one in the picture is cut into pieces, and each gives one picture.",
+                            self._from)
+        c.field("From", self.source)
         self.what = note("", muted=False)
-        c.field("From", self.what)
+        c.add(self.what)
+        self.piece_s = self._spin(5, 600, s.anim_piece,
+                                  "How long each piece is. Longer pieces have less noise. In too long ones the planet's "
+                                  "rotation smears the detail (Quality tab: rotation limit).", "anim_piece")
+        self.every_s = self._spin(5, 600, s.anim_every,
+                                  "So long after the start of one piece the next one starts. Less than the length of a piece: "
+                                  "they overlap. That gives more pictures, and takes longer.", "anim_every")
+        rows = (("Pieces of", self.piece_s, small("seconds")), ("One every", self.every_s, small("seconds")))
+        self.piece_row = [w for label, box, unit in rows for w in (c.field(label, box, unit), box, unit)]
         self.between = self._spin(0, 20, s.anim_between,
-                                  "Pictures made between each two recordings, so that the film runs smoothly. The planet is "
-                                  "turned to each moment; nothing is faded.", "anim_between")
+                                  "Pictures made between each two recordings or pieces, so that the film runs smoothly. The "
+                                  "planet is turned to each moment; nothing is faded.", "anim_between")
         self.between_note = small("pictures, by the rotation")
         self.between_label = c.field("In between", self.between, self.between_note)
-        self.each = combo(EACH, "Each picture of the film can be made of several neighbouring recordings, derotated and added "
-                                "up: less noise.",
+        self.each = combo(EACH, "Each picture of the film can be made of several neighbouring recordings or pieces, derotated "
+                                "and added up: less noise.",
                           lambda v: self._set("anim_each", v))
         self.each_note = small()
         self.each_label = c.field("Each made of", self.each, self.each_note)
@@ -74,8 +89,8 @@ class AnimateTab(Tab):
         c.add(g)
 
         c = self.card("Do it")
-        self.make_b = button("▶ Put it together", "Make all pictures of the film and play it here. Recordings that are not "
-                                                  "stacked yet are stacked first.",
+        self.make_b = button("▶ Put it together", "Make all pictures of the film and play it here. Recordings and pieces "
+                                                  "that are not stacked yet are stacked first.",
                              self.make, main=True)
         self.make_note = small()
         c.add(self.make_b, self.make_note, stretch=(0, 1))
@@ -130,8 +145,32 @@ class AnimateTab(Tab):
             some = self.session.same_object()
         return [p for p in some if p.time is not None]
 
+    def _chosen(self) -> tuple:
+        """For which recordings the choice at "From" was made: another night, or others dragged over, and it is found anew."""
+        some = [p.key for p in self.session.chosen_pieces()]
+        return tuple(self.session.opened), self.session.span, tuple(some) if len(some) > 1 else ()
+
+    def _from(self, one: bool) -> None:
+        self._one, self._one_for = one, self._chosen()
+        self.refresh()
+        self.win._show_line()
+
+    def _long(self):
+        """The one recording that is cut into pieces; None: the film is made of several."""
+        p = self.session.current
+        if p is None or p.kind != "recording" or p.path is None or p.info is None:
+            return None
+        one = self._one if self._one is not None and self._one_for == self._chosen() else None
+        if one is None:
+            one = len(self._pieces()) < 2
+        return p if one else None
+
     def make(self) -> None:
-        self.session.animate(self._pieces())
+        one = self._long()
+        if one is not None:
+            self.session.animate_one(one)
+        else:
+            self.session.animate(self._pieces())
 
     def save(self, format_: str = "") -> None:
         self.session.save_animation(format_ or self.settings.anim_format)
@@ -140,7 +179,8 @@ class AnimateTab(Tab):
         film = self.session.film
         if film is not None and film.saved:
             return film.saved[-1].parent
-        some = self._pieces()
+        one = self._long()
+        some = self._pieces() if one is None else [one]
         if not some or some[0].path is None:
             return None
         return backend.results_folder(some[0].path, self.settings, self.session.night)
@@ -172,17 +212,28 @@ class AnimateTab(Tab):
             player.show_up(True)
 
     def refresh(self) -> None:
-        s, some, film = self.settings, self._pieces(), self.session.film
+        s, some, film, one = self.settings, self._pieces(), self.session.film, self._long()
         n = len(some)
         first, last = (min(p.time for p in some), max(p.time for p in some)) if some else (None, None)
-        self.what.setText(f"<b>{n} recordings, {backend.hm(first)} – {backend.hm(last)}</b> <span style='color:#8a8a8a'>(drag "
-                          f"on the timeline)</span>" if n > 1 else
-                          "Drag over at least two recordings on the timeline.")
+        if one is not None:
+            some, first, (n, why) = [one], one.time, backend.pieces_in_film(one.info, s)
+            if first is None:
+                n, why = 1, "It is not known when this recording was made. Type it in: ⚙ above."
+            self.what.setText(why or self._about(one, n))
+        else:
+            self.what.setText(f"<b>{n} recordings, {backend.hm(first)} – {backend.hm(last)}</b> <span style='color:#8a8a8a'>"
+                              f"(drag on the timeline)</span>" if n > 1 else
+                              "Drag over at least two recordings on the timeline, or choose “One long recording”.")
+        pick(self.source, one is not None)
+        for w in self.piece_row:
+            w.setEnabled(one is not None)
         planet = backend.turns(some[0].object if some else None)
         for w in (self.between_label, self.between, self.between_note, self.each_label, self.each, self.each_note, self.hold):
             w.setEnabled(planet)
         for key, w in self.texts.items():  # (date and time can be chosen on the Batch tab too)
             tick(w, key in s.anim_text)
+        for k, (text, _) in enumerate(EACH):
+            self.each.setItemText(k, text if one is None else text.replace("recording", "piece"))
         pick(self.each, s.anim_each)
         self.each_note.setText(f"up to {s.anim_each ** 0.5:.1f}× less noise" if s.anim_each > 1 else "")
         pick(self.end, s.anim_end)
@@ -191,14 +242,18 @@ class AnimateTab(Tab):
         self.format_note.setText(next((f.note for f in backend.animation_formats() if f.key == self.format.currentData()), ""))
         count = len(film.pictures) if film is not None else backend.film_length(n, s.anim_between if planet else 0)
         seconds = max(0, count - 1) / max(1, s.anim_fps)
-        real = (last - first) / seconds if n > 1 and seconds else 0
+        span = (n - 1) * s.anim_every if one is not None else last - first if n > 1 else 0
+        real = span / seconds if n > 1 and seconds else 0
         self.fps_note.setText(f"a second: {seconds:.1f} s" + (f", {real:,.0f}× faster" if real else ""))
         busy = self.session.work.busy("animate")
         lost = {p.key for p in some if s.anim_fill and backend.lost(p.info)}  # (these are filled in, not stacked)
         todo = sum(p.stack is None and not p.finished_files and p.key not in lost for p in some)
+        if one is not None:
+            todo = 0 if self.session.is_cut(one) else n
         self.make_b.setEnabled(n > 1 and not busy)
         self.make_b.setText("▶ Put it together again" if film is not None else "▶ Put it together")
-        self.make_note.setText(f"{todo} of {n} are stacked first" if todo and n > 1 and not busy else "")
+        self.make_note.setText("" if not todo or n < 2 or busy else f"{n} pieces are stacked first" if one is not None else
+                               f"{todo} of {n} are stacked first")
         for b in (self.save_b, self.pictures_b):
             b.setEnabled(film is not None and not busy and not self.session.work.busy("save film"))
         notes = list(film.notes) if film is not None else []
@@ -218,6 +273,13 @@ class AnimateTab(Tab):
         if self.win.tab is self:
             self._play_state()
 
+    @staticmethod
+    def _about(p, n: int) -> str:
+        """In words: the one recording, and into what it is cut."""
+        a, b = (backend.hm(p.time + k * p.info.seconds / 2) for k in (-1, 1))
+        return (f"<b>{n} pieces, {a} – {b}</b> <span style='color:#8a8a8a'>(the recording in the picture, "
+                f"{fmt_duration(p.info.seconds)})</span>")
+
     def _other_pictures(self, film) -> bool:
         """The tab asks for other pictures than the film has: what is saved would not be what the tab says."""
         old = getattr(film.of, "settings", None)
@@ -225,6 +287,8 @@ class AnimateTab(Tab):
             return False
         try:
             now = backend.film_settings(self.settings)
+            if not getattr(film, "cut", False):  # (it has no pieces)
+                now = replace(now, piece=old.piece, every=old.every)
             return replace(now, fps=old.fps, end=old.end, format=old.format) != old
         except (backend.PlainError, TypeError, ValueError):
             return False

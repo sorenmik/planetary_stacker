@@ -375,6 +375,70 @@ def test_several_recordings_derotated_and_animated(app, window, night):
     assert len(list((night / "stacked").glob("*-animation.webp"))) == 1
 
 
+def test_one_long_recording_becomes_a_film(app, tmp_path, monkeypatch):
+    """The only recording of its object, and long: cut into pieces without asking. The pieces are stacked once."""
+    from planetary_stacker.core import stacker
+    from planetary_stacker.gui.trial import small_night
+    folder = tmp_path / "2026-12-26"
+    small_night(folder, recordings=1, frames=250, seconds=300.0, size=(100, 112))
+    real, stacked = stacker.stack_recording, []
+    monkeypatch.setattr(stacker, "stack_recording", lambda rec, *a, **k: stacked.append(rec.n) or real(rec, *a, **k))
+    w = make(app, measure_at_once=False, anim_between=1, anim_end="again")
+    s, tab = w.session, w.animate
+    try:
+        w.open_paths([str(folder)])
+        assert pump(app, 1, lambda: s.current is not None and w.work.idle())
+        w.show_tab(tab)
+        assert tab.source.currentData() is True and "5 pieces" in tab.what.text() and "4 min 59 s" in tab.what.text()
+        assert tab.piece_s.isEnabled() and tab.make_b.isEnabled() and "5 pieces are stacked first" in tab.make_note.fullText()
+        assert tab.each.itemText(1) == "3 pieces"
+        tab.make()
+        assert pump(app, 1, lambda: s.film is not None and w.work.idle()), w.log.toPlainText()
+        assert len(s.film.pictures) == 9 and len(stacked) == 5 and w.player.isVisible()
+        kept = Path(s.cut.folder.name)
+        # another setting of the pictures: the stacks are there already
+        tab.texts["moons"].click()
+        assert "Some settings have changed" in tab.result.text() and not tab.make_note.fullText()
+        old = s.film
+        tab.make()
+        assert pump(app, 1, lambda: s.film is not old and w.work.idle()), w.log.toPlainText()
+        assert len(stacked) == 5 and "moons" in s.film.of.settings.text
+        tab.save("webp")
+        assert ready(app, w)
+        film = [t for t in s.made_things() if t.kind == "film"]
+        assert len(film) == 1 and film[0].lines[0].startswith("From one recording, cut into 5 pieces")
+        # longer pieces than the recording: said, and it can be put right
+        tab.piece_s.setValue(600)
+        assert tab.source.currentData() is True and "too short" in tab.what.text() and not tab.make_b.isEnabled()
+        assert tab.piece_s.isEnabled()
+        # other pieces: stacked anew, and the old ones go
+        tab.piece_s.setValue(100), tab.every_s.setValue(100)
+        assert "3 pieces" in tab.what.text() and "3 pieces are stacked first" in tab.make_note.fullText()
+        old = s.film
+        tab.make()
+        assert pump(app, 1, lambda: s.film is not old and w.work.idle()), w.log.toPlainText()
+        assert len(stacked) == 8 and not kept.exists()
+        kept = Path(s.cut.folder.name)
+    finally:
+        gone(app, w)
+    assert not kept.exists()
+
+
+def test_one_or_several_recordings_for_the_film(app, window):
+    w, s, tab = window, window.session, window.animate
+    w.show_tab(tab)
+    assert tab.source.currentData() is False and "4 recordings" in tab.what.text() and not tab.piece_s.isEnabled()
+    tab.source.setCurrentIndex(1)  # these are 40 s long
+    assert "too short to be cut into pieces of 60 s" in tab.what.text() and not tab.make_b.isEnabled()
+    w.settings.anim_piece = w.settings.anim_every = 10
+    tab.refresh()
+    assert "too few for pieces of 10 s" in tab.what.text() and not tab.make_b.isEnabled()  # (40 frames in all)
+    s.show(s.order[1])
+    assert tab.source.currentData() is True  # (it stays while one is looked at after the other)
+    s.choose(s.order[:3])  # dragged over several: these are meant
+    assert tab.source.currentData() is False and "3 recordings" in tab.what.text() and tab.make_b.isEnabled()
+
+
 def test_a_recipe_of_ones_own(app, window):
     w, s = window, window.session
     s.change("Strength of the colours", finish={"saturation": 1.7})

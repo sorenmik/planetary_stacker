@@ -94,7 +94,7 @@ class AnimationSettings:
         return cls(fps=w.anim_fps, between=w.anim_between, each=w.anim_each, end=w.anim_end,
                    up="north" if w.anim_hold else "recorded", steady=w.anim_hold, size=w.anim_size, same_look=w.anim_same,
                    even_light=w.anim_even, leave_out=w.anim_fill, fill_gaps=w.anim_fill, text=list(w.anim_text),
-                   format=w.anim_format)
+                   format=w.anim_format, piece=getattr(w, "anim_piece", cls.piece), every=getattr(w, "anim_every", cls.every))
 
     def check(self) -> None:
         """ValueError with a sentence for the user when something cannot be."""
@@ -832,7 +832,7 @@ def animate_projects(files: Sequence[str | Path], settings: AnimationSettings | 
     """The animation of these .stacker files (pictures made earlier). Recordings may be among them: a long one is cut into
     overlapping pieces, which are stacked first. Returns the file; what each picture was made of is in the .json beside it."""
     from ..io.ready import UNTESTED, is_ready
-    from ..pipeline import PROJECT
+    from ..pipeline import PROJECT, recipe_for
     from .pieces import VIDEOS, stack_pieces
     s, job = settings or AnimationSettings(), job or Job()
     s.check()
@@ -844,12 +844,14 @@ def animate_projects(files: Sequence[str | Path], settings: AnimationSettings | 
                              f"programs (.tif, .png, .fits)")
     given: list = [f for f in files if f not in videos]
     share = 0.75 if videos else 0.0
-    look = None
+    look, notes = None, []
     with tempfile.TemporaryDirectory(prefix="pieces") as pieces:
         if videos:
-            stacks, look = stack_pieces(videos, s, Path(pieces), job.part(0.0, share))
-            given += stacks
+            look = recipe_for(videos[0]).finish
+            cut = stack_pieces(videos, s, Path(pieces), job.part(0.0, share))
+            given, notes = given + cut.items(look), cut.notes
         with make_frames(given, s, job.part(share, share + 0.4 * (1 - share)), look) as frames:
+            frames.notes[:0] = notes
             if any(is_ready(f) for f in files):
                 frames.notes.append(UNTESTED)
             folder = Path(out_dir) if out_dir else _beside(files[0])

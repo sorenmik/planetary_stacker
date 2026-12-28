@@ -5,8 +5,9 @@ seeing evens out, and every piece still has frames enough to choose the sharp on
 are taken as one recording, so that the pieces go across from one to the next."""
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -14,21 +15,28 @@ import numpy as np
 from ..io.parts import Part
 from ..io.recording import Recording, RecordingError
 from ..jobs import Job
-from ..model import Stack
+from ..model import Stack, StackSettings
+
+log = logging.getLogger(__name__)
 
 VIDEOS = (".ser", ".avi")
 FEWEST = 30  # frames in a piece
 
 
+def count_of(seconds: float, piece: float, every: float) -> int:
+    """How many pieces a recording of this length gives; 1: it is too short to be cut."""
+    return max(1, int((seconds - piece) / max(every, 0.1) + 0.5) + 1)
+
+
 def cut(rec: Recording, piece: float, every: float) -> list[Part]:
-    """The recording in pieces of `piece` seconds, a new one every `every` seconds. Shorter than one piece and a half: whole."""
+    """The recording in pieces of `piece` seconds, a new one every `every` seconds or nearly so: the last ends where the
+    recording ends."""
     if rec.times is None or rec.n < 2:
         raise RecordingError(f"{rec.path.name} has no frame times, so it cannot be cut into pieces")
     t = np.maximum.accumulate(np.asarray(rec.times, np.float64))
     span = float(t[-1] - t[0])
-    if span < piece + 0.5 * every:
+    if (count := count_of(span, piece, every)) < 2:
         return [Part(rec, 0, rec.n)]
-    count = int((span - piece) / every + 1e-6) + 1
     # so that the first starts at the start and the last ends at the end
     starts = t[0] + np.linspace(0.0, span - piece, count)
     out = [Part(rec, int(np.searchsorted(t, a, "left")), int(np.searchsorted(t, a + piece, "right"))) for a in starts]
@@ -81,35 +89,69 @@ def join(recs: Sequence[Recording], longest_gap: float) -> list[Recording]:
     return [g[0] if len(g) == 1 else Joined(g) for g in groups] + [r for r in recs if r.times is None]
 
 
-def stack_pieces(files: Sequence[Path], settings, folder: Path, job: Job | None = None):
-    """(items, look): the stacks of all the pieces of these recordings, as make.Item, and how to finish them. The stacks are
-    kept in `folder` (a temporary one), as together they may be larger than the memory. settings: make.AnimationSettings.
+@dataclass
+class Cut:
+    """The stacks of the pieces, in files: together they may be larger than the memory."""
 
-    The recipe is the one for the object; how many frames are used is found on the first piece and then kept."""
+    names: list[str] = field(default_factory=list)
+    files: list[Path] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # plain sentences for the user
+
+    def items(self, finish) -> list:
+        """For make.make_frames: each stack is read when it is needed, and finished like this."""
+        from .make import Item
+        return [Item(n, lambda f=f: (Stack.load(f), None, finish)) for n, f in zip(self.names, self.files)]
+
+
+def stack_pieces(files: Sequence[Path], settings, folder: Path, job: Job | None = None, choice: StackSettings | None = None,
+                 known: dict | None = None) -> Cut:
+    """All the pieces of these recordings, stacked. The stacks are kept in `folder`, a temporary one.
+
+    settings: make.AnimationSettings. choice: how they are stacked (None: as the recipe for the object says); how many frames
+    are used is found on the first piece and then kept. known: what the files do not say, as for pipeline.stack_file."""
     from ..core.stacker import stack_recording
+    from ..io.calibrate import find_calibration
     from ..io.recording import open_recording
-    from ..pipeline import place, recipe_for
-    from .make import Item
-    job, items = job or Job(), []
-    recs = [open_recording(f) for f in files]
+    from ..pipeline import place, recipe_for, tell
+    job, out, recs = job or Job(), Cut(), []
     try:
-        recipe = recipe_for(files[0])
-        choice = recipe.stack
+        for f in files:
+            recs.append(open_recording(f))
+            tell(recs[-1], known or {})
+        choice = replace(choice or recipe_for(files[0]).stack, derotate="off")
         parts = []
         for r in join(recs, 0.25 * settings.piece):
             alone = len(files) > 1 and r.times is None  # several without times: one picture of each
-            parts += [Part(r, 0, r.n)] if alone else cut(r, settings.piece, settings.every)
-        for k, p in enumerate(parts):
+            flat_dark, why = find_calibration(r.path, flat=choice.use_flat, dark=choice.use_dark)
+            out.notes += [n for n in why if n not in out.notes]
+            some = [Part(r, 0, r.n)] if alone else cut(r, settings.piece, settings.every)
+            parts += [(p, flat_dark) for p in some]
+        empty, unplaced = 0, []
+        for k, (p, flat_dark) in enumerate(parts):
             now = job.part(k / len(parts), (k + 1) / len(parts))
             now.step(0.0, f"Stacking piece {k + 1} of {len(parts)}")
-            st = stack_recording(p, choice, now)
+            try:
+                st = stack_recording(p, choice, now, calibration=flat_dark)
+            except ValueError as e:  # (clouds all through it: no frame can be used)
+                if len(parts) == 1:
+                    raise
+                log.info("%s, piece %d: %s", p.path.name, k + 1, e)
+                empty += 1
+                continue
             if choice.percent is None and st.settings.percent:
                 choice = replace(choice, percent=st.settings.percent)
             place(st)
-            name = f"{p.path.stem} +{p.times[0] - p.whole.times[0]:.0f} s" if p.times is not None else p.path.stem
-            file = st.save(folder / f"{k:05d}.npz")
-            items.append(Item(name, lambda file=file: (Stack.load(file), None, recipe.finish)))
+            if st.outline is None:
+                unplaced.append(len(out.files))
+            out.names.append(f"{p.path.stem} +{p.times[0] - p.whole.times[0]:.0f} s" if p.times is not None else p.path.stem)
+            out.files.append(st.save(folder / f"{k:05d}.npz"))
+        if len(out.files) - len(unplaced) >= 2:  # (one without the planet's outline would keep all from being turned)
+            for k in reversed(unplaced):
+                del out.names[k], out.files[k]
+            empty += len(unplaced)
+        if empty:
+            out.notes.append(f"{empty} of {len(parts)} pieces could not be used: too few good frames, or no planet to be found")
     finally:
         for r in recs:
             r.close()
-    return items, recipe.finish
+    return out

@@ -17,7 +17,7 @@ from planetary_stacker.animate.paint import Painter
 from planetary_stacker.animate.steady import align
 from planetary_stacker.geometry.planet import PlanetView, outline_for
 from planetary_stacker.io.recording import Recording
-from planetary_stacker.model import FinishSettings, Meta, Outline, Picture, Stack
+from planetary_stacker.model import FinishSettings, Meta, Outline, Picture, Stack, StackSettings
 
 T0 = 1798252200.0  # 2026-12-26 02:30 UTC: Io and its shadow, Europa and its shadow are in front of Jupiter
 SCALE = 0.36  # arcsec per px: a radius of about 60 px
@@ -441,7 +441,7 @@ class Made(Recording):
 def test_cut_and_join():
     rec = Made(3000, T0, north=355.0)
     parts = pieces.cut(rec, 60, 15)
-    assert len(parts) == 16 and parts[0].start == 0 and parts[-1].start + parts[-1].n == 3000
+    assert len(parts) == 17 and parts[0].start == 0 and parts[-1].start + parts[-1].n == 3000
     p = parts[5]
     assert p.raw(3)[0, 0] == (p.start + 3) % 251 and p.log["x"][0] == p.start and p.notes == ["a note"]
     assert p.meta.get_value("start") == p.times[0]
@@ -454,6 +454,53 @@ def test_cut_and_join():
     assert [r.n for r in joined] == [1800, 600]
     assert joined[0].raw(1201)[0, 0] == 1 and len(joined[0].log["x"]) == 1800
     assert len(pieces.cut(joined[0], 60, 15)) > 6
+
+
+@pytest.fixture(scope="module")
+def long_one(tmp_path_factory):
+    """One recording of five minutes, 50 frames in each of them."""
+    from planetary_stacker.gui.trial import small_night
+    return small_night(tmp_path_factory.mktemp("long"), recordings=1, frames=250, seconds=300.0, size=(100, 112))[0]
+
+
+def test_the_pieces_are_stacked_as_asked_for(long_one, tmp_path):
+    """With the user's own settings and what the user typed in, as the window does it."""
+    s = AnimationSettings(piece=60, every=60, between=1)
+    choice = StackSettings(percent=40.0, use_flat=False, use_dark=False)
+    known = {"mid": (T0, "typed in"), "north_deg": (90.0, "typed in")}
+    made = pieces.stack_pieces([long_one], s, tmp_path, None, choice, known)
+    assert len(made.files) == 5 and made.names[1].endswith(" +60 s") and not made.notes
+    stacks = [Stack.load(f) for f in made.files]
+    assert np.allclose([st.time - T0 for st in stacks], [-120, -60, 0, 60, 120], atol=20)
+    assert all(st.settings.percent == 40.0 and st.outline.pole_deg != 0 for st in stacks)
+    assert all(st.meta.source("north_deg") == "typed in" for st in stacks)
+    with make_frames(made.items(FinishSettings()), s) as f:
+        assert len(f) == 9 and not any("turn" in n for n in f.notes)
+
+
+def test_a_piece_in_clouds_does_not_spoil_the_film(long_one, tmp_path, monkeypatch):
+    from planetary_stacker import pipeline
+    from planetary_stacker.core import stacker
+    real, place, calls = stacker.stack_recording, pipeline.place, []
+
+    def some_clouds(rec, *a, **k):
+        calls.append(rec)
+        if len(calls) == 2:
+            raise ValueError("no frame can be used")
+        return real(rec, *a, **k)
+
+    def not_found(st):
+        out = place(st)
+        if len(calls) == 4:
+            st.outline = None
+        return out
+
+    monkeypatch.setattr(stacker, "stack_recording", some_clouds)
+    monkeypatch.setattr(pipeline, "place", not_found)
+    s = AnimationSettings(piece=60, every=60, between=1)
+    made = pieces.stack_pieces([long_one], s, tmp_path)
+    assert len(calls) == 5 and [n.rsplit("+", 1)[1] for n in made.names] == ["0 s", "120 s", "239 s"]
+    assert made.notes == ["2 of 5 pieces could not be used: too few good frames, or no planet to be found"]
 
 
 # --- words --------------------------------------------------------------------------------------------------------------------

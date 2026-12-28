@@ -3,6 +3,7 @@ widgets here: the window and the tabs change it through its methods and listen t
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -149,6 +150,7 @@ class Session(QObject):
         self._saved: dict[str, tuple] = {}  # what was written of a piece the last time: (what was asked for, the files)
         self.made_files: list[dict] = []  # backend.made_from_several: what lies in the folders of results
         self.film: backend.Film | None = None
+        self.cut: backend.CutUp | None = None  # the pieces of the recording a film was made of
         self._soon.connect(self._call, Qt.ConnectionType.QueuedConnection)
 
     def _call(self, fn: Callable[[], None]) -> None:
@@ -173,6 +175,7 @@ class Session(QObject):
         if not same:
             self.pieces, self.extras, self.chosen, self.current_key, self.tries = {}, [], [], "", {}
             self.film = self.plan = None
+            self._keep_cut(None)
             self._undo.clear()
             self._redo.clear()
             timed = [k for k, n in enumerate(night.nights) if getattr(n, "start", None) is not None]
@@ -232,14 +235,17 @@ class Session(QObject):
         for d in sorted(self.made_files, key=lambda d: d["made"]):  # (of the same thing made twice: the newer one)
             file = Path(d["file"])
             if d["kind"] == "film":
-                some = [by_name[n] for n in d["times"] if n in by_name]  # (named by the recordings, or by their times)
+                # (named by the recordings, or by their times; the pieces of a long one are "name +60 s")
+                names = dict.fromkeys(re.sub(r" \+\d+ s$", "", n) for n in d["times"])
+                some = [by_name[n] for n in names if n in by_name]
                 some = some or _at_times([self.pieces[k] for k in self.order], d["times"])
             else:
                 some = [by_name[Path(n).stem] for n in d["sources"] if Path(n).stem in by_name]
             count = len(d.get("sources") or d.get("times") or [])
+            cut = d["kind"] == "film" and len(names) == 1 and count > 1
             if str(file) in here and str(file) not in self.pieces:
                 continue  # (it is one of those made here)
-            if thing := _thing(str(file), d["kind"], some, some[0].object if some else None, file, count):
+            if thing := _thing(str(file), d["kind"], some, some[0].object if some else None, file, count, cut):
                 out.setdefault(_same(d["kind"], some), thing)
                 if str(file) in self.pieces:  # (opened: that one is worked on)
                     out[_same(d["kind"], some)] = thing
@@ -947,22 +953,65 @@ class Session(QObject):
             if lost:
                 film.notes.insert(0, f"{len(lost)} recordings lost to clouds are filled in from their neighbours"
                                   if len(lost) > 1 else "One recording lost to clouds is filled in from its neighbours")
-            old, self.film = self.film, film
-            for n in film.notes:
-                self.told.emit(n)
-            self.film_changed.emit()
-            if old is not None:
-                old.of.close()
+            self._took_film(film)
 
         self.work.start(f"Animation of {len(pieces)} recordings", run, done, lambda text: self.told.emit("⚠ " + text),
                         self.states_changed.emit,
                         key="animate")
 
+    def _cut_of(self, p: Piece) -> tuple:
+        """What the pieces of this recording depend on: the file, what is known about it, and how they are cut and stacked."""
+        try:
+            f = p.path.stat()
+            file = f.st_size, f.st_mtime
+        except OSError:
+            file = None
+        s = self.settings
+        return p.key, file, _known(p), replace(p.stack_settings), s.anim_piece, s.anim_every
+
+    def is_cut(self, p: Piece) -> bool:
+        """The pieces of this recording are stacked already, as they are wanted now."""
+        return self.cut is not None and self.cut.of == self._cut_of(p)
+
+    def animate_one(self, p: Piece) -> None:
+        """Make the pictures of a film from one long recording, cut into pieces."""
+        if p.path is None or self.work.busy("animate"):
+            return
+        finish, choice, settings = replace(p.finish_settings), replace(p.stack_settings), replace(self.settings)
+        known, kept, of = _known(p), self.cut if self.is_cut(p) else None, self._cut_of(p)
+
+        def run(job: Job):
+            cut = kept
+            if cut is None:
+                cut, job = backend.cut_up(p.path, choice, settings, known, of, job.part(0.0, 0.75)), job.part(0.75, 1.0)
+                self._soon.emit(lambda: self._keep_cut(cut))  # (also when the rest is stopped: stacking takes the longest)
+            film = backend.make_film(cut.made.items(finish), finish, settings, job, p.object)
+            film.sources, film.cut = [p.path], True
+            film.notes[:0] = film.of.notes[:0] = cut.made.notes  # (for the window, and for the .json beside the file)
+            return film
+
+        self.work.start(f"Animation of {p.title}", run, self._took_film, lambda text: self.told.emit("⚠ " + text),
+                        self.states_changed.emit, key="animate")
+
+    def _keep_cut(self, cut: backend.CutUp | None) -> None:
+        old, self.cut = self.cut, cut
+        if old is not None and old is not cut:
+            old.close()
+
+    def _took_film(self, film: backend.Film) -> None:
+        old, self.film = self.film, film
+        for n in film.notes:
+            self.told.emit(n)
+        self.film_changed.emit()
+        if old is not None:
+            old.of.close()
+
     def close_film(self) -> None:
-        """Let go of the film's pictures (they may be kept in a temporary file)."""
+        """Let go of the film's pictures, and of the pieces it was made from (they are kept in temporary files)."""
         film, self.film = self.film, None
         if film is not None:
             film.of.close()
+        self._keep_cut(None)
 
     def save_animation(self, kind: str) -> None:
         film = self.film
@@ -1180,7 +1229,8 @@ def _same(kind: str, some: Sequence[Piece]) -> tuple:
 
 
 def _thing(key: str, kind: str, some: Sequence[Piece], object_key: str | None, file: Path | None,
-           count: int) -> MadeThing | None:
+           count: int, cut: bool = False) -> MadeThing | None:
+    """cut: a film made from `count` pieces of one recording."""
     times = [p.time for p in some if p.time is not None]
     if not times:
         return None
@@ -1190,6 +1240,8 @@ def _thing(key: str, kind: str, some: Sequence[Piece], object_key: str | None, f
             "film": "an animation"}[kind]
     parts = "tiles" if kind == "mosaic" else "recordings"
     lines = [f"From {count} {parts}, {backend.hm(first)} – {backend.hm(last)} UTC"]
+    if cut:
+        lines = [f"From one recording, cut into {count} pieces, {backend.hm(first)} UTC"]
     if file is not None:
         lines.append(file.name)
     lines.append("Click to play it in the computer's own player" if kind == "film" else "Click to see it")

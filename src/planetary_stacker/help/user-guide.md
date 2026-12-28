@@ -281,9 +281,15 @@ warns when a version shows more than the frames contain.
 
 ### Animate
 
-* **Pictures**: **From** tells which recordings are used: the chosen ones. **In between** is how many pictures are made between
-  two recordings. The planet is turned to each moment, one picture is not faded into the next. **Each made of** says how many
-  recordings are added up for every picture: more means less noise.
+* **Pictures**: **From** says what the film is made of. **Several recordings** are the chosen ones, or all of this object: each
+  gives one picture. **One long recording** is the one in the picture. It is cut into pieces, and each piece gives one picture.
+  When a night has only one recording of an object, and it is long enough, this is chosen by itself.
+* **Pieces of** and **One every** are for one long recording: how many seconds each piece lasts, and how many seconds after its
+  start the next one starts. 60 and 60 are right for most: ten minutes give ten pieces. With 30 at **One every** there are
+  twice as many, which overlap, and it takes twice as long. The pieces are stacked once: other settings of the film use them
+  again.
+* **In between** is how many pictures are made between two recordings or pieces. The planet is turned to each moment, one picture
+  is not faded into the next. **Each made of** says how many of them are added up for every picture: more means less noise.
 * **Play**: **Speed** in pictures a second. **At the end**: **There and back**, **Begin again** or **Pause, then begin again**.
 * **The same look in every picture**: **One sharpening for all**, **Even out brightness and colour**, **Fill in recordings lost
   to clouds**, **Hold the planet still, north up**. Leave them on, and nothing flickers or trembles.
@@ -292,9 +298,6 @@ warns when a version shows more than the frames contain.
 * **Save as**: **File** and **Size** say what is written: the size is the longer side of the film in pixels at most.
   **Save animation** writes the film, **Save the pictures** every single picture as a 16-bit PNG. The line below names the
   files and their folder, and **Open the folder** shows them.
-
-One long recording can become an animation too, for now only with a [command](#10-the-command-line):
-`planetary-stacker animate video.ser` cuts it into pieces and makes a picture of each.
 
 **Speed**, **At the end** and **File** count at once. Everything else is part of the pictures: after a change the tab says so,
 and **▶ Put it together again** uses it.

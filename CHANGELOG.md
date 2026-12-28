@@ -24,5 +24,5 @@ The first version. In development; not yet compared with other programs on the s
 * Derotates Jupiter, Saturn, Mars, Uranus and Neptune, and joins red, green and blue recordings. A recording that lasts too long for
   the planet's rotation is cut into pieces by itself, which are turned and added up.
 * Mosaics of the Moon and the Sun; crater names; white light and H-alpha.
-* Animations as GIF, WebP, APNG, MP4, WebM or single pictures.
+* Animations as GIF, WebP, APNG, MP4, WebM or single pictures, of many recordings or of one long one.
 * A whole night in one go, with a page about it; live stacking while recording; recipes; a command line; a simulated night to try it.

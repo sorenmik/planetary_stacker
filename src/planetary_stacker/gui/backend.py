@@ -9,6 +9,7 @@ import inspect
 import json
 import logging
 import re
+import tempfile
 import zipfile
 from collections import Counter
 from collections.abc import Sequence
@@ -1014,6 +1015,7 @@ class Film:
     notes: list[str] = field(default_factory=list)
     sources: list[Path] = field(default_factory=list)
     of: Any = None  # animate.make's own
+    cut: bool = False  # made from the pieces of one long recording
     saved: list[Path] = field(default_factory=list)  # the files (or folders of pictures) written of it
 
     def title(self, i: int) -> str:
@@ -1021,10 +1023,49 @@ class Film:
         return f"{body_name(self.object)} · {t:%Y-%m-%d %H:%M} UTC".strip(" ·")
 
 
-def make_film(stacks: list[Stack], finish: FinishSettings, settings, job: Job, body: str | None) -> Film:
-    """The pictures of a film. settings: the window's (anim_...). They are all made here, so that playing them takes no time."""
+@dataclass
+class CutUp:
+    """The stacks of the pieces of one long recording. They are kept while films are made of them."""
+
+    made: Any  # animate.pieces.Cut
+    of: tuple  # what they were made of, and how
+    folder: tempfile.TemporaryDirectory
+
+    def close(self) -> None:
+        self.folder.cleanup()
+
+
+def cut_up(path: Path, choice: StackSettings, settings, known: dict, of: tuple, job: Job) -> CutUp:
+    """One long recording cut into pieces as the Animate tab says, and each of them stacked."""
+    pieces = part("animate.pieces", "Making animations")
+    folder = tempfile.TemporaryDirectory(prefix="pieces", ignore_cleanup_errors=True)
+    try:
+        return CutUp(pieces.stack_pieces([path], film_settings(settings), Path(folder.name), job, choice, known), of, folder)
+    except BaseException:
+        folder.cleanup()
+        raise
+
+
+def pieces_in_film(info, settings) -> tuple[int, str]:
+    """(how many pieces a recording gives for a film, "") or (1, why it cannot be cut). info: night.items.Item."""
+    from planetary_imager.bodies.info import fmt_duration
+    pieces, seconds = part("animate.pieces", "Making animations"), getattr(info, "seconds", None) or 0.0
+    n, frames, long = pieces.count_of(seconds, settings.anim_piece, settings.anim_every), info.frames, fmt_duration(seconds)
+    if n < 2:
+        return 1, (f"This recording lasts {long}: too short to be cut into pieces of {fmt_duration(settings.anim_piece)}. An "
+                   f"animation needs a longer one, or at least two recordings.")
+    if frames * settings.anim_piece / seconds < pieces.FEWEST:
+        return 1, (f"This recording has {frames:,} frames in {long}: too few for pieces of "
+                   f"{fmt_duration(settings.anim_piece)}.")
+    return n, ""
+
+
+def make_film(pictures: list, finish: FinishSettings, settings, job: Job, body: str | None) -> Film:
+    """The pictures of a film. pictures: stacks, or the pieces of a recording (animate.pieces.Cut.items). settings: the window's
+    (anim_...). They are all made here, so that playing them takes no time."""
     make = part("animate.make", "Making animations")
-    frames = make.make_frames(sorted(stacks, key=lambda s: s.time or 0.0), film_settings(settings), job.part(0.0, 0.5), finish)
+    pictures = sorted(pictures, key=lambda s: getattr(s, "time", None) or 0.0)
+    frames = make.make_frames(pictures, film_settings(settings), job.part(0.0, 0.5), finish)
     try:
         frames.prepare(job.part(0.5, 1.0), workers())
     except BaseException:

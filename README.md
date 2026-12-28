@@ -29,8 +29,8 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
 * **A clean edge**: no bright or dark ring around the planet.
 * **Turns the planet back.** Jupiter turns visibly within two minutes. Several recordings, also through red, green and blue filters,
   are turned to one moment and added up.
-* **Animations** of a rotating planet, of the Sun or of a moving shadow: smooth in-between pictures, one brightness, no wobble. As
-  GIF, WebP, APNG or video.
+* **Animations** of a rotating planet, of the Sun or of a moving shadow: smooth in-between pictures, one brightness, no wobble. Of
+  many recordings or of a single long one, as GIF, WebP, APNG or video.
 * **Mosaics of the Moon** from the imager's list of tiles or from loose recordings, with the names of the craters.
 * **The Sun** in white light and in H-alpha, with prominences.
 * **A whole night by itself**: every recording stacked, what belongs together turned and added up or joined, animations made, and one
