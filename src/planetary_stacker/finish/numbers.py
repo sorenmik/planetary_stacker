@@ -5,6 +5,7 @@ shows. Whoever sets the same controls to the same numbers gets the same picture 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from ..model import FinishSettings, Stack
 
@@ -82,7 +83,9 @@ def as_text(asked: FinishSettings, used: FinishSettings | None = None, stack: St
         if where != tab:
             tab = where
             out.append(f"{tab}:")
-        v = shown(name, asked, stack)
+        # (the white point is told from the black one, also when the program has found that)
+        there = replace(asked, black=used.black) if name == "white" and asked.black is None and used is not None else asked
+        v = shown(name, there, stack)
         if v == "auto" and used is not None and getattr(used, name) is not None:
             v = f"auto ({shown(name, used, stack)})"
         out.append(f"  {words}: {v}")

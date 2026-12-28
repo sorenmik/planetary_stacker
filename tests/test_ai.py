@@ -138,6 +138,9 @@ def test_the_settings_in_words(stack, advice):
     usual = built_in("jupiter").finish
     pic = Finisher(stack).finish(usual)
     assert f"Blur: auto ({pic.settings.psf_fwhm:.2f}″)" in numbers.as_text(usual, pic.settings, stack)
+    white = replace(usual, white=0.5)  # (typed, with the black point left to the program: as the control shows it)
+    assert f"White point: {100 * (0.5 + pic.settings.black):.2f} %" in numbers.as_text(white, pic.settings, stack)
+    assert pic.settings.black > 0.001
     assert {k for k, *_ in numbers.CONTROLS} == set(FinishSettings.__dataclass_fields__)
     hand = replace(usual, auto=False, layers=[[2.0, 0.5]] * 6)
     text = numbers.as_text(hand, None, stack)
