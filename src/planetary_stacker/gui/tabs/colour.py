@@ -7,7 +7,7 @@ import math
 from .. import backend
 from ..graphs import Histogram
 from ..moon import MoonCard
-from ..widgets import AutoSpin, Choice, Slider, check, combo, note, pick, small, tick
+from ..widgets import AutoSpin, Choice, Slider, check, combo, note, pick, row, small, tick
 from .base import Tab
 
 USUAL = {True: "gold", False: "yellow"}  # the Sun's usual colour in H-alpha and in white light
@@ -26,17 +26,12 @@ class ColourTab(Tab):
         self.how.changed.connect(self._how)
         c.add(self.how, None)
         self.factors: list[Slider] = []
-        self.values = []
         for name in ("Red", "Green", "Blue"):
             s = Slider(0.3, 3.0, 1.0, f"How much {name.lower()} there is in the picture.", 0.01)
             s.setAccessibleName(name)
             s.moved.connect(lambda _x: self._balance())
-            v = note("1.00", muted=False)
-            v.setWordWrap(False)
-            v.setFixedWidth(38)
             self.factors.append(s)
-            self.values.append(v)
-            c.field(name, s, v)
+            c.field(name, row(s, s.number(), stretch=(1, 0)))
         self.fringes = check("Lay red and blue onto green",
                              "Low in the sky the air splits the light like a prism: one edge of the planet gets a red rim, "
                              "the other a blue one. This puts the colours back on each other.", True,
@@ -54,7 +49,7 @@ class ColourTab(Tab):
         self.saturation = Slider(0, 2.5, 1, "Left end: grey. In the middle: as they were recorded.", 0.01)
         self.saturation.moved.connect(lambda x: self.session.change("Strength of the colours",
                                                                     finish={"saturation": round(x, 2)}))
-        c.add(note("Grey"), self.saturation, note("Strong"), stretch=(0, 1, 0))
+        c.add(note("Grey"), self.saturation, note("Strong"), self.saturation.number(), stretch=(0, 1, 0, 0))
         self.strength_card = c
 
         c = self.card("Black and white")
@@ -82,17 +77,17 @@ class ColourTab(Tab):
         c = self.card("Contrast")
         self.local = Slider(0, 1, 0, "Lifts the difference between neighbouring places: belts, ovals, the Moon's plains.", 0.01)
         self.local.moved.connect(lambda x: self.session.change("Local contrast", finish={"local_contrast": round(x, 2)}))
-        c.field("Local contrast", self.local)
+        c.field("Local contrast", row(self.local, self.local.number(), stretch=(1, 0)))
         self.even = Slider(0, 1, 0, "A planet and the Sun are darker towards their edge. This evens it out, so that the edge "
                                     "shows as much as the middle.", 0.01)
         self.even.moved.connect(lambda x: self.session.change("Darker edge", finish={"even_limb": round(x, 2)}))
-        self.even_label = c.field("Even the edge", self.even)
+        self.even_label = c.field("Even the edge", row(self.even, self.even.number(), stretch=(1, 0)))
 
         self.moon_card = c = self.card("The Moon")
         self.dark = Slider(0, 1, 0, "Lifts the dark ground along the line between day and night, so that its craters show. "
                                     "Bright craters and rays stay as they are. Left end: as it was recorded.", 0.01)
         self.dark.moved.connect(lambda x: self.session.change("Dark side", finish={"terminator": round(x, 2)}))
-        c.field("Dark side", self.dark)
+        c.field("Dark side", row(self.dark, self.dark.number(), stretch=(1, 0)))
         self.on_moon = MoonCard(self.win)
         self.lay.addWidget(self.on_moon)
 
@@ -112,7 +107,7 @@ class ColourTab(Tab):
         self.prominences = Slider(0, 2, 1, "Prominences are a hundred times fainter than the disk. Left end: as faint as they "
                                            "are; further right they become brighter. The disk stays as it is.", 0.02)
         self.prominences.moved.connect(lambda x: self.session.change("Prominences", finish={"prominences": round(x, 2)}))
-        self.prominences_label = c.field("Prominences", self.prominences)
+        self.prominences_label = c.field("Prominences", row(self.prominences, self.prominences.number(), stretch=(1, 0)))
         self.negative = check("The disk as a negative", "Dark becomes bright and bright becomes dark on the disk, as some like "
                                                         "it for H-alpha. The prominences stay as they are.", False,
                               lambda on: self.session.change("Negative", finish={"invert": on}))
@@ -142,21 +137,23 @@ class ColourTab(Tab):
 
     def _how(self, auto: bool) -> None:
         self.session.change("White balance",
-                            finish={"balance": None if auto else [round(float(v), 3) for v in self._balance_now()]})
+                            finish={"balance": None if auto else [round(float(v), 2) for v in self._balance_now()]})
 
     def _balance_now(self) -> list[float]:
         b = self.used.balance or self.finishing.balance
         return [float(v) for v in b] if b is not None else [1.0, 1.0, 1.0]
 
     def _balance(self) -> None:
-        self.session.change("White balance", finish={"balance": [round(s.get(), 3) for s in self.factors]})
+        self.session.change("White balance", finish={"balance": [round(s.get(), 2) for s in self.factors]})
 
     # (`white` of the settings is how far above black it lies; here both are shown as levels of the camera)
     def _ends(self, black: float, white: float) -> None:
         self.session.change("Black and white", finish={"black": round(black, 5), "white": round(max(white - black, 1e-4), 5)})
 
     def _black_now(self) -> float:
-        return self.used.black if self.used.black is not None else 0.0
+        """What was typed, or found on the finished picture. (Typed counts first: the picture may still be on its way.)"""
+        black = self.finishing.black if self.finishing.black is not None else self.used.black
+        return black if black is not None else 0.0
 
     def _black(self, v: float | None) -> None:
         new = {"black": None if v is None else round(v / 100, 5)}
@@ -183,9 +180,8 @@ class ColourTab(Tab):
             self._show_sun(pic)
         self.how.set(s.balance is None)
         now = self._balance_now()
-        for w, v, x in zip(self.factors, self.values, now):
+        for w, x in zip(self.factors, now):
             w.set(x)
-            v.setText(f"{x:.2f}")
         tick(self.fringes, s.align_colours)
         tick(self.smear, s.smear)
         self._show_smear(pic, stack)

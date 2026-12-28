@@ -13,7 +13,7 @@ from .. import backend
 from ..choose import Version
 from ..graphs import KEY, KEY_SHARED, DetailGraph, fmt_detail
 from ..picture import FOUND, Marks
-from ..widgets import AutoSpin, Card, Choice, Slider, button, check, combo, note, pick, style, tick, tip
+from ..widgets import AutoSpin, Card, Choice, Slider, button, check, combo, note, pick, row, style, tick, tip
 from .base import Shown, Tab
 
 WHAT = (("Sharpness", "sharpness", "From softer to sharper than the program would do it."),
@@ -102,8 +102,8 @@ class SharpenTab(Tab):
         g.setVerticalSpacing(7)
         g.setColumnMinimumWidth(0, 60)
         g.setColumnStretch(1, 5)
-        g.setColumnStretch(2, 2)
-        for k, text in enumerate(("Detail", "Amount", "Noise out")):
+        g.setColumnStretch(3, 3)
+        for k, text in ((0, "Detail"), (1, "Amount"), (3, "Noise out")):
             head = note(text)
             head.setWordWrap(False)
             g.addWidget(head, 0, k)
@@ -112,11 +112,11 @@ class SharpenTab(Tab):
         self.quiets: list[Slider] = []
         for k in range(LAYERS):
             lab = QLabel("")
-            a = Slider(0, 5, 1, "How much detail of this size is lifted. At 1 it stays as it is.", 0.05)
-            d = Slider(0, 2, 0, "How much noise of this size is taken out.", 0.05)
+            a = Slider(0, 5, 1, "How much detail of this size is lifted. At 1 it stays as it is.", 0.01)
+            d = Slider(0, 2, 0, "How much noise of this size is taken out.", 0.01)
             a.moved.connect(lambda x, k=k: self._layer(k, 0, x))
             d.moved.connect(lambda x, k=k: self._layer(k, 1, x))
-            for col, w in enumerate((lab, a, d)):
+            for col, w in enumerate((lab, a, a.number(40), d, d.number(40))):
                 g.addWidget(w, k + 1, col, Qt.AlignmentFlag.AlignVCenter)
             self.sizes.append(lab)
             self.amounts.append(a)
@@ -184,9 +184,10 @@ class SharpenTab(Tab):
             self.session.change("By hand", finish={"auto": False, "layers": self._layers_now()})
 
     def _layers_now(self) -> list:
-        """The layers as the finished picture has them: where working by hand begins."""
+        """The layers as the finished picture has them: where working by hand begins. As the boxes show them, so that the
+        same numbers typed in again make the same picture."""
         known = self.used.layers or self.finishing.layers
-        return [[float(a), float(d)] for a, d in known] if known else [[1.0, 0.0]] * LAYERS
+        return [[round(float(a), 2), round(float(d), 2)] for a, d in known] if known else [[1.0, 0.0]] * LAYERS
 
     def _layer(self, k: int, which: int, x: float) -> None:
         """One slider was moved: the other layers stay exactly as they are."""

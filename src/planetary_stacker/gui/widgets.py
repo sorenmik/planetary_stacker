@@ -8,7 +8,7 @@ from planetary_imager.gui import theme
 from planetary_imager.gui.widgets import (  # noqa: F401  (the tabs take them from here)
     PointSpinBox, copy_tips_to_labels, style, tip, wheel_scrolls_only, wide_list,
 )
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QSlider,
     QSpinBox, QVBoxLayout, QWidget,
@@ -253,7 +253,10 @@ class AutoSpin(QWidget):
         lay.addWidget(self.note, 1)
         self._auto = True
         self._known = self._recipe = False
+        self._touched = False
         self.box.valueChanged.connect(self._typed)
+        self.box.lineEdit().textEdited.connect(self._begun)
+        self.box.editingFinished.connect(self._ended)
         self.badge.clicked.connect(self._back)
         self._show()
 
@@ -264,7 +267,7 @@ class AutoSpin(QWidget):
     def set(self, value: float | None, found: float | None = None, remark: str | None = None,
             recipe: bool | str = False) -> None:
         """value: what the user typed, None: automatic. found: what the program found, to show then. recipe: the value comes
-        from the object's recipe (True), or from the look the whole night found ("night"). Tells nobody."""
+        from the object's recipe (True), from the look the whole night found ("night"), or from the AI ("ai"). Tells nobody."""
         self._auto, self._recipe = value is None, recipe if value is not None else False
         shown = found if value is None else value
         self._known = shown is not None
@@ -279,7 +282,17 @@ class AutoSpin(QWidget):
             self.note.setText(remark)
         self._show()
 
+    def _begun(self, _text: str) -> None:
+        self._touched = True
+
+    def _ended(self) -> None:
+        """The number that is shown already, typed in, counts as well: then it stays, whatever the program would find."""
+        if self._touched and self._auto and self._known:
+            self._typed(self.box.value())
+        self._touched = False
+
     def _typed(self, v: float) -> None:
+        self._touched = False
         self._auto, self._known, self._recipe = False, True, False
         self.box.setSpecialValueText("")
         self._show()
@@ -294,15 +307,18 @@ class AutoSpin(QWidget):
 
     def _show(self) -> None:
         badge(self.badge, self._auto, "Found by the program. Type a number to choose it yourself." if self._auto else
+              "Set by the AI. Type another number to change it, or press to let the program find it instead." if
+              self._recipe == "ai" else
               "From the night's look: found on the best recording of this object and used for all of them, so that they "
               "can be compared. Press to let the program find it for this one instead." if self._recipe == "night" else
               "From the recipe for this object. Press to let the program find it instead." if self._recipe else
               "Chosen by you. Press to let the program find it again.",
-              "NIGHT" if self._recipe == "night" else "RECIPE" if self._recipe else "BY HAND")
+              {"night": "NIGHT", "ai": "AI", True: "RECIPE"}.get(self._recipe, "BY HAND"))
 
 
 class Slider(QSlider):
-    """A slider for numbers with a point: lo..hi in steps. `moved` while it is dragged, `let_go` when the value stands."""
+    """A slider for numbers with a point: lo..hi in steps. `moved` while it is dragged, `let_go` when the value stands.
+    `number` makes the box that belongs beside it: every setting can be read, and typed in again."""
 
     moved = Signal(float)
     let_go = Signal(float)
@@ -310,6 +326,7 @@ class Slider(QSlider):
     def __init__(self, lo: float, hi: float, value: float, tooltip: str, step: float = 0.01) -> None:
         super().__init__(Qt.Orientation.Horizontal)
         self.lo, self.step = lo, step
+        self.box: PointSpinBox | None = None
         self.setRange(0, round((hi - lo) / step))
         self.setPageStep(max(1, self.maximum() // 10))
         self.setMinimumWidth(60)
@@ -319,12 +336,72 @@ class Slider(QSlider):
         self.valueChanged.connect(self._changed)
         self.sliderReleased.connect(lambda: self.let_go.emit(self.get()))
 
+    def number(self, width: int = 48) -> PointSpinBox:
+        """The box with the slider's number: it shows it, takes another one, and is off or hidden when the slider is."""
+        b = self.box = PointSpinBox()
+        b.setDecimals(2)
+        b.setSingleStep(self.step)
+        b.setKeyboardTracking(False)
+        b.setButtonSymbols(PointSpinBox.ButtonSymbols.NoButtons)
+        b.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        b.setFixedWidth(width)
+        b.setStyleSheet("QDoubleSpinBox { padding: 1px 4px; }")
+        b.setRange(self.lo, self.get_end())
+        b.setValue(self.get())
+        b.setEnabled(self.isEnabled())
+        b.setToolTip(self.toolTip())
+        b.setAccessibleDescription(self.accessibleDescription())
+        b.valueChanged.connect(self._typed)
+        return b
+
+    def get_end(self) -> float:
+        return round(self.lo + self.maximum() * self.step, 6)
+
+    def _typed(self, v: float) -> None:
+        self.setValue(round((v - self.lo) / self.step))
+        self._show_number()  # (the nearest that the slider can stand at)
+
+    def _show_number(self) -> None:
+        if self.box is not None:
+            self.box.blockSignals(True)
+            self.box.setValue(self.get())
+            self.box.blockSignals(False)
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.EnabledChange and self.box is not None:
+            self.box.setEnabled(self.isEnabled())
+
+    def setVisible(self, on: bool) -> None:  # noqa: N802
+        super().setVisible(on)
+        if getattr(self, "box", None) is not None:
+            self.box.setVisible(on)
+
+    def setToolTip(self, text: str) -> None:  # noqa: N802
+        super().setToolTip(text)
+        if self.box is not None:
+            self.box.setToolTip(text)
+
+    def setAccessibleDescription(self, text: str) -> None:  # noqa: N802
+        super().setAccessibleDescription(text)
+        if self.box is not None:
+            self.box.setAccessibleDescription(text)
+
+    def setAccessibleName(self, name: str) -> None:  # noqa: N802
+        super().setAccessibleName(name)
+        if self.box is not None:
+            self.box.setAccessibleName(name)
+
     def set_end(self, hi: float) -> None:
         """Another right end."""
         if not self.isSliderDown() and round((hi - self.lo) / self.step) != self.maximum():
             self.blockSignals(True)
             self.setMaximum(round((hi - self.lo) / self.step))
             self.blockSignals(False)
+            if self.box is not None:
+                self.box.blockSignals(True)
+                self.box.setMaximum(self.get_end())
+                self.box.blockSignals(False)
 
     def get(self) -> float:
         return self.lo + self.value() * self.step
@@ -336,8 +413,10 @@ class Slider(QSlider):
             self.setValue(round((value - self.lo) / self.step))
             self.blockSignals(False)
             self.update()
+            self._show_number()
 
     def _changed(self, _v: int) -> None:
+        self._show_number()
         self.moved.emit(self.get())
         if not self.isSliderDown():
             self.let_go.emit(self.get())
