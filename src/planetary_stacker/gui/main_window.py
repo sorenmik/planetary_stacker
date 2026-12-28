@@ -1135,6 +1135,9 @@ class MainWindow(QMainWindow):
         self._show_frame_bar()
         self.singles.show_bar()
         p, view = self.session.current, self.view
+        frames = p is not None and p.path is not None and (getattr(p.info, "frames", 0) or 0) > 1
+        if (frames or self.singles.of() is not None) and not any(b.isVisibleTo(view) for b in view.bars()):
+            self.frames.place()  # (its room is kept: the picture has the same size on the tabs without a slider)
         if self.live.on:
             view.empty_text = self.live.empty_text()
             view.set_picture(self.live.screen, scale=self.live.scale)

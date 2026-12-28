@@ -1007,6 +1007,18 @@ def test_an_over_exposed_recording_is_told_when_it_is_stacked_alone(app, window,
     assert pump(app, 1, lambda: "30 % of the disk is over-exposed" in w.log.toPlainText())
 
 
+def test_the_picture_has_the_same_size_on_every_tab(app, window):
+    w = window
+    p = stacked(app, w)
+    sizes = {}
+    for tab in (w.quality, w.sharpen, w.derotate, w.colour, w.save_tab, w.animate):
+        w.show_tab(tab)
+        assert ready(app, w)
+        s, left, top = w.view._geometry()
+        sizes[tab.title] = [round(x) for x in (left, top, s * w.view.shape()[1], s * w.view.shape()[0])]
+    assert p.stack is not None and all(v == sizes["Sharpen"] for k, v in sizes.items() if k != "Animate"), sizes
+
+
 def test_the_details_show_what_is_known(app, window):
     w, q, p = window, window.quality, window.session.current
     w.show_tab(q)
