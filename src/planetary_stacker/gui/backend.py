@@ -1132,10 +1132,9 @@ def derotate(stacks: list[Stack], time: float | None, job: Job, body: str | None
             there.append(s)
     if len(there) < 2:
         raise PlainError("The planet's outline was found on fewer than two of the recordings, so they cannot be turned")
-    if any(s.meta.get_value("north_deg") is None or s.meta.source("north_deg") == "assumed"
-           for s in there) and has("geometry.fit"):
+    if has("geometry.fit") and not (fit := part("geometry.fit", "Derotation")).way_known(there):
         job.step(0.0, "Finding out how the planet turns")
-        found = part("geometry.fit", "Derotation").find_orientation(there, body)
+        found = fit.find_orientation(there, body)
         notes.append(found.sentence)
     kw = {"moons": moons, "rotation": "systems" if systems and body == "jupiter" else None, "body": body,
           "weights": None if weigh else [1.0] * len(there)}

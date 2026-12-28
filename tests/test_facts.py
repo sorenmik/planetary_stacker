@@ -110,3 +110,15 @@ def test_of_an_animation():
     assert backend.sky_of_film(film, 1, settings()).sure is False
     assert backend.sky_of_film(backend.Film([None], [0.0], "jupiter"), 0, settings()) is None  # (its times are not known)
     assert backend.sky_of_film(backend.Film([None], [], "jupiter"), 0, settings()) is None
+
+
+def test_derotating_does_not_turn_round_what_the_moons_told():
+    from planetary_stacker.geometry import simulate as sim
+    from planetary_stacker.geometry.planet import outline_for
+    from planetary_stacker.jobs import Job
+    o = outline_for("jupiter", T, 23.4 / 40.0, 30.0, False, (55.0, 54.0))
+    stacks = [sim.stack("jupiter", T + 720 * k, o, (110, 110), noise=0.004, seed=k) for k in range(2)]
+    for s in stacks:
+        s.info["outline"] = {"turn_known": True, "north_known": True, "mirrored_known": True}
+    _, notes = backend.derotate(stacks, None, Job(), "jupiter")
+    assert all(s.outline is o for s in stacks) and not any("mirrored" in n for n in notes)

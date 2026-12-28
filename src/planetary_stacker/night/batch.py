@@ -588,12 +588,11 @@ def _name(p: Piece) -> str:
 def _which_way(stacks: list[Stack], job: Job) -> list[str]:
     """Which way the planet turns on the picture cannot always be told from one stack (recordings of other programs). It is
     found from how the detail moves between the first and the last, and written into the outlines."""
-    if all((s.info.get("outline") or {}).get("turn_known", True) for s in stacks):
+    from ..geometry.fit import find_orientation, way_known
+    if way_known(stacks):
         return []
-    from ..geometry.fit import find_orientation
     job.step(0.0, "Finding which way the planet turns")
-    mirrored = next((v for s in stacks if (v := s.meta.get_value("mirrored")) is not None), None)
-    return [find_orientation(stacks, mirrored=mirrored).sentence]
+    return [find_orientation(stacks).sentence]
 
 
 class _Halt(Exception):

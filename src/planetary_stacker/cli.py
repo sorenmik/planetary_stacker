@@ -113,6 +113,7 @@ def derotate(a: argparse.Namespace) -> int:
     """Several recordings (or finished stacks) of one planet, derotated to one moment and stacked."""
     from . import pipeline
     from .geometry.derotate import derotate as turn_together
+    from .geometry.fit import find_orientation, way_known
     from .io import singles
     from .io.ready import is_ready
     paths = [p for name in a.files for p in _stacks_in(Path(name)) or _files([name], lights=True)]
@@ -135,10 +136,7 @@ def derotate(a: argparse.Namespace) -> int:
             raise Problem(" ".join([f"{p.name} cannot be turned: its time and the planet's outline are needed.", *why]))
         recipe = recipe or r
         stacks.append(s)
-    way = []
-    if not all((s.info.get("outline") or {}).get("turn_known", True) for s in stacks):  # (one stack alone did not tell it)
-        from .geometry.fit import find_orientation
-        way = [find_orientation(stacks).sentence]
+    way = [] if way_known(stacks) else [find_orientation(stacks).sentence]  # (one stack alone may not tell it)
     joined = turn_together(stacks, job=job.part(0.9, 0.97))
     singles.keep(joined, stacks, singles.RECORDING, [pipeline.name_of(p) for p in paths])
     recipe = replace(recipe, finish=_changed(recipe.finish, a.finish))

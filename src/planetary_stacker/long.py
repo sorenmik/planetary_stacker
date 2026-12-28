@@ -141,7 +141,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     turned: then it has to be stacked in one go."""
     from .core.stacker import stack_recording
     from .geometry.derotate import derotate_if_it_helps
-    from .geometry.fit import find_orientation
+    from .geometry.fit import find_orientation, way_known
     from .io import singles
     from .pipeline import place
 
@@ -173,8 +173,8 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
         return None, [f"{said}. Its pieces could not be turned", *notes[:1]]
     job.step(0.92, "Turning the pieces")
     way = []
-    if not all((s.info.get("outline") or {}).get("turn_known", True) for s in stacks):
-        found = find_orientation(stacks, mirrored=rec.meta.get_value("mirrored"))
+    if not way_known(stacks):
+        found = find_orientation(stacks)
         way = [found.sentence]
     result, helped = derotate_if_it_helps(stacks, job=job.part(0.93, 0.99))
     singles.keep(result, stacks)

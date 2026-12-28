@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from planetary_stacker.geometry import simulate as sim
-from planetary_stacker.geometry.fit import _Model, _solve, find_orientation, find_outline, pole_from_belts
+from planetary_stacker.geometry.fit import _Model, _solve, find_orientation, find_outline, pole_from_belts, way_known
 from planetary_stacker.geometry.limb import shading
 from planetary_stacker.geometry.planet import PlanetView, as_body, body_view_at, outline_for
 from planetary_stacker.model import Stack
@@ -171,12 +171,52 @@ def test_stacks_that_lie_the_other_way_round_are_put_right():
     lay(turned, o, turned)  # (only one in the middle)
     assert find_orientation(stacks, mirrored=False).sure
     assert [s.outline.pole_deg for s in stacks] == pytest.approx([o.pole_deg] * 3)
-    # too close in time to tell: still all the same way round, and as the one that did tell
+    # too close in time to tell: still all the same way round, or as one that did tell
     stacks[1].time, stacks[2].time = T0 + 5, T0 + 10
     lay(turned, o, turned)
-    stacks[1].info["outline"] = {"turn_known": True}
     assert not find_orientation(stacks, mirrored=False).sure
+    assert [s.outline.pole_deg for s in stacks] == pytest.approx([turned.pole_deg] * 3)
+    lay(turned, o, turned)
+    stacks[1].info["outline"] = {"turn_known": True}
+    assert find_orientation(stacks, mirrored=False).sure
     assert [s.outline.pole_deg for s in stacks] == pytest.approx([o.pole_deg] * 3)
+
+
+def test_what_is_known_of_the_orientation_stays():
+    """What the user typed in, or what one stack showed by itself, is not asked again from how the detail moved."""
+    shape = (150, 150)
+    o = outline_for("jupiter", T0, ARCSEC["jupiter"] / 55.0, 24.0, True, (75.0, 74.0))
+    turned = replace(o, pole_deg=(o.pole_deg + 180.0) % 360.0, mirrored=False)  # (turns the same way; north and south are swapped)
+    stacks = [sim.stack("jupiter", T0 + 600 * k, o, shape, noise=0.003, seed=k) for k in range(2)]
+    stacks[0].meta.put("mirrored", True, "typed in")
+    for s in stacks:
+        s.outline, s.info["outline"] = turned, {"turn_known": False}
+    assert not way_known(stacks)
+    found = find_orientation(stacks)
+    assert found.sure and found.mirrored and all(s.outline.mirrored for s in stacks)
+    assert [s.outline.pole_deg for s in stacks] == pytest.approx([o.pole_deg] * 2)
+    # only north typed in: the detail tells whether the picture is mirrored
+    del stacks[0].meta["mirrored"]
+    stacks[1].meta.put("north_deg", 24.0, "typed in")
+    for s in stacks:
+        s.outline = turned
+    found = find_orientation(stacks)
+    assert found.north_sure and found.mirrored and stacks[0].outline.pole_deg == pytest.approx(o.pole_deg)
+    # moons told it on the second stack: the first follows, too close in time or not
+    del stacks[1].meta["north_deg"]
+    told = {"turn_known": True, "north_known": True, "mirrored_known": True}
+    stacks[0].outline, stacks[1].outline, stacks[1].info["outline"] = turned, o, told
+    stacks[0].time = stacks[1].time - 5
+    found = find_orientation(stacks)
+    assert found.sure and "from one of the stacks" in found.sentence and stacks[0].outline.mirrored
+    assert stacks[0].outline.pole_deg == pytest.approx(o.pole_deg) and stacks[1].outline is o
+    # the mount turned over between two stacks whose north is known: nothing to find out, and nothing to put right
+    stacks[0].outline, stacks[0].info["outline"] = replace(o, pole_deg=(o.pole_deg + 180.0) % 360.0), told
+    assert way_known(stacks)
+    # each knows which way it turns, but they have north at different ends
+    stacks[0].outline = turned
+    stacks[0].info["outline"] = stacks[1].info["outline"] = {"turn_known": True}
+    assert not way_known(stacks)
 
 
 REAL = Path(__file__).parents[1] / "out" / "crude"
