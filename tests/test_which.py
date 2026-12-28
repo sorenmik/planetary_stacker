@@ -109,6 +109,13 @@ def test_the_sun_by_its_recipes_and_its_sliders(monkeypatch):
     assert len(six) == 6 and bright == sorted(bright, reverse=True)
     assert six[2][1] == look and np.array_equal(six[2][2].image, p.image)  # "As it is" is as it is
     assert f.before(p.settings).shape == p.image.shape
+    # the blur that is shown, typed in, changes nothing: also where the telescope is known and has a part in it
+    s.meta.put("aperture_mm", 40.0, "typed in")
+    s.scale = 1.0
+    p = which.finisher_for(s).finish(look)
+    again = which.finisher_for(s).finish(replace(look, psf_fwhm=round(p.settings.psf_fwhm, 2)))
+    assert p.settings.psf_fwhm == pytest.approx(p.info["blur_px"]) and p.settings.psf_fwhm > 3
+    assert again.info["blur_px"] == pytest.approx(p.info["blur_px"], abs=0.02) and np.abs(again.image - p.image).max() < 0.02
 
 
 def test_the_recipe_for_the_sun_in_halpha_is_found():

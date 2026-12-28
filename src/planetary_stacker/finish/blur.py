@@ -87,6 +87,17 @@ class Blur:
     def with_seeing(self, seeing: float) -> Blur:
         return replace(self, seeing=max(0.0, seeing))
 
+    def with_width(self, want: float, channel: int = 0) -> Blur:
+        """With the seeing that makes the whole blur so wide at half height, px (never narrower than the telescope's own)."""
+        lo, hi = 0.0, 80.0
+        for _ in range(24):
+            m = 0.5 * (lo + hi)
+            if self.with_seeing(m).fwhm(channel) < want:
+                lo = m
+            else:
+                hi = m
+        return self.with_seeing(0.5 * (lo + hi))
+
     def psf(self, size: int = 65, channel: int = 0) -> np.ndarray:
         """The blur as a small picture (sum 1), for Richardson-Lucy and for tests."""
         n = 4 * size

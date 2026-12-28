@@ -232,8 +232,8 @@ def _sharpened(stack: Stack, img, a, b, base, inside, fs: FinishSettings, c: Cir
     # the granules, so its power falls more slowly toward small sizes than a planet's)
     found = (blur_.from_frames(guess, stack.meta.get_value("seeing"), scale)
              or blur_.from_spectrum(d.freq, d.signal, d.noise, d.modes, guess, slope=SLOPE, sure=5.0) or guess)
-    if fs.psf_fwhm:
-        found = found.with_seeing(float(fs.psf_fwhm) / (scale or 1.0))
+    if fs.psf_fwhm:  # (the width that is shown: of the telescope's blur and the air's together)
+        found = found.with_width(float(fs.psf_fwhm) / (scale or 1.0))
     ring_k = d.freq.astype(np.float32)
     d.trust(found.otf(ring_k))
     if fs.method == "none":
@@ -315,7 +315,7 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
     scale = stack.scale or stack.meta.get_value("scale")
     job.step(1.0)
     used = replace(fs, even_limb=float(amount), white=white, gamma=float(fs.gamma) if fs.gamma else 2.2,
-                   black=float(fs.black) if fs.black is not None else st.black)
+                   black=float(fs.black) if fs.black is not None else st.black, psf_fwhm=st.blur_px * (scale or 1.0))
     return Picture(out, used, st.detail_px * scale if scale else st.detail_px, {}, None, info)
 
 

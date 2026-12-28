@@ -315,15 +315,9 @@ class Finisher:
             return blurs
         want = float(s.psf_fwhm) / (p["scale"] or 1.0)
         mid = min(1, p["nc"] - 1)
-        lo, hi = 0.0, 80.0
         ratio = [max(b.seeing, 0.05) / max(blurs[mid].seeing, 0.05) for b in blurs]
-        for _ in range(24):
-            m = 0.5 * (lo + hi)
-            if blurs[mid].with_seeing(m).fwhm(mid) < want:
-                lo = m
-            else:
-                hi = m
-        return [replace(b.with_seeing(0.5 * (lo + hi) * r), source="typed in") for b, r in zip(blurs, ratio)]
+        seeing = blurs[mid].with_width(want, mid).seeing
+        return [replace(b.with_seeing(seeing * r), source="typed in") for b, r in zip(blurs, ratio)]
 
     def _step(self, name: str, key: tuple, make):
         old = self._cache.get(name)
