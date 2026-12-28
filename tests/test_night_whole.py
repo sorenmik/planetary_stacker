@@ -155,6 +155,21 @@ def test_the_sun_in_halpha(tmp_path):
     assert "Sun" in text and str(tmp_path) not in text and tmp_path.as_posix() not in text
 
 
+def test_a_folder_that_cannot_be_written_is_told_before_the_work(monkeypatch, tmp_path):
+    from planetary_stacker.finish.recipe import Recipe
+    (tmp_path / "notes").write_text("a file, not a folder")
+
+    def work(*_a, **_k):
+        raise RuntimeError("stacking has begun")
+
+    monkeypatch.setattr(pipeline, "stack_file", work)
+    with pytest.raises(ValueError, match="cannot be saved in .*notes: a file is in the way. Choose another folder"):
+        pipeline.process_recording(tmp_path / "a.ser", Recipe("a"), out_dir=tmp_path / "notes")
+    with pytest.raises(RuntimeError):
+        pipeline.process_recording(tmp_path / "a.ser", Recipe("a"), out_dir=tmp_path / "new" / "results")
+    assert [p.name for p in tmp_path.iterdir()] == ["notes"]  # (nothing was made only to try)
+
+
 def test_a_recording_stacked_alone_is_looked_at_too(monkeypatch, tmp_path):
     """Over-exposed was only said about a night's recordings, not about one that is stacked by itself."""
     from planetary_stacker.finish.recipe import Recipe

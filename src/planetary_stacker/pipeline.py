@@ -12,8 +12,10 @@ Recordings are only read. An existing file is never replaced: see `save.free_nam
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import tempfile
 import time
 import zipfile
 from collections import deque
@@ -363,6 +365,22 @@ def look_at(stack: Stack) -> list[str]:
     return [str(p) for p in look_at_stack(stack)]
 
 
+def try_folder(folder: Path) -> None:
+    """ValueError when nothing can be written there: told before the work, not after it. Leaves nothing behind."""
+    new = [p for p in (folder, *folder.parents) if not p.exists()]
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=folder):
+            pass
+    except OSError as e:
+        why = "a file is in the way" if isinstance(e, (FileExistsError, NotADirectoryError)) else e.strerror or e
+        raise ValueError(f"The results cannot be saved in {folder}: {why}. Choose another folder") from e
+    finally:
+        for p in new:
+            with contextlib.suppress(OSError):
+                p.rmdir()
+
+
 def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None = None, job: Job | None = None,
                       keep: Sequence[str] = KEEP, analysis=None, extra: dict | None = None, ai: bool = False) -> Made:
     """One recording from the file to the finished picture. extra: more to remember in the project file (the batch's key).
@@ -370,13 +388,14 @@ def process_recording(path: str | Path, recipe=None, out_dir: str | Path | None 
     t0 = time.perf_counter()
     job, path = job or Job(), Path(path)
     recipe = recipe or recipe_for(path)
+    folder = Path(out_dir) if out_dir else results_folder(path)
+    try_folder(folder)
     stack, notes = stack_file(path, recipe.stack, job.part(0.0, 0.9), analysis)
     notes = look_at(stack) + notes
     job.step(0.9, "Sharpening")
     picture, recipe, more = finished(stack, recipe, ai, job.part(0.9, 0.97))
     made = Made([path], stack, picture, notes=notes + more)
     job.step(0.97, "Saving")
-    folder = Path(out_dir) if out_dir else results_folder(path)
     write_results(made, recipe, folder, name_of(path), keep, extra)
     write_impacts(made, folder, name_of(path))
     made.seconds = time.perf_counter() - t0
