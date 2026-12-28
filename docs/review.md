@@ -13,7 +13,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 26 | 22 |
-| B: batch, command line, release | 17 | 16 |
+| B: batch, command line, release | 17 | 17 |
 | C: measuring and stacking | 15 | 1 |
 | F: sharpening, colour, the Sun | 16 | 0 |
 | A: animations and mosaics | 17 | 0 |
@@ -70,7 +70,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B13 | Low | A mosaic of which only one tile was recorded gives no picture and no reason | done |
 | B14 | Low | Two nights that began on the same UTC date share the settings that were found on the first | done |
 | B15 | Low | `night -o FOLDER` does not look at what is in that folder already | done |
-| B16 | Low | `mosaic FOLDER` takes flats and darks for tiles | open |
+| B16 | Low | `mosaic FOLDER` takes flats and darks for tiles | done |
 | B17 | Low | The release script cannot undo its changes when the commit fails, and the release guide leaves out a sentence of the README | done |
 
 ## F: sharpening, colour, the Sun

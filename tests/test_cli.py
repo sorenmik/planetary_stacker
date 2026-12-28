@@ -170,6 +170,27 @@ def test_flats_and_darks_in_a_folder_are_not_stacked_as_pictures(tmp_path):
     assert cli._files([str(tmp_path / "dark.ser")], lights=True) == [tmp_path / "dark.ser"]  # (asked for by its name)
 
 
+def test_the_tiles_of_a_mosaic_in_a_folder(monkeypatch, tmp_path):
+    """Not its flats and darks. Of a folder of results the tiles' stacks, not the batch's list and not the mosaic itself."""
+    from types import SimpleNamespace
+
+    from planetary_stacker.mosaic import make
+    seen = []
+    monkeypatch.setattr(make, "make_mosaic", lambda files, *_: seen.append([p.name for p in files])
+                        or SimpleNamespace(notes=[], files={}))
+    for name in ("moon-r1c1.ser", "moon-r1c2.ser", "flat-moon.ser", "dark.ser"):
+        _small_recording(tmp_path / name)
+    (tmp_path / "mosaic-20261226-1909-tiles.json").write_text("{}")
+    assert main.main(["mosaic", str(tmp_path)]) == 0
+    assert seen[-1] == ["moon-r1c1.ser", "moon-r1c2.ser", "mosaic-20261226-1909-tiles.json"]
+    out = tmp_path / "stacked"
+    out.mkdir()
+    (out / "planetary-stacker-night.json").write_text("{}")
+    _project(out / "a.stacker", "moon-r1c1.ser"), _project(out / "b.stacker", "moon-r1c2.ser")
+    _project(out / "c-mosaic.stacker", "moon-r1c1.ser", "moon-r1c2.ser")
+    assert main.main(["mosaic", str(out)]) == 0 and seen[-1] == ["a.stacker", "b.stacker"]
+
+
 def test_a_folder_of_single_pictures_is_a_recording(tmp_path, capsys):
     import cv2
     import numpy as np

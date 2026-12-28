@@ -213,7 +213,8 @@ def mosaic(a: argparse.Namespace) -> int:
     """Tiles of the Moon or the Sun to one picture: recordings, stacks, or the imager's tiles.json."""
     from .mosaic.make import MosaicOptions, make_mosaic
     progress = Progress("mosaic", quiet=a.quiet)
-    made = make_mosaic(_files(a.files, also=(".json",)), a.out, Job(progress), MosaicOptions(ai=a.ai), _store())
+    files = _files(a.files, also=("-tiles.json",), lights=True)
+    made = make_mosaic(files, a.out, Job(progress), MosaicOptions(ai=a.ai), _store())
     progress.end("done")
     for n in made.notes:
         print(f"  ! {n}")
@@ -436,18 +437,21 @@ VIDEOS = (".ser", ".avi")
 
 def _files(names: list[str], also: tuple[str, ...] = (), lights: bool = False, made: bool = False) -> list[Path]:
     """Files as given; a folder stands for the recordings in it, and one of single pictures (FITS, TIFF, PNG) is a recording
-    itself. lights: without the folder's flats and darks, which are no pictures to make (they are used for the others by
-    themselves). made: a folder stands for the pictures made earlier (.stacker) in it, else for the stacks of other programs."""
+    itself. also: how the names of other files end that are taken from a folder. lights: without the folder's flats and darks,
+    which are no pictures to make (they are used for the others by themselves). made: a folder stands for the pictures made
+    earlier (.stacker) in it, else for the stacks of other programs."""
     from .io.recording import PICTURES
     from .pipeline import PROJECT
     out: list[Path] = []
     for name in names:
         p = Path(name)
         if p.is_dir():
-            inside = sorted(q for q in p.iterdir() if q.suffix.lower() in VIDEOS + also)
-            if made or also and not inside:
+            inside = sorted(q for q in p.iterdir() if q.name.lower().endswith(VIDEOS + also))
+            if also and not inside:
+                inside = _stacks_in(p) or _pictures(p)
+            elif made:
                 inside = sorted(q for q in p.iterdir() if q.suffix.lower() == PROJECT) or _pictures(p)
-                if made and not inside:
+                if not inside:
                     raise Problem(f"No pictures made earlier ({PROJECT}), and no stacks of other programs, in {p}")
             elif not inside and not also and any(q.suffix.lower() in PICTURES and not q.name.startswith(".")
                                                  for q in p.iterdir()):
