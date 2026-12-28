@@ -185,18 +185,19 @@ class Store:
 
     def best(self, object: str | None = None, telescope: str | None = None, camera: str | None = None) -> Recipe:
         """The saved recipe that fits best: the object must be the same (or the recipe is for anything), then the telescope
-        counts more than the camera. Nothing saved for this object: the built-in one."""
+        counts more than the camera. Nothing saved for this object, or only for another telescope and camera: the built-in one."""
         want = _key(object)
         best, score = None, -1.0
         for r in self.all():
             have = _key(r.object)
             if have and have != want:
                 continue
-            s = (4.0 if have and have == want else 0.0) + 2.0 * _same(r.telescope, telescope) + 1.0 * _same(r.camera, camera)
+            base = 4.0 if have else 0.0
+            s = base + 2.0 * _same(r.telescope, telescope) + 1.0 * _same(r.camera, camera)
             # a recipe made for another telescope or camera fits less well than one that names none
             s -= 0.5 * bool(r.telescope and telescope and not _same(r.telescope, telescope))
             s -= 0.25 * bool(r.camera and camera and not _same(r.camera, camera))
-            if s > score:
+            if s > score and s >= base:
                 best, score = r, s
         if best is None or (score < 4.0 and _key(object) in _BUILT_IN and want):
             return built_in(object)

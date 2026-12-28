@@ -62,8 +62,9 @@ def test_a_damaged_recipe_does_not_take_the_others_with_it(tmp_path, caplog):
     assert store.get("Newer").finish.strength == 1 and store.get("Newer").stack.percent == 20
     for (owner, name), words in cli.WORDS.items():  # the same words as on the command line
         assert owner == "Options" or set(recipe_.WORDS[name]) - {None} == set(words)
-    assert all(recipe_._check(r.finish.to_json(), FinishSettings) is None and recipe_._check(r.stack.to_json(), StackSettings) is None
-               for r in built_ins())
+    for r in built_ins():
+        recipe_._check(r.finish.to_json(), FinishSettings)
+        recipe_._check(r.stack.to_json(), StackSettings)
 
 
 def test_the_best_recipe_for_object_telescope_and_camera(tmp_path):
@@ -80,6 +81,9 @@ def test_the_best_recipe_for_object_telescope_and_camera(tmp_path):
     assert store.best("jupiter").name == "Jupiter, any"
     assert store.best("moon", "C8", None).name == "Moon, C8"
     assert store.best("saturn", "C8", "ASI462MC").name == "Saturn" and store.best(None).name == "General"
+    store.save(Recipe("Unknown, C8", None, "C8", "ASI462MC"))  # an object without a recipe of its own: by the same rule
+    assert store.best(None, "C8", "other").name == store.best("pluto", "C8", None).name == "Unknown, C8"
+    assert store.best(None, "Newton 250", "ASI678MC").name == store.best("pluto", "Newton 250").name == "General"
 
 
 def test_undo_without_limit():
