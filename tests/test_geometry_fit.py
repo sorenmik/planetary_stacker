@@ -11,6 +11,7 @@ import pytest
 
 from planetary_stacker.geometry import simulate as sim
 from planetary_stacker.geometry.fit import _Model, _solve, find_orientation, find_outline, pole_from_belts, way_known
+from planetary_stacker.geometry.frames import FieldRotation
 from planetary_stacker.geometry.limb import shading
 from planetary_stacker.geometry.planet import PlanetView, as_body, body_view_at, outline_for
 from planetary_stacker.model import Stack
@@ -217,6 +218,22 @@ def test_what_is_known_of_the_orientation_stays():
     stacks[0].outline = turned
     stacks[0].info["outline"] = stacks[1].info["outline"] = {"turn_known": True}
     assert not way_known(stacks)
+
+
+def test_north_that_was_typed_in_counts_although_the_imager_assumed_it():
+    o = outline_for("jupiter", T0, ARCSEC["jupiter"] / 55.0, 75.0, True, (75.0, 74.0))
+    s = sim.stack("jupiter", T0, o, (150, 150), noise=0.003)
+    s.meta.put("north_from", "assumed", "imager")
+    for name, value in (("north_deg", 0.0), ("north_end_deg", 3.0), ("mirrored", False)):
+        s.meta.put(name, value, "assumed")
+    assert not find_outline(s, "jupiter", T0).north_known
+    s.meta.put("north_deg", 75.0, "typed in")
+    s.meta.put("mirrored", True, "typed in")
+    found = find_outline(s, "jupiter", T0)
+    assert found.north_known and found.mirrored_known and found.outline.mirrored
+    assert abs(_errors(found, o)[2]) < 1.0
+    # the field turned by the 3 degrees that were written, not from the typed value to the assumed one
+    assert FieldRotation.from_meta(s.meta, T0 - 60, T0 + 60).turned(T0 + 60, T0 - 60) == pytest.approx(3.0)
 
 
 REAL = Path(__file__).parents[1] / "out" / "crude"

@@ -122,3 +122,20 @@ def test_derotating_does_not_turn_round_what_the_moons_told():
         s.info["outline"] = {"turn_known": True, "north_known": True, "mirrored_known": True}
     _, notes = backend.derotate(stacks, None, Job(), "jupiter")
     assert all(s.outline is o for s in stacks) and not any("mirrored" in n for n in notes)
+
+
+def test_north_typed_in_and_taken_back(monkeypatch):
+    """Its end moves with it, and both are as the file has them when nothing is typed in any more."""
+    from planetary_stacker.gui.session import Session
+    from planetary_stacker.jobs import Job
+    monkeypatch.setattr(backend, "place", lambda stack: [])
+    from_file = known(north_deg=10.0, north_end_deg=14.0)
+    piece = SimpleNamespace(stack=SimpleNamespace(meta=Meta(from_file), info={}, scale=None), typed={}, object="jupiter",
+                            info=SimpleNamespace(meta=from_file))
+    window = SimpleNamespace(work=SimpleNamespace(preview=lambda key, run, done, *a, **k: run(Job())), told=None)
+    ends = []
+    for typed in ({"north_deg": 200.0}, {"north_deg": 300.0}, {}):
+        piece.typed = typed
+        Session._place_again(window, [piece])
+        ends.append((piece.stack.meta.get_value("north_deg"), piece.stack.meta.get_value("north_end_deg")))
+    assert ends == [(200.0, 204.0), (300.0, 304.0), (10.0, 14.0)]

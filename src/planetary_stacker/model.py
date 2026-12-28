@@ -67,6 +67,9 @@ class Meta(dict):
         assert source in SOURCES, source
         old = self.get(name)
         if old is None or SOURCES.index(source) <= SOURCES.index(old.source):
+            end = self.get("north_end_deg") if name == "north_deg" and old is not None else None
+            if end is not None:  # (north is elsewhere, but the field turned as far as it was written)
+                self["north_end_deg"] = Value((end.value + value - old.value) % 360.0, source)
             self[name] = Value(value, source)
 
     def get_value(self, name: str, default: Any = None) -> Any:

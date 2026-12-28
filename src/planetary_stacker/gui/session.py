@@ -557,8 +557,8 @@ class Session(QObject):
         def run(job: Job) -> None:
             for k, (_p, stack, known, from_file) in enumerate(some):
                 job.step(k / len(some))
-                for name in ("north_deg", "mirrored", "scale"):
-                    if name not in known and stack.meta.source(name) == "typed in":
+                for name in ("north_deg", "north_end_deg", "mirrored", "scale"):  # (the end of north moved with its beginning)
+                    if name.replace("_end", "") not in known and stack.meta.source(name) == "typed in":
                         del stack.meta[name]
                         if name in from_file:
                             stack.meta[name] = from_file[name]
