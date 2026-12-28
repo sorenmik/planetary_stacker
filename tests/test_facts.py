@@ -96,7 +96,9 @@ def test_nothing_is_drawn_for_a_time_that_nobody_knows():
         s = backend.sky_of("mars", t, m, settings())
         assert s.time is None and not s.sure and "not known" in s.turned
     assert backend.sky_of("mars", T, copied, settings(), typed={"mid": T}).time is not None
-    assert backend.sky_of(None, T, known(), settings()) is None and backend.sky_of("comet", T, known(), settings()) is None
+    s = backend.sky_of(None, T, known(), settings())  # (nobody knows what it is: it is asked for)
+    assert s.object == "" and s.time is None and "This is …" in s.turned and not s.sure
+    assert backend.sky_of(None, T, known(target="ISS"), settings()) is None and backend.sky_of("comet", T, known(), settings()) is None
 
 
 def test_of_an_animation():

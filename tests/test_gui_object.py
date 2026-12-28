@@ -210,8 +210,16 @@ def test_an_animation_moves_it_along(app, window):
     w.player.pause() if hasattr(w.player, "pause") else w.player.stop()
     for i in (0, len(s.film.pictures) - 1):
         w._film_picture(i) if w.player.i == i else w.player.go(i)
-        assert drawn(app, w) and abs(v.sky.time - s.film.times[i]) <= 5
+        assert drawn(app, w) and 0 <= s.film.times[i] - v.sky.time < 10
         assert v.sky.pole is not None and v.sky.sure
+
+
+def test_it_says_the_same_minute_as_the_title(app, window):
+    from planetary_stacker.gui.backend import hm
+    w, p = window, window.session.current
+    w.session.set_time([p], 1705601398.0)  # 18:09:58
+    w.redraw()
+    assert hm(p.time) == "18:09" and "18:09 UTC" in w.view.title and w.object_view.title.text().endswith("18:09 UTC")
 
 
 def test_a_drawing_that_fails_is_told_once(app, night, monkeypatch):

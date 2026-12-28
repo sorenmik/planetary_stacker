@@ -867,7 +867,7 @@ def sky_of(object_key: str | None, time: float | None, meta: Meta, settings, out
     g, info, typed = meta.get_value, info or {}, typed or {}
     more = {"site": (settings.latitude, settings.longitude) if settings.site_known else None,
             "aperture_mm": g("aperture_mm"), "scale": g("scale")}
-    time = 10.0 * round(time / 10.0)  # (nothing on it moves in ten seconds)
+    time = 10.0 * (time // 10.0)  # (nothing on it moves in ten seconds; rounded down, as the minute in the picture's title)
     if outline is not None and object_key not in ("moon", "sun"):
         found = info.get("outline") or {}
         sure = bool(found.get("north_known", True)) and bool(found.get("mirrored_known", True))
