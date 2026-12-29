@@ -13,7 +13,7 @@ import pytest
 
 from planetary_stacker.finish import disk, trial
 from planetary_stacker.finish.blur import Blur, from_telescope
-from planetary_stacker.finish.finish import Finisher, _away, _lines_beside, _sky_kept
+from planetary_stacker.finish.finish import LIMB_BLUR, Finisher, _away, _lines_beside, _sky_kept
 from planetary_stacker.finish.which import finisher_for
 from planetary_stacker.jobs import Job, Stopped
 from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
@@ -84,7 +84,18 @@ def _rise(image: np.ndarray, o: Outline, start: float = 1.0) -> float:
 def test_the_blur_is_read_from_the_limb_although_its_wings_reach_into_the_sky(blur):
     truth, o, stack = _stack(blur=blur)
     p = Finisher(stack).prepared()
-    assert p["limb"] is not None and p["blurs"][1].fwhm(1) == pytest.approx(blur.fwhm(), rel=0.15)
+    assert p["limb"] is not None and p["limb"].blur_of(1).fwhm(1) == pytest.approx(blur.fwhm(), rel=0.15)
+
+
+def test_the_blur_that_is_taken_out_is_a_little_narrower_than_the_limb_says(jupiter):
+    """On the bench that comes nearest to the truth. Every colour alike, and a width that is typed in is taken as it is."""
+    f = jupiter[2] if isinstance(jupiter[2], Finisher) else Finisher(jupiter[2])
+    p = f.prepared()
+    said, taken = ([b(c).fwhm(c) for c in range(3)] for b in (p["limb"].blur_of, p["blurs"].__getitem__))
+    assert p["blurs"][1].source == "limb" and taken[1] == pytest.approx(LIMB_BLUR * said[1], rel=0.01)
+    assert taken == pytest.approx([LIMB_BLUR * v for v in said], rel=0.02)
+    asked = f.finish(FinishSettings(psf_fwhm=said[1] * (p["scale"] or 1.0)))
+    assert asked.info["blur_px"] == pytest.approx(said[1], rel=0.01) and asked.info["blur_from"] == "typed in"
 
 
 @pytest.mark.parametrize("part, width, wings",

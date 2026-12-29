@@ -52,6 +52,7 @@ TABLE = 4097
 LAYER_SIZES = (1, 2, 4, 8, 16, 32)  # px: the detail each of the six layers holds
 # Saturn's globe looks 0.90 to 0.93 as high as wide. An outline flatter than this is that of the rings as well
 GLOBE = 0.85
+LIMB_BLUR = 0.95  # of the blur that the limb says is taken: on the bench that brings the pictures nearest to the truth, in haze too
 MARGIN = 2.0  # blurs: how far inside a fitted limb the halves are compared (nearer, its misfit is taken for detail)
 FAINT_IN_GAP = 0.15  # of the object's brightness: fainter pieces in a gap that the object encloses are no part of it
 SKY_LEAST = 2e-3  # of the object's brightness: what is fainter in the sky far from the object is taken for sky
@@ -120,6 +121,13 @@ def keep_weight(d: detail_.Detail, k: np.ndarray, strength: float = 0.0, half: b
         cut = d.cut * (1.0 + 0.5 * max(0.0, strength))
         out = out * np.where(k > cut, np.exp(-((k - cut) / (0.3 * cut)) ** 2), 1.0)
     return out.astype(np.float32)
+
+
+def _as_wide(blurs: list[Blur], want: float, mid: int) -> list[Blur]:
+    """The blur of each colour, all made wider or narrower alike so that colour `mid` is `want` px wide at half height."""
+    ratio = [max(b.seeing, 0.05) / max(blurs[mid].seeing, 0.05) for b in blurs]
+    seeing = blurs[mid].with_width(want, mid).seeing
+    return [b.with_seeing(seeing * r) for b, r in zip(blurs, ratio)]
 
 
 def _colour_by_layer(blur_px: float) -> list[float]:
@@ -268,6 +276,7 @@ class Finisher:
                 most = max(1.25 * spec.fwhm(mid), 0.75 * have)
                 if have > most:
                     blurs = [replace(b.with_seeing(b.seeing * most / have), source="limb and detail") for b in blurs]
+            blurs = _as_wide(blurs, LIMB_BLUR * blurs[mid].fwhm(mid), mid)
         elif rim is not None:
             blurs = [rim] * nc
         else:
@@ -317,11 +326,8 @@ class Finisher:
         blurs = p["blurs"]
         if s.psf_fwhm is None:
             return blurs
-        want = float(s.psf_fwhm) / (p["scale"] or 1.0)
-        mid = min(1, p["nc"] - 1)
-        ratio = [max(b.seeing, 0.05) / max(blurs[mid].seeing, 0.05) for b in blurs]
-        seeing = blurs[mid].with_width(want, mid).seeing
-        return [replace(b.with_seeing(seeing * r), source="typed in") for b, r in zip(blurs, ratio)]
+        wide = _as_wide(blurs, float(s.psf_fwhm) / (p["scale"] or 1.0), min(1, p["nc"] - 1))
+        return [replace(b, source="typed in") for b in wide]
 
     def _step(self, name: str, key: tuple, make):
         old = self._cache.get(name)

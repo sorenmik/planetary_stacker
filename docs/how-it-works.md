@@ -158,7 +158,9 @@ fine lines on the right is not on the planet. It is noise.*
 
 First the blur is measured. It is described as the blur of the telescope (from its aperture, and the shadow of its second
 mirror) and the blur of the air. How wide it is can be seen at two places: at the planet's edge, which is sharp in truth, and in
-how fast the detail fades towards the fine sizes.
+how fast the detail fades towards the fine sizes. When it is read from the edge, the blur that is taken out is 5 % narrower
+than the edge says. On 21 simulated recordings of Jupiter and Mars that came nearer to the truth: by 1.1 points of 100 on
+average and by 2.8 at best. Three of them lost something, 0.6 points at most.
 
 Thin cloud, haze, dew and dust do something else: they spread a part of the light far around the planet, as a glow. The glow
 is wide and weak, the blur narrow. So the edge is fitted twice, once with the blur alone and once with a glow beside it. How
@@ -168,10 +170,9 @@ as wide as the edge itself says. In haze the detail is not asked: the glow has m
 leaves in the sky further out (a glow can reach further than the edge can tell) is taken out as well: the middle brightness at
 each distance from the planet, so that a moon stays.
 
-Measured on eight simulated recordings, from the recording to the finished picture, in points of 100: with half of the light in
-the glow Jupiter went from 13 to 63 and Mars from 46 to 77. With a fifth to a third of it, two of five recordings stayed the
-same and three lost 1 to 3 points, although the blur is nearer to the truth. With a tenth nothing much changed. No real
-recording in thick haze has been tried yet.
+Measured on nine simulated recordings, from the recording to the finished picture, in points of 100, before the glow was looked
+for and today: with half of the light in the glow Jupiter went from 13 to 64 and Mars from 46 to 78. With a tenth to a third
+of it, the change lies between 2 points less and 2 points more. No real recording in thick haze has been tried yet.
 
 Then each size of detail is made as strong again as the blur made it weak, but only as far as it is real. If half of what is
 there is noise, half is kept. Where the two halves stop agreeing, nothing is made stronger. This is called a Wiener filter. The

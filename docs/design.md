@@ -344,7 +344,9 @@ The steps of `Finisher`:
 2. **Take the moons out** that stand free of the planet.
 3. **Measure.** The two halves are compared at each size of detail (Fourier ring correlation, limit 0.143). That gives the power of the real
    detail and of the noise. The blur comes from the limb, from how fast the detail fades, or from the seeing. At the limb a glow of haze is
-   fitted beside the blur (`disk.fit_limb`), so that it does not pass for blur.
+   fitted beside the blur (`disk.fit_limb`), so that it does not pass for blur. A blur from the limb is taken 5 % narrower than it says
+   (`LIMB_BLUR`): on 21 simulated stacks of Jupiter and Mars that wins 1.1 points of 100 on average (2.8 at best, 0.6 lost at worst). At 8 %
+   it wins as much, but loses more in poor seeing. Saturn's blur comes from the seeing of the frames and is right as it is.
 4. **Sharpen** with a Wiener filter: each size is brought back as far as the blur made it weak, and kept by the share of it that is real.
    The fitted disk is taken out before and put back with a clean edge, so no ring can grow there.
 5. **Take out the noise** that is left, layer by layer, colour noise more firmly than brightness noise.
@@ -636,7 +638,6 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **Row and column noise** | Not found in the recording itself, so stripes need a flat |
 | **Enlarging** | Never chosen by itself. The *Stack* tab only tells when it is worth a try |
 | **Blur in haze** | With a third to a half of the light in the glow it comes out within a quarter of the truth on most simulated stacks, and 40 % off on one in ten. The goal was a tenth. On small disks and on planets lit from the side no glow is looked for. The bench has no hazy recording yet, and no real one was tried |
-| **The blur from the limb** | On the bench a blur 5 % narrower than the limb says brings the pictures nearer to the truth: 0.7 points of 100 on average, 2.5 at best (Jupiter in good seeing), 0.6 worse at worst, and 1.3 points on the hazy recordings. Saturn's blur comes from the frames and is right. Not done yet: *Ask the AI* has learned with the blur as it is, and would have to be taught again |
 | **The trained noise remover** | On a large mosaic in colour it takes 1.8 times as long as the usual one. It wins a third of a point, of one point that is there to win |
 | **Saturn** | Its faint inner ring is often missing, and the edges of the rings have the largest errors. A model of the rings would need the blur's wings to a few per cent (section 15) |
 | **Moons** | Close to the limb they are left as they are. Saturn's are not drawn as points. The bench blurs a moon once more before it compares, and counts the recipe's stronger colours as an error: its number for moons says too little |
