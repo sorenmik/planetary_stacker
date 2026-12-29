@@ -396,8 +396,10 @@ def _items(given: Iterable) -> list[Item]:
 
 
 def _open(path: Path) -> tuple[Stack, Picture | None, FinishSettings]:
-    from ..pipeline import open_stack
-    st, recipe, _ = open_stack(path)
+    from ..io.names import filter_from_name
+    from ..pipeline import name_of, open_stack
+    st, recipe, head = open_stack(path)
+    filter_from_name(st, *map(name_of, head.get("sources") or [path]))
     return st, None, recipe.finish
 
 

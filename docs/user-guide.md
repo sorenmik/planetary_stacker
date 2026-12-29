@@ -704,6 +704,8 @@ Some examples:
     planetary-stacker animate stacked/ --set seconds=5 --set format=gif
     planetary-stacker animate long.ser --set piece=60 --set every=60
 
+* `derotate` makes one colour picture of stacks through red, green and blue filters. The filter is read from the recording's
+  name (`Jup_2130_R.ser`) when nothing else tells it. `animate` uses only the stacks of one filter.
 * `--dry-run` shows what would be made of a night, and stops there.
 * `--watch` keeps looking for new recordings. Ctrl + C ends it.
 * `--only-picture` keeps only the finished picture.

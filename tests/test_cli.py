@@ -368,3 +368,37 @@ def test_what_an_old_code_page_lacks_is_written_in_plain_letters():
     text = "10 stacks → 3 derotated, 0.55″, ≥ 2 · 5 × ☂"
     assert text.encode("cp1252", "planetary-stacker-plain").decode("cp1252") == \
         '10 stacks -> 3 derotated, 0.55", >= 2 · 5 × ?'
+
+
+def _made(folder, name, filter_name=None, minute=0, channel=0):
+    """A small mono Jupiter as `stack` leaves it, of a recording whose file name alone may tell the filter."""
+    from planetary_stacker.finish.recipe import built_in
+    from planetary_stacker.geometry import simulate
+    from planetary_stacker.geometry.planet import outline_for
+    from planetary_stacker.pipeline import save_project
+    t = simulate.utc(2026, 12, 26, 2, minute)
+    outline = outline_for("jupiter", t, 0.5, 20.0, False, (55.0, 50.0))
+    stack = simulate.stack("jupiter", t, outline, (100, 110), noise=0.003, seed=minute, colour=channel, filter_name=filter_name)
+    stack.info["outline"] = {"north_known": True, "mirrored_known": True}
+    return save_project(folder / f"{name}.stacker", stack, built_in("jupiter"), [folder / f"{name}.ser"])
+
+
+def test_filters_are_known_from_the_names_of_the_recordings(tmp_path):
+    from planetary_stacker.animate.make import AnimationSettings, make_frames
+    files = [_made(tmp_path, f"Jup_02{m:02d}_{f}", minute=m, channel="RGB".index(f)) for m, f in ((0, "R"), (2, "G"), (4, "R"))]
+    with make_frames(files, AnimationSettings(between=0, steady=False)) as film:
+        assert "only the 2 with R are used" in " ".join(film.notes) and len(film.info["recordings"]) == 2
+    # what the capture program wrote down goes before the name
+    files = [_made(tmp_path, f"Jup_03{m:02d}_{f}", "IR", minute=m) for m, f in ((0, "R"), (2, "G"))]
+    with make_frames(files, AnimationSettings(between=0, steady=False)) as film:
+        assert "filters" not in " ".join(film.notes)
+
+
+def test_derotating_red_green_and_blue_gives_a_colour_picture(tmp_path, capsys):
+    from planetary_stacker.model import Stack
+    files = {f: _made(tmp_path, f"Jup_02{m:02d}_{f}", minute=m, channel="RGB".index(f)) for m, f in enumerate("RGB")}
+    assert main.main(["derotate", *map(str, files.values()), "-o", str(tmp_path / "colour"), "-q"]) == 0
+    assert Stack.load(next((tmp_path / "colour").glob("*.stacker"))).colour and "as one" not in capsys.readouterr().out
+    assert main.main(["derotate", str(files["R"]), str(files["G"]), "-o", str(tmp_path / "grey"), "-q"]) == 0
+    assert "through different filters (G, R), and are stacked as one" in capsys.readouterr().out
+    assert not Stack.load(next((tmp_path / "grey").glob("*.stacker"))).colour

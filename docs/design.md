@@ -455,7 +455,7 @@ the prominences, false colour. In a series the surface is turned back so that sp
 | Read | `scan.py`, `quick.py` | Headers, times, `.txt` and `.csv` only: a few milliseconds for each recording |
 | Group | `groups.py` | Nights (a break of 6 hours begins a new one; the Sun has its own), sequences, cut captures, filter sets, mosaics |
 | Judge | `judge.py` | Clouds, over-exposed, cut off, out of focus, too few frames; which recording is best |
-| Plan | `plan.py`, `speed.py`, `why.py` | One row for each object, with the time and disk space it needs, and why something cannot be made. The speed is learnt from this computer |
+| Plan | `plan.py`, `speed.py`, `why.py` | One row for each object, with the time and disk space it needs, and why something cannot be made. The speed is learnt from the last pieces of work on this computer: seconds that always pass and seconds for each pixel, with the graphics card and without |
 | Do | `batch.py`, `state.py` | The plan carried out |
 | Tell | `report.py` | One `.html` page without scripts, folder names or anything from the internet |
 
@@ -503,7 +503,7 @@ It is read with `allow_pickle=False`: a file from somebody else cannot run code.
 |---|---|
 | `config/settings.json` | What the window remembers |
 | `config/app.log` | The log, for *Report a problem* |
-| `data/speed.json` | How fast this computer is |
+| `data/speed.json` | How large the last pieces of work of each kind were, and how long they took |
 
 The masters of flats and darks are in the cache folder (`…\Planetary Stacker\cache`, on Linux `~/.cache/planetary-stacker`).
 
@@ -626,13 +626,12 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **Comparison with other programs** | The bench can score their results (`bench others`) and `geometry/compare.py` prepares one with WinJUPOS. Somebody has to run them by hand |
 | **More real recordings** | Mono through R, G and B filters, mosaics with the imager's list, a modern Mars, a dated Saturn, planets low in the sky. These parts were tried on simulated recordings only |
 | **The graphics card elsewhere** | Tried on one AMD chip. NVIDIA, Intel, Linux and the Raspberry Pi are open. So is measuring the frames on the card |
-| **The time a batch expects** | It does not tell the graphics card from the processor, so it can say far too much with the card (`night/speed.py`) |
 | **Row and column noise** | Not found in the recording itself, so stripes need a flat |
 | **Enlarging** | Never chosen by itself. The *Stack* tab only tells when it is worth a try |
 | **Blur in thick haze** | Up to 40 % too wide |
 | **Saturn** | Small marks stay between the globe and the rings |
 | **Moons** | In poor seeing they stay further from the truth than the planet. Close to the limb they are left as they are. Saturn's are not drawn as points |
-| **Filters** | The imager does not write the filter yet. With its recordings it is taken from the file's name. `animate` on the command line does not do that for `.stacker` files, so it can mix filters |
+| **Filters** | The imager does not write the filter yet. With its recordings it is taken from the file's name |
 | **Different scales in one animation** | Detail is compared per pixel, so a recording with larger pixels counts a little too much |
 | **Impacts** | No recording of a real one was tried. A satellite that shines up twice on its way is told as two possible impacts. The Moon's dark side, where impacts flash too, is not looked at |
 | **Long recordings** | The size of the pieces was tried on Jupiter only |

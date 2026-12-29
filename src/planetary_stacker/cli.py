@@ -114,7 +114,9 @@ def derotate(a: argparse.Namespace) -> int:
     from . import pipeline
     from .geometry.derotate import derotate as turn_together
     from .geometry.fit import find_orientation, way_known
+    from .geometry.mono import combine_filters, filter_of
     from .io import singles
+    from .io.names import filter_from_name
     from .io.ready import is_ready
     paths = [p for name in a.files for p in _stacks_in(Path(name)) or _files([name], lights=True)]
     if len(paths) == 1 and paths[0].is_dir():  # (one folder of single pictures: finished stacks, then)
@@ -128,17 +130,25 @@ def derotate(a: argparse.Namespace) -> int:
         part = job.part(0.9 * i / len(paths), 0.9 * (i + 1) / len(paths))
         if p.suffix.lower() == pipeline.PROJECT or is_ready(p):
             s, r, head = pipeline.open_stack(p, _store())
-            why = head.get("notes", [])
+            why, names = head.get("notes", []), head.get("sources") or [p]
         else:
             r = _recipe(a, p)
             s, why = pipeline.stack_file(p, r.stack, part)
+            names = [p]
+        filter_from_name(s, *map(pipeline.name_of, names))
         if s.outline is None or s.time is None:
             raise Problem(" ".join([f"{p.name} cannot be turned: its time and the planet's outline are needed.", *why]))
         recipe = recipe or r
         stacks.append(s)
     way = [] if way_known(stacks) else [find_orientation(stacks).sentence]  # (one stack alone may not tell it)
-    joined = turn_together(stacks, job=job.part(0.9, 0.97))
-    singles.keep(joined, stacks, singles.RECORDING, [pipeline.name_of(p) for p in paths])
+    through = [None if s.colour else filter_of(s) for s in stacks]
+    if {"R", "G", "B"} <= set(through):
+        joined = combine_filters(stacks, job=job.part(0.9, 0.97), sharp="L" if "L" in through else None)
+    else:
+        joined = turn_together(stacks, job=job.part(0.9, 0.97))
+        singles.keep(joined, stacks, singles.RECORDING, [pipeline.name_of(p) for p in paths])
+        if len(some := sorted({f or "not known" for f in through})) > 1 and not any(s.colour for s in stacks):
+            way.append(f"These were recorded through different filters ({', '.join(some)}), and are stacked as one")
     recipe = replace(recipe, finish=_changed(recipe.finish, a.finish))
     picture, recipe, notes = pipeline.finished(joined, recipe, a.ai)
     made = pipeline.Made(paths, joined, picture, notes=way + list(joined.info.get("notes", [])) + notes)

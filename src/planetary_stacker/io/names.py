@@ -139,3 +139,26 @@ def filter_of(text: str | None) -> str | None:
         if re.fullmatch(pattern, t, re.IGNORECASE):
             return name
     return t
+
+
+FILTERS = {"R", "G", "B", "L", "IR", "UV", "CH4", "Ha", "CaK"}
+
+
+def filter_in(stem: str) -> str | None:
+    """The filter between the marks of a file name: "Jup_213045_R" -> "R", "…-Jupiter-IR685" -> "IR". One letter counts as a
+    capital only, and numbers alone say nothing."""
+    stem = re.sub(r"UV[ _/-]*IR[ _-]*(cut|block)([ _-]*L(?![a-z]))?", "L", stem, flags=re.IGNORECASE)
+    for part in reversed(re.split(r"[ _.\-+()]+", stem)):
+        # (that is an UV filter by one maker)
+        if part.isdigit() or (len(part) == 1 and not part.isupper()) or object_of(part) == "venus":
+            continue
+        if filter_of(part) in FILTERS:
+            return filter_of(part)
+    return None
+
+
+def filter_from_name(stack, *names: str) -> None:
+    """Notes the filter of a mono stack in its `meta` when nobody wrote it down and the names of its recordings tell it, all of
+    them the same."""
+    if stack.image.ndim == 2 and not stack.meta.get_value("filter") and len(found := {filter_in(n) for n in names}) == 1:
+        stack.meta.put("filter", found.pop(), "file")

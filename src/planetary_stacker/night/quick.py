@@ -15,7 +15,7 @@ import numpy as np
 
 from ..io import recording as reader
 from ..io import sidecar
-from ..io.names import filter_of, object_of
+from ..io.names import filter_in, object_of
 from .items import BROKEN, CLOUDS, CUT, DROPPED, LIGHT, OTHER, TIMES, Curve, Item, Problem
 
 ROWS = 600  # so many lines of a frame log are looked at, evenly spread
@@ -36,7 +36,6 @@ SERIOUS_NOTES = (
     ("have the same time", TIMES),
     ("type the time in", TIMES), ("date of the file itself", TIMES), ("Frames are missing", DROPPED), ("was cut off", OTHER))
 HARMLESS_NOTES = ("probably local time",)  # (a name in local time is usual)
-FILTERS = {"R", "G", "B", "L", "IR", "UV", "CH4", "Ha", "CaK"}
 
 
 def stem_of(path: Path) -> str:
@@ -163,19 +162,6 @@ def _names(item: Item, places: Iterable[str]) -> None:
     if item.filter is None and item.sensor == "mono":
         item.filter = filter_in(stem)
         item.meta.put("filter", item.filter, "file")
-
-
-def filter_in(stem: str) -> str | None:
-    """The filter between the marks of a file name: "Jup_213045_R" -> "R", "…-Jupiter-IR685" -> "IR". One letter counts as a
-    capital only, and numbers alone say nothing."""
-    stem = re.sub(r"UV[ _/-]*IR[ _-]*(cut|block)([ _-]*L(?![a-z]))?", "L", stem, flags=re.IGNORECASE)
-    for part in reversed(re.split(r"[ _.\-+()]+", stem)):
-        # (that is an UV filter by one maker)
-        if part.isdigit() or (len(part) == 1 and not part.isupper()) or object_of(part) == "venus":
-            continue
-        if filter_of(part) in FILTERS:
-            return filter_of(part)
-    return None
 
 
 # --- the frame log ------------------------------------------------------------------------------------------------------------
