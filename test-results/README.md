@@ -12,24 +12,24 @@ show it in still air, and the truth itself. Everything was made with the automat
 
 ## Results
 
-Version 0.1.0, 28 December 2026.
+Version 0.1.0, 29 December 2026.
 
 | Recording | Stack | Perfect alignment | Finished | Finest detail | Telescope's limit | Invented |
 |---|--:|--:|--:|--:|--:|--:|
-| Jupiter, good air (1.0″) | 78 | 81 | 73 | 0.55″ | 0.40″ | 2.4 % |
-| Jupiter low in the sky, bad air (2.2″), hot pixels | 22 | 27 | 41 | 1.11″ | 0.40″ | 1.8 % |
-| Jupiter, one of ten recordings in 20 minutes | 71 | 75 | 71 | 0.60″ | 0.40″ | 2.2 % |
-| – all ten turned to one moment and added up | 76 | – | 73 | 0.56″ | 0.40″ | 2.3 % |
-| Jupiter on an alt-az mount: the picture turns | 69 | 70 | 69 | 0.60″ | 0.40″ | 2.1 % |
-| Io, Europa and their shadows on Jupiter | 76 | 80 | 72 | 0.57″ | 0.40″ | 2.5 % |
-| Jupiter with clouds, torn and doubled frames, jumps | 63 | 71 | 65 | 0.66″ | 0.40″ | 2.2 % |
-| Saturn, dim, long exposures | 81 | 80 | 83 | 0.47″ | 0.40″ | 4.1 % |
-| Mars through a red filter | 70 | 70 | 84 | 0.56″ | 0.47″ | 1.8 % |
-| Mars through a green filter | 72 | 72 | 80 | 0.46″ | 0.39″ | 1.9 % |
-| Mars through a blue filter | 69 | 72 | 80 | 0.40″ | 0.34″ | 2.6 % |
-| The Moon, one tile | 82 | 87 | 82 | 0.56″ | 0.47″ | 7.3 % |
+| Jupiter, good air (1.0″) | 78 | 81 | 76 | 0.54″ | 0.40″ | 2.1 % |
+| Jupiter low in the sky, bad air (2.2″), hot pixels | 22 | 27 | 41 | 1.10″ | 0.40″ | 1.7 % |
+| Jupiter, one of ten recordings in 20 minutes | 71 | 75 | 72 | 0.59″ | 0.40″ | 2.0 % |
+| – all ten turned to one moment and added up | 75 | – | 74 | 0.54″ | 0.40″ | 2.0 % |
+| Jupiter on an alt-az mount: the picture turns | 69 | 70 | 71 | 0.59″ | 0.40″ | 1.9 % |
+| Io, Europa and their shadows on Jupiter | 76 | 80 | 74 | 0.55″ | 0.40″ | 2.2 % |
+| Jupiter with clouds, torn and doubled frames, jumps | 63 | 71 | 66 | 0.64″ | 0.40″ | 2.0 % |
+| Saturn, dim, long exposures | 81 | 80 | 83 | 0.47″ | 0.40″ | 4.0 % |
+| Mars through a red filter | 70 | 70 | 87 | 0.56″ | 0.47″ | 1.6 % |
+| Mars through a green filter | 72 | 72 | 82 | 0.46″ | 0.39″ | 1.7 % |
+| Mars through a blue filter | 69 | 72 | 79 | 0.40″ | 0.34″ | 2.5 % |
+| The Moon, one tile | 82 | 87 | 82 | 0.56″ | 0.47″ | 7.2 % |
 | – the next tile | 82 | 86 | 81 | 0.56″ | 0.47″ | 4.8 % |
-| – both joined | 82 | – | 82 | 0.56″ | 0.47″ | 4.8 % |
+| – both joined | 82 | – | 82 | 0.56″ | 0.47″ | 4.7 % |
 | Sunspots and granules, 15 cm telescope | 88 | 95 | 78 | 0.88″ | 0.74″ | 1.4 % |
 | A Jupiter without any markings | – | – | – | – | 0.40″ | 0.1 % |
 
