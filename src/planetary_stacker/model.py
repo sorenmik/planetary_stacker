@@ -21,6 +21,8 @@ from typing import Any
 
 import numpy as np
 
+from .files import put
+
 # where a value came from, the most trusted first
 SOURCES = ("typed in", "imager", "capture program", "measured", "file", "assumed")
 
@@ -188,7 +190,7 @@ class Stack:
         try:
             with open(part, "wb") as f:
                 np.savez(f, head=np.array(json.dumps(self.head())), **{k: getattr(self, k) for k in self.ARRAYS})
-            part.replace(path)
+            put(part, path)
         finally:
             part.unlink(missing_ok=True)  # (the disk is full: half a file would keep it so)
         return path

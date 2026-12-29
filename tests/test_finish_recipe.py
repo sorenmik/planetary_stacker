@@ -1,4 +1,5 @@
 import json
+import threading
 
 import pytest
 
@@ -42,6 +43,23 @@ def test_recipes_with_nearly_the_same_name_keep_their_own_files(tmp_path):
     assert len(store.all()) == 6 and store.get("mars").finish.strength == 0.9 and store.get("Mars").finish.strength == 0.2
     path.rename(tmp_path / "from a friend.json")  # a recipe's file may have any name
     assert store.delete("mars") and not store.delete("mars") and store.get("Mars") and len(store.all()) == 5
+
+
+def test_a_recipe_that_is_being_read_can_be_replaced_and_deleted(tmp_path):
+    """The window reads them on other threads, and Windows replaces and deletes no file that is open."""
+    store = Store(tmp_path)
+    path = store.save(Recipe("mine", "jupiter"))
+
+    def held(do):
+        with open(path, encoding="utf-8") as f:
+            soon = threading.Timer(0.12, f.close)
+            soon.start()
+            done = do()
+            soon.join()
+        return done
+    held(lambda: store.save(Recipe("mine", "jupiter", finish=FinishSettings(strength=0.3))))
+    assert store.get("mine").finish.strength == 0.3 and [p.name for p in tmp_path.iterdir()] == [path.name]
+    assert held(lambda: store.delete("mine")) and store.all() == []
 
 
 def test_a_damaged_recipe_does_not_take_the_others_with_it(tmp_path, caplog):

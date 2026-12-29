@@ -11,6 +11,7 @@ import json
 import logging
 from dataclasses import asdict, dataclass, field, fields
 
+from ..files import put
 from ..report import config_dir
 
 log = logging.getLogger(__name__)
@@ -117,7 +118,7 @@ class Settings:
             path.parent.mkdir(parents=True, exist_ok=True)
             part = path.with_suffix(".part")
             part.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False), encoding="utf-8")
-            part.replace(path)
+            put(part, path)
         except OSError as e:
             log.warning("could not save the settings: %s", e)
             return str(e)

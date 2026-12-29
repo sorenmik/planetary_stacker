@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__
+from .files import put
 from .jobs import Job
 from .model import FinishSettings, Picture, Stack, StackSettings, readable
 
@@ -292,7 +293,7 @@ def save_project(path: Path, stack: Stack, recipe, sources: Sequence[Path], pict
             z.writestr("project.json", json.dumps(head, default=str, indent=1))
             if stack.singles is not None:
                 stack.singles.write(z)
-        part.replace(path)
+        put(part, path)
     finally:
         part.unlink(missing_ok=True)  # (the disk is full: half a file would keep it so)
     return path

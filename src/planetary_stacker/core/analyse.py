@@ -11,6 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ..files import put
 from ..io.recording import Recording
 from ..jobs import Job
 from ..model import Outline, StackSettings
@@ -76,7 +77,7 @@ class Analysis:
             with open(part, "wb") as f:
                 more = {} if self.crossed is None else {"crossed": np.packbits(self.crossed, axis=None)}
                 np.savez_compressed(f, head=np.array(json.dumps(head)), **{k: getattr(self, k) for k in self.ARRAYS}, **more)
-            part.replace(path)
+            put(part, path)
         finally:
             part.unlink(missing_ok=True)  # (the disk is full: half a file would keep it so)
         return path

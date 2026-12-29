@@ -12,7 +12,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 
 | Part | Findings | Done |
 |---|---|---|
-| W: using the window | 26 | 26 |
+| W: using the window | 27 | 27 |
 | B: batch, command line, release | 22 | 17 |
 | C: measuring and stacking | 15 | 15 |
 | F: sharpening, colour, the Sun | 16 | 16 |
@@ -50,6 +50,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W24 | Low | For recordings of other programs the recording's details are mostly a list of "not known" | done |
 | W25 | Low | Two different switches have the same name, **Align red and blue to green**: one for the frames, one for the finished stack | done |
 | W26 | Low | The button that shows what does not fit on the toolbar has no tooltip | done |
+| W27 | Medium | On Windows a recipe or a finished picture sometimes cannot be saved or deleted, because the program itself is reading the file at that moment | done |
 
 ## B: batch, command line, release
 

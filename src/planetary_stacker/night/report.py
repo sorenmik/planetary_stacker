@@ -21,6 +21,7 @@ import numpy as np
 
 from .. import __version__
 from ..core import impact
+from ..files import put
 from ..long import told as in_pieces
 from .items import SERIOUS, Item, Night, plural, utc_date, utc_hm
 from .judge import rank, score
@@ -75,7 +76,7 @@ def write_page(plan: Plan, report=None, path: str | Path | None = None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
     part.write_text(text, encoding="utf-8")
-    part.replace(path)
+    put(part, path)
     return path
 
 

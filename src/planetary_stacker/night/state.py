@@ -15,6 +15,7 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from ..files import put
 from ..io import singles
 from ..long import derotated_in, turned
 from ..model import FinishSettings, StackSettings
@@ -98,14 +99,7 @@ class State:
         part.write_text(json.dumps({"program": "Planetary Stacker", "made": self.made, "looks": self.looks,
                                     "working": self.working},
                                    indent=1, ensure_ascii=False, default=str), encoding="utf-8")
-        for wait in (0.05, 0.2, 0.5, None):  # (a virus scanner may hold the old file for a moment)
-            try:
-                part.replace(self.folder / FILE)
-                return
-            except PermissionError:
-                if wait is None:
-                    raise
-                time.sleep(wait)
+        put(part, self.folder / FILE)
 
     # -- one program at a time -----------------------------------------------------------------
     def open(self) -> None:

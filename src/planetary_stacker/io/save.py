@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 
 from .. import __version__
+from ..files import put
 from ..model import FinishSettings, Meta
 
 PROGRAM = f"Planetary Stacker {__version__}"
@@ -105,7 +106,7 @@ def write_new(path: str | Path, write: Callable[[BinaryIO], object], replace: bo
             f.flush()
             os.fsync(f.fileno())
         if replace:
-            part.replace(path)
+            put(part, path)
             return path
         return _give_name(part, path)
     except OSError as e:

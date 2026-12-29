@@ -15,6 +15,7 @@ from typing import Any, get_type_hints
 
 import numpy as np
 
+from ..files import put, remove
 from ..model import FinishSettings, StackSettings
 
 log = logging.getLogger(__name__)
@@ -167,13 +168,13 @@ class Store:
         path = self._path(recipe.name)
         part = path.with_name(path.name + ".part")
         part.write_text(json.dumps({"version": VERSION, **recipe.to_json()}, indent=1), encoding="utf-8")
-        part.replace(path)
+        put(part, path)
         return path
 
     def delete(self, name: str) -> bool:
         path = self._path(name)
         if path.is_file():
-            path.unlink()
+            remove(path)
             return True
         return False
 
