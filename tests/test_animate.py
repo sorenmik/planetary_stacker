@@ -161,8 +161,6 @@ def test_saved_with_what_it_was_made_of(frames, tmp_path):
     assert len(d["pictures"]) == len(frames) and sum(p.get("filled", False) for p in d["pictures"]) == 3
     assert d["in_between"] == "turned" and d["recordings"][4]["left_out"] == "clouds"
     assert "AppData" not in json.dumps(d) and "Users" not in json.dumps(d)
-    size = frames.file_size()
-    assert 0.5 * path.stat().st_size < size < 2 * path.stat().st_size
 
 
 def test_same_look_from_plain_stacks(night):
@@ -568,13 +566,6 @@ def test_settings_travel_and_are_checked():
             replace(s, **bad).check()
     with pytest.raises(ValueError, match="at least two"):
         make_frames([], s)
-
-
-def test_estimate():
-    e = make.estimate([T0 + 240 * i for i in range(36)], AnimationSettings(each=1), (520, 640), 180)
-    assert e.pictures == 141 and abs(e.seconds - 280 / 24) < 0.01 and e.width == 640 and 1300 < e.speed_up < 1500
-    assert make.estimate([T0, T0 + 240], AnimationSettings(size=300), (520, 640), 180).width == 300
-    assert "pictures" in e.as_text()
 
 
 def test_leave_out():

@@ -53,16 +53,15 @@ class Format:
     name: str  # for the user
     ending: str  # of the file; "" for a folder
     note: str  # one line for the user
-    kb_per_mpx: float  # a coarse guess of the size, for `make.estimate`: kB for a million pixels of planet
 
 
 FORMATS: dict[str, Format] = {f.key: f for f in (
-    Format("webp", "WebP, for the web", ".webp", "Small and good; every browser and phone shows it.", 60.0),
-    Format("gif", "GIF, shown everywhere", ".gif", "Only 256 colours, and large files.", 420.0),
-    Format("apng", "APNG, nothing lost", ".png", "Every pixel as it is; large files.", 900.0),
-    Format("mp4", "Video (MP4)", ".mp4", "Very small. Browsers, VLC, new phones; some apps want another kind (H.264).", 14.0),
-    Format("webm", "Video (WebM)", ".webm", "Very small. Browsers and VLC.", 14.0),
-    Format("png", "Single pictures (PNG, 16 bit)", "", "A folder with every picture, for other programs.", 2800.0),
+    Format("webp", "WebP, for the web", ".webp", "Small and good; every browser and phone shows it."),
+    Format("gif", "GIF, shown everywhere", ".gif", "Only 256 colours, and large files."),
+    Format("apng", "APNG, nothing lost", ".png", "Every pixel as it is; large files."),
+    Format("mp4", "Video (MP4)", ".mp4", "Very small. Browsers, VLC, new phones; some apps want another kind (H.264)."),
+    Format("webm", "Video (WebM)", ".webm", "Very small. Browsers and VLC."),
+    Format("png", "Single pictures (PNG, 16 bit)", "", "A folder with every picture, for other programs."),
 )}
 
 

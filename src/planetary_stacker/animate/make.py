@@ -240,42 +240,6 @@ def _clock(t: float) -> str:
     return datetime.fromtimestamp(t, timezone.utc).strftime("%H:%M")
 
 
-@dataclass
-class Estimate:
-    pictures: int  # different ones
-    shown: int  # in one round
-    seconds: float  # of one round
-    width: int
-    height: int
-    bytes: int  # of the file, roughly
-    speed_up: float  # how many times faster than real time
-    work_seconds: float  # to make it on this computer, roughly
-
-    def as_text(self) -> str:
-        size = f"{self.bytes / 1e6:.0f} MB" if self.bytes >= 2e6 else f"{max(1, self.bytes // 1000)} kB"
-        return f"{self.pictures} pictures, {self.seconds:.1f} s at one go, {self.width} x {self.height}, about {size}"
-
-
-def estimate(times: Sequence[float], settings: AnimationSettings, shape: tuple[int, int] = (1000, 1000),
-             radius: float | None = None, body: str | None = "jupiter") -> Estimate:
-    """What an animation will be like, before anything is worked out. times: of the recordings; shape (h, w) of their pictures;
-    radius: of the planet, px. The file's size is a coarse guess; `Frames.file_size` measures it."""
-    s, times = settings, sorted(times)
-    plan = make_plan(times, [], s, body in TURNS)
-    play = play_order(len(plan.times), s)
-    w, h = _canvas_size(shape[1] / 2, shape[0] / 2, radius or 0.35 * min(shape), s, body)[0]
-    k = w / max(1.0, 2 * (radius or 0.35 * min(shape)) * s.crop) if s.crop else min(1.0, w / shape[1])
-    full = math.pi * ((radius or 0.35 * min(shape)) * k) ** 2 if body not in SURFACES else w * h
-    f = save.FORMATS[s.format]
-    n = len({i for i, _ in play}) if s.format in ("png", "mp4", "webm") else len(play)
-    size = n * (full * f.kb_per_mpx / 1000 * (1.6 if s.quality > 95 and f.key == "webp" else 1.0) + 800)
-    shown = sum(d for _, d in play)
-    span = plan.times[-1] - plan.times[0] if plan.times else 0.0
-    one_way = len({i for i, _ in play}) / s.fps
-    return Estimate(len({i for i, _ in play}), len(play), shown, w, h, int(size), span / one_way if one_way else 0.0,
-                    3.0 + len(times) * 1.5 + len(plan.times) * full / 1e6 * 0.35 * (s.each + 1) / WORKERS)
-
-
 def _canvas_size(hx: float, hy: float, radius: float, s: AnimationSettings, body: str | None) -> tuple[tuple[int, int], float]:
     """((width, height), k): hx, hy: how far the recordings reach from the middle, px; k: the size of the drawing against
     them."""
@@ -378,16 +342,6 @@ class Frames(Sequence):
                     t.cancel()
                 raise
         job.step(1.0)
-
-    def file_size(self, format: str | None = None, quality: int | None = None) -> int:
-        """Bytes the file will have, from packing a few of the pictures. Videos are smaller than this says."""
-        n, format, quality = len(self), format or self.settings.format, quality or self.settings.quality
-        some = sorted({0, n // 2, n - 1})
-        with tempfile.TemporaryDirectory() as d:
-            p = save.save_animation(Path(d) / "try", self, [(i, 0.1) for i in some], format, quality, deep=self.deep)
-            size = sum(f.stat().st_size for f in p.iterdir()) if p.is_dir() else p.stat().st_size
-        kept = {i for i, _ in self.play}
-        return int(size / len(some) * (len(kept) if format in ("png", "mp4", "webm") else len(self.play)))
 
     def save(self, path: str | Path, job: Job | None = None) -> Path:
         """The animation as the settings say, with `<name>.json` beside it: what every picture was made of."""

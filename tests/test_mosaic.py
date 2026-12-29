@@ -209,7 +209,7 @@ def test_uneven_light_is_found():
     e = even_out(pics, [0.0] * 3, places, [np.ones((400, 400), np.float32)] * 3)
     assert e.before > 0.05 and e.after < 0.006
     off = even_out(pics, [0.0] * 3, places, [np.ones((400, 400), np.float32)] * 3, enabled=False)
-    assert all(v[0].none for v in off.lights)
+    assert all(np.allclose(v[0].factor, Light.none().factor) and not v[0].stray.any() for v in off.lights)
 
 
 def test_blocks_give_the_same_as_one_piece():
