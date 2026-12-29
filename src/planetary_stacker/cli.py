@@ -26,7 +26,7 @@ def info(a: argparse.Namespace) -> int:
     """What is known about recordings, and where each value came from."""
     from .io.recording import open_recording
     failed, out = 0, []
-    for path in _files(a.files):
+    for path in _recordings(a.files):
         try:
             with open_recording(path) as rec:
                 notes = list(rec.notes)
@@ -54,7 +54,7 @@ def stack(a: argparse.Namespace) -> int:
     """Recordings to finished pictures, one by one."""
     from . import pipeline
     failed, made = 0, []
-    for path in _files(a.files, lights=True):
+    for path in _recordings(a.files, lights=True):
         progress = Progress(path.name, quiet=a.quiet or a.json)
         try:
             m = pipeline.process_recording(path, _recipe(a, path), a.out, Job(progress), keep=_keep(a), ai=a.ai)
@@ -164,6 +164,7 @@ def night(a: argparse.Namespace) -> int:
         raise Problem(f"There is no folder {folder}")
     found = scan_folder(folder, results=a.out)
     if not found.recordings and not found.now and not a.watch:
+        _no_results(folder)
         raise Problem(f"No recordings (.ser, .avi) in {folder}. A folder of single pictures is one recording: use 'stack' for it")
     options = Options()
     if a.out:
@@ -494,6 +495,28 @@ def _files(names: list[str], also: tuple[str, ...] = (), lights: bool = False, m
         else:
             raise Problem(f"There is no file {p}")
     return out
+
+
+def _recordings(names: list[str], lights: bool = False) -> list[Path]:
+    """The files for a command that needs the frames of recordings. (derotate takes a folder of finished pictures too.)"""
+    files = _files(names, lights=lights)
+    for p in files:
+        if p.is_dir():
+            _no_results(p)
+    return files
+
+
+def _no_results(folder: Path) -> None:
+    """Problem for a folder of pictures that this program made: they are not the frames of a recording."""
+    from .pipeline import ENDS, PROJECT
+    files = sorted(folder.iterdir())
+    ours = any(q.name.endswith((PROJECT, ENDS["stack"])) for q in files)
+    if not ours and (png := next((q for q in files if q.suffix.lower() == ".png" and q.is_file()), None)):
+        with open(png, "rb") as f:  # (only the finished pictures were kept: each says who made it, near its beginning)
+            ours = b"Planetary Stacker " in f.read(4000)
+    if ours:
+        raise Problem(f"The pictures in {folder} are finished already, they are not the frames of a recording: use the folder with "
+                      f"the recordings, or 'finish', 'derotate' or 'animate' for these")
 
 
 def _stacks_in(folder: Path) -> list[Path]:

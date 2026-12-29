@@ -223,6 +223,28 @@ def test_a_folder_of_single_pictures_is_a_recording(tmp_path, capsys):
     assert cli._files([str(folder)]) == [folder / "video.ser"]
 
 
+@pytest.mark.parametrize("kept", ["everything", "stack", "pictures only"])
+def test_finished_pictures_are_not_the_frames_of_a_recording(kept, tmp_path, capsys):
+    import numpy as np
+
+    from planetary_stacker.io.save import save_picture
+    folder = tmp_path / "stacked"
+    folder.mkdir()
+    for name in "abc":
+        save_picture(folder / f"{name}.png", np.full((24, 32), 0.5, np.float32), bits=16)
+    if kept == "everything":
+        _project(folder / "a.stacker", "a.ser")
+    elif kept == "stack":
+        (folder / "a-stack.tif").write_bytes(b"")
+    for command in ("stack", "info", "night"):
+        assert main.main([command, str(folder)]) == 1
+        said = capsys.readouterr()
+        assert "are finished already, they are not the frames of a recording" in said.err and not said.out, command
+    if kept == "pictures only":  # (derotate takes finished pictures: it reads them, and these are only grey)
+        assert main.main(["derotate", str(folder)]) == 1
+        assert "a.png is empty" in capsys.readouterr().err
+
+
 def test_a_folder_of_pictures_made_earlier_for_finish_and_animate(tmp_path):
     for name in ("b.stacker", "a.stacker", "a.png", "a-stack.tif"):  # (as the user guide writes it: animate stacked/)
         (tmp_path / name).write_bytes(b"")
