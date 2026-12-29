@@ -713,10 +713,15 @@ class FoundOrientation:
         return asdict(self)
 
 
-def _flat_detail(stack: Stack, view: PlanetView, to: PlanetView, shape, rotation) -> tuple[np.ndarray, np.ndarray]:
+def _flat_detail(stack: Stack, view: PlanetView, f: int, to: PlanetView, shape, rotation) -> tuple[np.ndarray, np.ndarray]:
+    """f: the picture is made so many times smaller first."""
     from .derotate import turn
     from .limb import fit_limb_model
     lum = luminance(stack.image).astype(np.float32)
+    if f > 1:  # (whole blocks of f px only, else a place on it is not f times that)
+        h, w = lum.shape[0] // f, lum.shape[1] // f
+        lum = cv2.resize(lum[:h * f, :w * f], (w, h), interpolation=cv2.INTER_AREA)
+        view = view.with_outline(view.outline.scaled(1 / f))
     limb = fit_limb_model(lum, view, float(np.mean(stack.black)))
     flat = (lum - float(np.mean(stack.black))) / (limb.shade(view, lum.shape) + 0.05)
     img, w = turn(flat, view, to, rotation, limb=False, shape=shape)
@@ -775,19 +780,23 @@ def _ways(stacks: list[Stack], key: str, poles: dict[int, float], mirrored: bool
 
 def alike(a: Stack, b: Stack, va: PlanetView, vb: PlanetView, rotation=None) -> tuple:
     """How well the detail of two stacks agrees (1: the same) when a is turned to the time of b and each lies as its view says;
-    then the detail of both, and where it was compared."""
+    then the detail of both, where it was compared, and how many times smaller than b that is: a large planet is compared at a
+    radius of about 64 px, where the detail of a few px is the planet's, not the noise."""
     from .derotate import _along
-    shape = b.image.shape[:2]
-    da, wa = _flat_detail(a, va, vb, shape, rotation)
-    db, _ = _flat_detail(b, vb, vb, shape, rotation)
+    f = max(1, round(vb.outline.radius / 64))
+    fa = max(1, round(f * va.outline.radius / vb.outline.radius))
+    shape = b.image.shape[0] // f, b.image.shape[1] // f
+    whole, vb = vb, vb.with_outline(vb.outline.scaled(1 / f))
+    da, wa = _flat_detail(a, va, fa, vb, shape, rotation)
+    db, _ = _flat_detail(b, whole, f, vb, shape, rotation)
     xs, ys = vb.grid(shape)
     _, _, rho = vb.body_points(xs, ys)
     m = (rho < 0.8) & (wa > 0.3)
     # (compared across the turning direction: belts look the same wherever they are turned to)
     x, y = _along(da, vb)[m].astype(np.float64), _along(db, vb)[m].astype(np.float64)
     if x.size < 50:
-        return 0.0, da, db, m
-    return float((x * y).mean() / math.sqrt(max((x * x).mean() * (y * y).mean(), 1e-30))), da, db, m
+        return 0.0, da, db, m, f
+    return float((x * y).mean() / math.sqrt(max((x * x).mean() * (y * y).mean(), 1e-30))), da, db, m, f
 
 
 def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool = True,
@@ -817,11 +826,11 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
         oa = replace(a.outline, pole_deg=(poles[id(a)] + turn_deg) % 360.0, mirrored=mir)
         ob = replace(b.outline, pole_deg=(poles[id(b)] + turn_deg) % 360.0, mirrored=mir)
         va, vb = PlanetView.for_time(key, a.time, oa), PlanetView.for_time(key, b.time, ob)
-        score, da, db, m = alike(a, b, va, vb, rotation)
+        score, *seen = alike(a, b, va, vb, rotation)
         scores[f"{int(turn_deg)}{'m' if mir else ''}"] = score
-        tried.append((score, turn_deg, mir, da, db, m, va, vb))
+        tried.append((score, turn_deg, mir, seen, va, vb))
     tried.sort(key=lambda t: -t[0])
-    score, turn_deg, mir, da, db, m, va, vb = tried[0]
+    score, turn_deg, mir, (da, db, m, f), va, vb = tried[0]
     # the best of those that turn the other way on the picture
     other = max((t[0] for t in tried if (t[1] == turn_deg) != (t[2] == mir)), default=-1.0)
     twin = max((t[0] for t in tried[1:] if (t[1] == turn_deg) == (t[2] == mir)), default=None)
@@ -831,7 +840,7 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
     north_sure = bool(sure and (twin is None or score - twin > 0.05))
     # what is left: the shift between the two, in the disk's own directions
     from .derotate import shift_between
-    dx, dy = shift_between(da, db, m)
+    dx, dy = (f * d for d in shift_between(da, db, m))
     ax = vb._axes
     left = (float(dx * ax[0, 0] + dy * ax[1, 0]), float(dx * ax[0, 1] + dy * ax[1, 1]))
     minutes = abs(b.time - a.time) / 60

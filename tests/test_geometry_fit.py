@@ -150,6 +150,13 @@ def test_orientation_from_motion():
     right_way = max(found.scores["180m"], found.scores["0"])
     assert found.sure and right_way - max(found.scores["0m"], found.scores["180"]) > 0.1
     assert a.outline is wrong  # not applied
+    # enlarged: detail that is many px large is seen just as well, and the shift is told in the picture's own px
+    b.outline = wrong.moved(1.5, 0.0)
+    large = [replace(s, image=cv2.resize(s.image, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC), outline=s.outline.scaled(4))
+             for s in (a, b)]
+    small, found = (find_orientation(s, mirrored=True, apply=False) for s in ([a, b], large))
+    assert found.sure and found.scores["180m"] == pytest.approx(small.scores["180m"], abs=0.02)
+    assert found.shift_px == pytest.approx([4 * d for d in small.shift_px], abs=0.3) and np.hypot(*found.shift_px) > 5
     # too close in time: says so
     c = sim.stack("jupiter", T0 + 20, o, shape, noise=0.003, seed=3)
     a.outline = o

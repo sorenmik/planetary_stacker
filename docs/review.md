@@ -17,7 +17,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C: measuring and stacking | 17 | 16 |
 | F: sharpening, colour, the Sun | 22 | 21 |
 | A: animations and mosaics | 23 | 23 |
-| G: geometry, recordings and files | 16 | 14 |
+| G: geometry, recordings and files | 16 | 15 |
 | V: the window's code | 24 | 22 |
 
 ## W: using the window
@@ -208,4 +208,4 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | G13 | Low | The pixel size of five cameras is not known (ZWO ASI220MM, QHY5III200M, Player One Neptune 664C, Mars 662M and Apollo-M MAX), so the image scale cannot be worked out from the focal length | done |
 | G14 | Low | A north that the imager had only assumed is told as "from the imager" | done |
 | G15 | Low | Saturn's size is found up to 1 % too small when the rings are nearly closed, and differs from stack to stack | open |
-| G16 | Medium | Which way the planet turns is not found on a much enlarged picture | open |
+| G16 | Medium | Which way the planet turns is not found on a much enlarged picture | done |

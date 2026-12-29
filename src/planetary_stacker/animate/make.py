@@ -655,13 +655,9 @@ def _find_north(shots: list[Shot], known: list[bool], shelf: Shelf) -> list[str]
     turns = shots[0].turns
 
     def as_stack(sh: Shot) -> Stack:
-        img, o = shelf.get(sh.key), sh.view.outline
-        f = max(1, round(o.radius / 64))  # (a smaller picture is enough, and its detail is the planet's, not the noise)
-        if f > 1:
-            img = cv2.resize(img, (img.shape[1] // f, img.shape[0] // f), interpolation=cv2.INTER_AREA)
-        m = Meta()
+        img, m = shelf.get(sh.key), Meta()
         m.put("object", sh.view.body.key, "measured")
-        return Stack(img, img, img, np.ones(img.shape[:2], np.float32), time=sh.time, outline=o.scaled(1 / f), meta=m)
+        return Stack(img, img, img, np.ones(img.shape[:2], np.float32), time=sh.time, outline=sh.view.outline, meta=m)
 
     done = [i for i, k in enumerate(known) if k] or [0]
     rest = [i for i in range(len(shots)) if i not in done]
