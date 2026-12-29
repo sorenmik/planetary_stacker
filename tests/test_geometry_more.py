@@ -209,10 +209,12 @@ def test_winjupos_comparison_is_prepared(tmp_path):
     shape = (150, 160)
     o = outline_for("jupiter", T0, 22.6 / 60.0, 20.0, False, (80.0, 75.0))
     stacks = [sim.stack("jupiter", T0 + 300.0 * i, o, shape, noise=0.004, seed=i) for i in range(3)]
-    files = export_for_winjupos(stacks, tmp_path)
-    assert len(files) == 4 and files[0].name == "2024-10-29-0625_0-jupiter.png"
-    assert cv2.imread(str(files[0]), cv2.IMREAD_UNCHANGED).dtype == np.uint16
-    assert export_for_winjupos(stacks, tmp_path) == []  # nothing is replaced
+    folder = tmp_path / "Júpiter Юпитер"  # (cv2.imwrite writes nothing there, and does not say so)
+    files = export_for_winjupos(stacks, folder)
+    assert len(files) == 4 and files[0].name == "2024-10-29-0625_0-jupiter.png" and all(f.is_file() for f in files)
+    back = cv2.imdecode(np.fromfile(files[0], np.uint8), cv2.IMREAD_UNCHANGED)
+    assert back.dtype == np.uint16 and np.corrcoef(back[..., 0].ravel(), stacks[0].image[..., 2].ravel())[0, 1] > 0.9999
+    assert export_for_winjupos(stacks, folder) == []  # nothing is replaced
     ours = our_values(stacks[0])
     assert ours["cm2"] == pytest.approx(PlanetView.for_time("jupiter", T0).central_meridians()["II"])
     same = compare_values(ours, {"cm1": ours["cm1"] + 0.05, "cm2": ours["cm2"] - 0.05, "radius_px": ours["radius_px"] + 0.4})
@@ -226,6 +228,7 @@ def test_winjupos_comparison_is_prepared(tmp_path):
     late, _ = sim.picture("jupiter", res.time + 60.0, o, shape)  # a picture for a time one minute off
     c = compare_pictures(res, late)
     assert 0.3 < abs(c["shift_along_px"]) < 1.0 and abs(c["shift_axis_px"]) < 0.1  # (0.63 px at the very middle)
+    assert compare_pictures(stacks[0], files[0])["detail_alike"] > 0.99  # (read from a file: our own, written above)
 
 
 def test_filters_of_different_nights_are_not_put_together():

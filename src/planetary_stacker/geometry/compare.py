@@ -23,8 +23,8 @@ What to expect, and what a difference means:
   pole direction). Ours is fitted with the blur and limb darkening in the model (fit.py); F11 follows the visible edge.
 * The limb: WinJUPOS darkens it with one "LD value" for all pictures, we fit Minnaert's law to each stack and colour. A
   brighter or darker rim in the difference is expected; a seam or a doubled edge in either is a fault.
-* Winds: WinJUPOS can turn each latitude at its own speed (a drift profile); we do only when asked (winds.py). Over less
-  than half an hour neither matters.
+* Winds: we turn each latitude at its own measured speed, WinJUPOS only when it is given a drift profile. Turn ours with
+  rotation="systems" to compare the two alike (winds.py). Over less than half an hour neither matters.
 
 Nothing here has been run against a real WinJUPOS result yet: the task is prepared, not done.
 """
@@ -37,6 +37,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ..io.save import save_picture
 from ..model import Stack
 from .derotate import measure_detail, shift_between, view_of
 from .limb import luminance
@@ -73,12 +74,8 @@ def export_for_winjupos(stacks: list[Stack], folder: str | Path, body=None) -> l
         path = folder / (winjupos_name(s.time, v.body.key) + ".png")
         img = s.image - np.asarray(s.black, np.float32)
         top = float(np.percentile(img, 99.99)) or 1.0
-        out = np.clip(img * (0.9 * 65535.0 / top), 0, 65535).astype(np.uint16)
-        if out.ndim == 3:
-            out = out[..., ::-1]
         if not path.exists():
-            cv2.imwrite(str(path), out)
-            written.append(path)
+            written.append(save_picture(path, img * (0.9 / top)))
         values[path.name] = our_values(s, body)
     note = folder / "our-values.json"
     if not note.exists():
@@ -119,7 +116,7 @@ def compare_pictures(ours: Stack, theirs, body=None) -> dict:
     rms_difference                  of the whole disk, as a part of the disk's brightness
     """
     if isinstance(theirs, (str, Path)):
-        img = cv2.imread(str(theirs), cv2.IMREAD_UNCHANGED)
+        img = cv2.imdecode(np.fromfile(theirs, np.uint8), cv2.IMREAD_UNCHANGED)  # (imread fails at letters such as å)
         if img is None:
             raise ValueError(f"{theirs} could not be read as a picture.")
         img = img.astype(np.float32) / (65535.0 if img.dtype == np.uint16 else 255.0)
