@@ -372,9 +372,9 @@ def _value(owner: str, f, text: str):
     if low == "none" and "None" in kinds:
         return None
     if "bool" in kinds:
-        if low not in ("true", "false"):
+        if low not in (yes := ("true", "on", "yes")) + ("false", "off", "no"):
             raise Problem(f"'{f.name}' is true or false, not '{text}'")
-        return low == "true"
+        return low in yes
     if kinds & {"float", "int"}:
         try:
             number = float(text)

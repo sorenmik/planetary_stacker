@@ -32,6 +32,8 @@ def test_settings_from_text():
     assert (s.strength, s.auto, s.method, s.gamma, s.balance) == (0.3, False, "richardson-lucy", None, [1, 1.1, 1.2])
     with pytest.raises(cli.Problem, match="NAME=VALUE"):
         cli._changed(StackSettings(), ["percnt=3"])
+    for text, value in (("on", True), ("Yes", True), ("off", False), ("no", False)):
+        assert cli._changed(FinishSettings(auto=not value), [f"auto={text}"]).auto is value
 
 
 def test_a_missing_file_is_said_plainly(capsys, tmp_path):
