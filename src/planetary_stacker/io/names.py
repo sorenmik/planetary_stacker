@@ -36,18 +36,20 @@ SENSORS = {s.name: s for s in (
     Sensor("IMX533", 3.76, 14, 3008, 3008), Sensor("IMX571", 3.76, 16, 6248, 4176), Sensor("IMX585", 2.9, 12, 3856, 2180),
     Sensor("IMX662", 2.9, 12, 1936, 1100), Sensor("IMX664", 2.9, 12, 2704, 1540), Sensor("IMX676", 2.0, 12, 3552, 3552),
     Sensor("IMX678", 2.0, 12, 3856, 2180), Sensor("IMX715", 1.45, 12, 3864, 2192),
+    Sensor("SC2210", 4.0, 12, 1920, 1080),
 )}
 
 # Cameras whose name does not hold the sensor's number
 _BY_NAME = (
     (r"ASI\s*120", "AR0130"), (r"ASI\s*1600", "MN34230"), (r"ASI\s*2600", "IMX571"), (r"ASI\s*6200", "IMX455"),
-    (r"ASI\s*2400", "IMX410"), (r"QHY\s*5\s*L", "MT9M034"), (r"GPCAM.*M034", "MT9M034"), (r"GPCAM.*0130", "AR0130"),
+    (r"ASI\s*2400", "IMX410"), (r"ASI\s*220|QHY\s*5\s*-?\s*III\s*-?\s*200", "SC2210"),
+    (r"QHY\s*5\s*L", "MT9M034"), (r"GPCAM.*M034", "MT9M034"), (r"GPCAM.*0130", "AR0130"),
     (r"\bDMK\s*21\w*618|SKYRIS\s*618", "ICX618"), (r"SKYRIS\s*445", "ICX445"), (r"SKYRIS\s*274", "ICX274"),
     (r"TOUCAM|SPC\s*900", "ICX098"),
     # Player One names its cameras after planets
     (r"MARS-C\s*II", "IMX662"), (r"MARS-C\b", "IMX462"), (r"MARS-M\b", "IMX290"), (r"NEPTUNE-C\s*II", "IMX464"),
     (r"NEPTUNE-[CM]\b", "IMX178"), (r"URANUS-[CM]\b", "IMX585"), (r"SATURN-[CM]\b", "IMX533"), (r"POSEIDON", "IMX571"),
-    (r"CERES-C", "IMX224"), (r"CERES-M", "IMX290"),
+    (r"CERES-C", "IMX224"), (r"CERES-M", "IMX290"), (r"APOLLO-M\s*MAX", "IMX432"),
 )
 
 
@@ -60,7 +62,7 @@ def sensor_of(camera: str | None) -> Sensor | None:
     for pattern, name in _BY_NAME:
         if re.search(pattern, c):
             return SENSORS[name]
-    if re.search(r"ASI|QHY|ALTAIR|GPCAM|HYPERCAM|SKYRIS|SV\s*\d{3}|TOUPTEK|G3M|APOLLO|RISINGCAM|OGMA", c):
+    if re.search(r"ASI|QHY|ALTAIR|GPCAM|HYPERCAM|SKYRIS|SV\s*\d{3}|TOUPTEK|G3M|APOLLO|MARS|NEPTUNE|RISINGCAM|OGMA", c):
         # (their numbers are the last three of the sensor's)
         for digits in re.findall(r"(?<!\d)(?:5III|5-III-)?(\d{3})(?!\d)", c):
             if f"IMX{digits}" in SENSORS:

@@ -353,7 +353,9 @@ def test_names_of_cameras_objects_and_filters():
                            "ALTAIRH183M": "IMX183", "QHY5LII-M": "MT9M034",
                            "Apollo 428M MAX (IMX428)": "IMX428", "SKYRIS 236M": "IMX236", "Mars-C II": "IMX662",
                            "ZWO ASI1600MM Pro": "MN34230",
-                           "Neptune-C": "IMX178", "GPCAMMT9M034M": "MT9M034", "ZWO ASI2600MM Pro": "IMX571"}.items():
+                           "Neptune-C": "IMX178", "GPCAMMT9M034M": "MT9M034", "ZWO ASI2600MM Pro": "IMX571",
+                           "ZWO ASI220MM Mini": "SC2210", "QHY5III200M": "SC2210", "Neptune 664C": "IMX664", "Mars 662M": "IMX662",
+                           "Apollo-M MAX": "IMX432"}.items():
         assert sensor_of(camera).name == sensor, camera
     assert sensor_of("Webcam 123") is None and sensor_of(None) is None and sensor_of("") is None
     for text, key in {"Jup_052514_201023": "jupiter", "2024-10-29-0621_6-Saturn-R": "saturn", "Måne": "moon",
