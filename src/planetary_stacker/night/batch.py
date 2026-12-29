@@ -259,7 +259,9 @@ class _Run:
             state.begin(key, p)
             with self.pacer.threads():
                 (self._from_its_stack if p.lacks else getattr(self, f"_{p.what}"))(p, self.pacer.job(part, p.title), state, key)
-            p.took = time.perf_counter() - t0
+            took = time.perf_counter() - t0
+            if not p.lacks:  # (else how long the stacking took stays noted)
+                p.took = took
             state.finish(key, p, p.project)
         except (Stopped, KeyboardInterrupt):  # (Ctrl + C on the command line)
             p.state = "waiting"
@@ -282,7 +284,7 @@ class _Run:
             self.speeds.learn(p.work, p.units, p.took)
         said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else told(p.notes))
         said = [impact.told(e) for e in p.impacts] + said
-        self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({p.took:.0f} s)", *said]), p)
+        self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({took:.0f} s)", *said]), p)
 
     def _takes(self, p: Piece) -> float:
         return QUICK_S if p.lacks else self.speeds.seconds(p.work, p.units)

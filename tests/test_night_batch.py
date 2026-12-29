@@ -795,6 +795,22 @@ def test_ended_before_a_file_from_an_old_stack_was_noted(folder, fakes, monkeypa
     assert set(rec["files"]) == {"picture", "stack", "project"} and rec["seconds"] == seconds
 
 
+def test_how_long_the_stacking_took_is_kept(folder, fakes):
+    """When its picture is made again from the stack, in a moment."""
+    record(folder, T0, frames=30)
+    options, out = Options(page=False, make_derotated=False, make_animation=False), folder / "stacked"
+    run(folder, options)
+    text = (out / FILE).read_text(encoding="utf-8")
+    state = json.loads(text)
+    next(iter(state["made"].values()))["seconds"] = 77.0
+    (out / FILE).write_text(json.dumps(state), encoding="utf-8")
+    next(out.glob("*.png")).unlink()
+    report, events = run(folder, options)
+    [rec] = State(out).made.values()
+    assert len(fakes.stacked) == 1 and len(report.made) == 1 and rec["seconds"] == 77
+    assert not any("(77 s)" in str(e) for e in events)  # (what this run has done is told as it was)
+
+
 def test_pictures_only_and_one_more_recording(folder, fakes):
     """Only the finished pictures are kept. For the new derotated picture the stacks are needed again, the pictures are not."""
     options = Options(keep="pictures", page=False)

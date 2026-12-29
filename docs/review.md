@@ -13,7 +13,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 27 | 27 |
-| B: batch, command line, release | 25 | 20 |
+| B: batch, command line, release | 25 | 21 |
 | C: measuring and stacking | 17 | 15 |
 | F: sharpening, colour, the Sun | 22 | 16 |
 | A: animations and mosaics | 23 | 18 |
@@ -77,7 +77,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B19 | Low | When the user has a picture `X.png` of their own in the results folder, the stack that is written later is called `X.stacker`, as if it belonged to that picture | done |
 | B20 | Low | When the program is ended just before it notes what it has made, the next batch writes some of the files a second time under another name | done |
 | B21 | Low | `stack stacked/` takes the finished pictures in a results folder for the frames of one recording | open |
-| B22 | Low | When only the picture was missing, the time that the stacking took is replaced by the few seconds of writing it | open |
+| B22 | Low | When only the picture was missing, the time that the stacking took is replaced by the few seconds of writing it | done |
 | B23 | Low | One test of the batch fails about one time in ten, depending on the clock | open |
 | B24 | Low | A test allows 20 s for reading a long night, which a busy computer does not keep | open |
 | B25 | Medium | Live takes a very small planet in a large frame for a surface (as C1) | open |
