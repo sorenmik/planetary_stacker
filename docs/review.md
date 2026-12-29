@@ -15,7 +15,7 @@ with a test that fails without it. *Left*: it stays as it is, and the reason is 
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 28 | 28 |
-| B: batch, command line, release | 25 | 24 |
+| B: batch, command line, release | 25 | 25 |
 | C: measuring and stacking | 17 | 17 |
 | F: sharpening, colour, the Sun | 22 | 21 |
 | A: animations and mosaics | 23 | 23 |
@@ -83,7 +83,7 @@ with a test that fails without it. *Left*: it stays as it is, and the reason is 
 | B22 | Low | When only the picture was missing, the time that the stacking took is replaced by the few seconds of writing it | done |
 | B23 | Low | One test of the batch fails about one time in ten, depending on the clock | done |
 | B24 | Low | A test allows 20 s for reading a long night, which a busy computer does not keep | done |
-| B25 | Medium | Live takes a very small planet in a large frame for a surface (as C1) | open |
+| B25 | Medium | Live takes a very small planet in a large frame for a surface (as C1) | done |
 
 ## F: sharpening, colour, the Sun
 

@@ -129,7 +129,7 @@ def bright_level(a: np.ndarray, low: float, surface: bool = False, size: float =
     k = int((1 - BRIGHT_SHARE) * (v.size - 1))
     level = float(np.partition(v, k)[k])
     least = max(1, round(BRIGHT_LEAST / size ** 2))
-    if surface or least >= v.size - k:
+    if surface or least >= v.size - k or level >= low + BRIGHT_PART * (float(v.max()) - low):  # (the last: only quicker)
         return level
     # a px counts no more than the brightest one beside it: a sensor pixel that is always bright stands alone
     v = np.minimum(a, cv2.dilate(a, _RING)).ravel()

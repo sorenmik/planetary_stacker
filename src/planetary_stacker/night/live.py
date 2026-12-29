@@ -27,7 +27,7 @@ import cv2
 import numpy as np
 
 from ..core.align import peak
-from ..core.frames import Source, band, noise_gain, one_cv_thread
+from ..core.frames import Source, band, bright_level, noise_gain, one_cv_thread
 from ..io.names import object_of
 from ..jobs import Job
 from ..model import FinishSettings, Meta, Picture, Stack
@@ -322,9 +322,9 @@ class LiveStack:
         h, w = lum.shape
         k = max(1, -(-max(h, w) // 160))
         small = cv2.resize(lum[:h // k * k, :w // k * k], (w // k, h // k), interpolation=cv2.INTER_AREA)
-        flat = np.sort(small, axis=None)
-        lo, hi = float(flat[int(0.05 * flat.size)]), float(flat[int(0.995 * (flat.size - 1))])
-        span = hi - lo
+        low = int(0.05 * small.size)
+        lo = float(np.partition(small, low, axis=None)[low])
+        span = bright_level(small, lo, bool(self.surface), k * self.f * self.q) - lo
         if span < 0.004:
             return None
         lit = small > lo + 0.25 * span

@@ -144,6 +144,18 @@ def test_frames_with_nothing_or_half_a_planet_are_left_out():
     assert len(s.take([empty, *frames(10), cut], 100.0)) == 10
 
 
+@pytest.mark.parametrize("body", [None, "mars"])
+def test_a_very_small_planet_in_a_large_frame(body):
+    s, some = L.LiveStack(Fake((480, 640)), body), []
+    for k in range(12):
+        a = np.zeros((480, 640), np.float32)
+        a[200 + k:250 + k, 300 - 2 * k:350 - 2 * k] = ball(50)  # (0.2 % of the frame)
+        some.append(whole_numbers(a))
+    assert len(s.take(some, 100.0)) == 12 and s.surface is False
+    st = s.stack()
+    assert max(st.image.shape) < 150 and alike(st.image, ball(50)) > 0.95
+
+
 @pytest.mark.parametrize("bayer", [None, "RGGB"])
 def test_a_drifting_piece_of_the_moon(bayer):
     whole = ground(420)
