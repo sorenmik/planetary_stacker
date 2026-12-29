@@ -121,8 +121,9 @@ class Viewer(QDialog):
                 self.view.empty_text = text
                 self.view.update()
 
-        self.win.work.preview("viewer", lambda job: backend.open_film(file, job) if film else backend.open_picture(file), done,
-                              failed, title=f"Opening {file.name}")
+        self.win.work.preview(f"viewer {type(self).__name__}",  # (the window about an impact is one of these too)
+                              lambda job: backend.open_film(file, job) if film else backend.open_picture(file),
+                              done, failed, title=f"Opening {file.name}")
 
     def _play(self, film: backend.Film) -> None:
         self.film = film

@@ -223,3 +223,19 @@ def test_the_batch_of_a_closed_folder_says_where_the_animation_is(app, window, t
     w.session._night_event(Event("done", "Jupiter 21:30", p))
     pump(app, 0.1)
     assert f"in 2130.ser: {film}" in w.log.toPlainText() and w._impact is None
+
+
+def test_the_window_about_an_impact_and_the_popup_open_at_the_same_time(app, window, tmp_path, monkeypatch):
+    from planetary_stacker.animate.save import save_animation
+    from planetary_stacker.gui import backend
+    from planetary_stacker.gui.viewer import Viewer
+    w, go, film = window, threading.Event(), backend.open_film
+    monkeypatch.setattr(backend, "open_film", lambda *a: go.wait(30) and film(*a))
+    small = save_animation(tmp_path / "film.webp", [np.full((40, 60, 3), 90 * k, np.uint8) for k in range(1, 3)], [(0, 1), (1, 1)])
+    w.session.measure()
+    assert pump(app, 1, lambda: w._impact is not None and w._impact.isVisible())
+    popup = Viewer(w)
+    popup.look_at([(str(small), "animation")], str(small))
+    go.set()
+    assert pump(app, 1, lambda: popup.film is not None and w._impact.film is not None)
+    popup.close()
