@@ -1360,6 +1360,12 @@ def pieces_in_film(info, settings) -> tuple[int, str]:
     return n, ""
 
 
+def why_not_one_film(pieces: Sequence) -> str:
+    """Why these recordings cannot be one animation, known before they are stacked; "": they can. pieces: session.Piece."""
+    some = [(p.object, p.info.filter, p.info.mono) for p in pieces if p.info is not None]
+    return part("animate.choose", "Making animations").why_not_one(*map(list, zip(*some))) if some else ""
+
+
 def make_film(pictures: list, finish: FinishSettings, settings, job: Job, body: str | None) -> Film:
     """The pictures of a film. pictures: stacks, or the pieces of a recording (animate.pieces.Cut.items). settings: the window's
     (anim_...). They are all made here, so that playing them takes no time."""

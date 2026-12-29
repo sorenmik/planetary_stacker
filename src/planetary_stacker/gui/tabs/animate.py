@@ -265,10 +265,12 @@ class AnimateTab(Tab):
         todo = sum(p.stack is None and not p.finished_files and p.key not in lost for p in some)
         if one is not None:
             todo = 0 if self.session.is_cut(one) else n
-        self.make_b.setEnabled(n > 1 and not busy)
+        # (an animation of these would be refused, after stacking them all)
+        why = backend.why_not_one_film([p for p in some if p.key not in lost]) if one is None and n > 1 else ""
+        self.make_b.setEnabled(n > 1 and not busy and not why)
         self.make_b.setText(f"{CREATE} again" if film is not None else CREATE)
-        self.make_note.setText("" if not todo or n < 2 or busy else f"{n} pieces must be stacked first" if one is not None else
-                               f"{todo} of {n} recordings must be stacked first")
+        self.make_note.setText(why or ("" if not todo or n < 2 or busy else f"{n} pieces must be stacked first" if one is not None
+                                       else f"{todo} of {n} recordings must be stacked first"))
         for b in (self.save_b, self.pictures_b):
             b.setEnabled(film is not None and film.opened is None and not busy and not self.session.work.busy("save film"))
         notes = list(film.notes) if film is not None else []

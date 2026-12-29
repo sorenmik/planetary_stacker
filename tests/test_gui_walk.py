@@ -413,6 +413,20 @@ def test_after_stop_no_recording_is_being_worked_on(app, window, monkeypatch):
     assert ready(app, w) and not s.working and s.state_of(s.order[0]) == "waiting"
 
 
+def test_animate_says_why_not_before_anything_is_stacked(app, window):
+    w, s = window, window.session
+    w.show_tab(w.animate)
+    s.choose(s.order[:2])
+    assert pump(app, 0.2) and w.animate.make_b.isEnabled()
+    p = s.pieces[s.order[1]]
+    p.object = "saturn"
+    w.animate.refresh()
+    assert not w.animate.make_b.isEnabled() and "different objects (Jupiter, Saturn)" in w.animate.make_note.fullText()
+    p.object, p.info.sensor = "jupiter", "mono"
+    w.animate.refresh()
+    assert not w.animate.make_b.isEnabled() and "in colour and some are not" in w.animate.make_note.fullText()
+
+
 def test_derotate_says_why_not_before_anything_is_stacked(app, window):
     w, s = window, window.session
     w.show_tab(w.derotate)

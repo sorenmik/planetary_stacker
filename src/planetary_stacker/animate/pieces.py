@@ -1,8 +1,8 @@
-"""One long recording cut into overlapping pieces, for a smooth film from a single file (task M4).
+"""One long recording cut into pieces, for a smooth film from a single file (task M4).
 
-A piece of 60 s every 15 s: each picture shares three quarters of its frames with the next, so the noise changes slowly and the
-seeing evens out, and every piece still has frames enough to choose the sharp ones from. Files that follow each other at once
-are taken as one recording, so that the pieces go across from one to the next."""
+They may overlap. With a piece of 60 s every 15 s each picture shares three quarters of its frames with the next, so the noise
+changes slowly and the seeing evens out, and every piece still has frames enough to choose the sharp ones from. Files that
+follow each other at once are taken as one recording, so that the pieces go across from one to the next."""
 from __future__ import annotations
 
 import logging
@@ -16,6 +16,7 @@ from ..io.parts import Part
 from ..io.recording import Recording, RecordingError
 from ..jobs import Job
 from ..model import Stack, StackSettings
+from .choose import why_not_one
 
 log = logging.getLogger(__name__)
 
@@ -127,6 +128,9 @@ def stack_pieces(files: Sequence[Path], settings, folder: Path, job: Job | None 
             out.notes += [n for n in why if n not in out.notes]
             some = [Part(r, 0, r.n)] if alone else cut(r, settings.piece, settings.every)
             parts += [(p, flat_dark) for p in some]
+        about = [[p.meta.get_value(k) for p, _ in parts] for k in ("object", "filter")]
+        if why := why_not_one(*about, [p.bayer is None and not p.colour for p, _ in parts]):
+            raise ValueError(why)
         empty, unplaced = 0, []
         for k, (p, flat_dark) in enumerate(parts):
             now = job.part(k / len(parts), (k + 1) / len(parts))

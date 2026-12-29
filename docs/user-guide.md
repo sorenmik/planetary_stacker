@@ -364,7 +364,8 @@ warns when a version shows more than the frames contain.
 * **Text overlay**: **Date and time (UTC)**, **Central meridian**, **Moons' names**, **Telescope and camera**.
 * **Result**: **▶ Create animation** makes it and plays it. The player is at the bottom of the picture: **▶ Play** (key
   Space) and a slider to go through it by hand. An animation that is saved already, by **▶ Run batch** for example, is opened by
-  itself and can be played at once.
+  itself and can be played at once. An animation shows one object, all in colour or all in mono: with other recordings the
+  button is off, and the line beside it says why.
 * **Save as**: **File** and **Size** say what is written: the size is the longer side in pixels at most.
   **Save animation** writes the file, **Save single frames** every frame as a 16-bit PNG. The line below names the
   files and their folder, and **Open the folder** shows them.

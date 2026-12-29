@@ -6,7 +6,7 @@ planet climbs, but one recording that is suddenly dark or soft stands out."""
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -63,6 +63,27 @@ def measure(stack: Stack, view: PlanetView | None) -> Measured:
     level = max(d.level, 1e-9) if view is not None else max(float(colours.mean()), 1e-9)
     return Measured(float(colours.mean()), colours, math.sqrt(max(d.shared, 0.0)) / level, math.sqrt(max(d.noise, 0.0)) / level,
                     (stack.meta.get_value("exposure_ms"), stack.meta.get_value("gain")))
+
+
+def same_filter(filters: Sequence[str | None]) -> list[int]:
+    """The numbers of those with the most common filter: red, green and blue one after another would flash. (Of as many, the
+    first counts: no chance in it.) All of them, when no two are alike."""
+    most = max(dict.fromkeys(filters), key=filters.count, default=None)
+    some = [i for i, f in enumerate(filters) if f == most]
+    return some if len(some) > 1 else list(range(len(filters)))
+
+
+TWO_KINDS = "Some of the pictures are in colour and some are not; an animation needs one kind"
+
+
+def why_not_one(bodies: Iterable[str | None], filters: Sequence[str | None], mono: Sequence[bool]) -> str:
+    """Why these cannot be one animation; "": they can. Asked before the recordings are stacked, which takes the longest."""
+    from ..night.items import body_name
+    if len(some := sorted({b for b in bodies if b})) > 1:
+        return f"These are pictures of different objects ({', '.join(map(body_name, some))}); an animation shows one"
+    if some != ["sun"] and len({mono[i] for i in same_filter(filters)}) > 1:  # (the Sun's pictures are all given one colour)
+        return TWO_KINDS
+    return ""
 
 
 def _against(values: np.ndarray, i: int, others: np.ndarray) -> float:

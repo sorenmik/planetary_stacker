@@ -571,18 +571,15 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
 
 
 def _of_one_kind(firsts: list[_First], notes: list[str]) -> tuple[list[_First], str | None, bool]:
-    bodies = sorted({f.body for f in firsts if f.body})
-    if len(bodies) > 1:
-        raise ValueError(f"These are pictures of different objects ({', '.join(bodies)}); an animation shows one")
-    body = bodies[0] if bodies else None
     filters = [f.filter for f in firsts]
-    if len(set(filters)) > 1:  # red, green and blue one after another would flash
-        most = max(dict.fromkeys(filters), key=filters.count)  # (of as many, the first that was recorded: no chance in it)
-        rest = [f for f in firsts if f.filter == most]
-        if len(rest) >= 2:
-            notes.append(f"The recordings were made through different filters; only the {len(rest)} with "
-                         f"{most or 'no filter named'} are used.")
-            firsts = rest
+    if why := choose.why_not_one([f.body for f in firsts], filters, [len(f.measured.colours) == 1 for f in firsts]):
+        raise ValueError(why)
+    body = next((f.body for f in firsts if f.body), None)
+    rest = [firsts[i] for i in choose.same_filter(filters)]
+    if len(rest) < len(firsts):
+        notes.append(f"The recordings were made through different filters; only the {len(rest)} with "
+                     f"{rest[0].filter or 'no filter named'} are used.")
+        firsts = rest
     known = [f for f in firsts if math.isfinite(f.time)]
     if 2 <= len(known) < len(firsts) and max(f.time for f in known) > min(f.time for f in known):
         lost = [f.item.name for f in firsts if not math.isfinite(f.time)]
@@ -678,7 +675,7 @@ def _finish_all(used: list[_First], best: int, body: str | None, placed: bool, s
             raise
     shots = [a for a, _ in out]
     if len({a.colours for a in shots}) > 1:
-        raise ValueError("Some of the pictures are in colour and some are not; an animation needs one kind")
+        raise ValueError(choose.TWO_KINDS)
     if placed:  # the same plain globe for all, so that the limb stays as it is from picture to picture
         ks = np.median([a.limb.k for a in shots], axis=0)
         for a in shots:
@@ -884,7 +881,7 @@ def animate_projects(files: Sequence[str | Path], settings: AnimationSettings | 
                      job: Job | None = None, choice: StackSettings | None = None, look: FinishSettings | None = None,
                      known: dict[Path, dict] | None = None) -> Path:
     """The animation of these .stacker files (pictures made earlier). Recordings may be among them: a long one is cut into
-    overlapping pieces, which are stacked first. Returns the file; what each picture was made of is in the .json beside it.
+    pieces, which are stacked first. Returns the file; what each picture was made of is in the .json beside it.
 
     For recordings: choice, how they are stacked, and look, how they are finished (None: as the recipe for the object says);
     known, for each file what it does not say itself (as for pipeline.stack_file)."""

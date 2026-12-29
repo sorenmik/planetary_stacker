@@ -424,8 +424,10 @@ def test_north_that_is_not_known_changes_no_other_picture(known):
 def test_of_as_many_filters_the_first_is_animated():
     from itertools import permutations
     from types import SimpleNamespace
+    mono = SimpleNamespace(colours=[1.0])
     for order in permutations("RGB"):
-        some = [SimpleNamespace(body="jupiter", filter=f, time=T0 + 60 * i, notes=[]) for i, f in enumerate(order * 2)]
+        some = [SimpleNamespace(body="jupiter", filter=f, time=T0 + 60 * i, notes=[], measured=mono)
+                for i, f in enumerate(order * 2)]
         assert {f.filter for f in make._of_one_kind(some, [])[0]} == {order[0]}
 
 
@@ -495,6 +497,32 @@ def test_the_length_of_a_round_is_the_saved_one(night, tmp_path):
         path = backend.save_film(film, "png", replace(Settings(), anim_fps=4, anim_end="back"), tmp_path, Job())
     said = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
     assert said["settings"]["fps"] == 4 and said["round_s"] == 1.0  # (three pictures, there and back: 4 x 0.25 s)
+
+
+def test_what_cannot_be_one_animation_is_told_before_it_is_stacked(tmp_path, monkeypatch):
+    def why(*kinds):
+        return choose.why_not_one(*map(list, zip(*kinds)))
+    assert "different objects (Jupiter, Saturn)" in why(("jupiter", None, False), ("saturn", None, False))
+    assert "in colour and some are not" in why(("jupiter", None, False), (None, None, True))
+    assert "in colour and some are not" in why(("jupiter", None, False), ("jupiter", "R", True))
+    assert not why(("jupiter", "R", True), ("jupiter", None, False), ("jupiter", "R", True))  # (only those with R are used)
+    assert not why(("sun", None, False), ("sun", None, True)) and not why((None, None, True), ("mars", None, True))
+
+    class Rec(Recording):
+        def __init__(self, path):
+            self.path, self.n, self.width, self.height, self.full = path, 200, 40, 40, 255
+            self.colour, self.bayer, self.log = False, "RGGB" if path.stem == "b" else None, {}
+            self.times = 1.8e9 + np.arange(200) + (1000 if path.stem == "b" else 0)
+            self.meta = Meta()
+            self.meta.put("object", "jupiter", "file")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("planetary_stacker.io.recording.open_recording", Rec)
+    monkeypatch.setattr("planetary_stacker.core.stacker.stack_recording", lambda *a, **k: pytest.fail("it was stacked"))
+    with pytest.raises(ValueError, match="in colour and some are not"):
+        pieces.stack_pieces([tmp_path / "a.ser", tmp_path / "b.ser"], AnimationSettings(), tmp_path, None, StackSettings())
 
 
 def test_a_long_recording_is_cut_alike_everywhere():
