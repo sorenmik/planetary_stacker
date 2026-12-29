@@ -23,7 +23,6 @@ import cv2
 import numpy as np
 
 from . import wavelets
-from .together import together
 
 FILE = Path(__file__).with_name("trained_noise.npz")
 LAYERS = 4  # the finest ones; coarser noise is taken out by the sharpening's filter already
@@ -33,9 +32,9 @@ ROWS = 400_000  # so many places at a time (`Net.__call__`)
 ROWS_AT_ONCE = 1 << 16  # so many px at a time in `_places`
 # ... and so few where it has to be quick (`Net.keep`): what is worked out for them stays in the processor's own memory, and
 # the library that multiplies does not start threads of its own for so little. That made it five times as much work for
-# the processor, on 1.8 million places, as when our own threads each take some pieces.
+# the processor, on 1.8 million places. (Threads of our own for the pieces did not help either: the blocks of a large picture
+# are four threads already, and they waited for each other.)
 PLACES = 2048
-PIECES = 16  # so many of them for a thread at a time
 # Of the numbers that the network is told, these differ from place to place. The others are one number for a whole layer.
 VARY = (0, 1, 2, 3, 4, 5, 6, 11)
 # (between which values each of them lies, in the order of VARY)
@@ -203,8 +202,8 @@ class Net:
 
     def keep(self, told: np.ndarray, same: dict[int, float], needed: np.ndarray | None = None) -> np.ndarray:
         """As `__call__`, of what `_places` and `_same` give for one colour: the same answers but for the last digits, several
-        times sooner. The numbers that are the same everywhere are counted once, the others are not laid out anew, and several
-        threads work. needed: only these places are asked for (the others get 1)."""
+        times sooner. The numbers that are the same everywhere are counted once, and the others are not laid out anew.
+        needed: only these places are asked for (the others get 1)."""
         shape = told.shape[1:]
         out = np.ones(shape, np.float32)
         told = told.reshape(len(VARY), -1)
@@ -232,11 +231,7 @@ class Net:
         second, last = w[3][:, None], w[5][:, None]
         got = out.reshape(-1) if at is None else np.empty(len(at), np.float32)
 
-        def some(start: int) -> None:
-            for i in range(start, min(len(got), start + PIECES * PLACES), PLACES):
-                one(i)
-
-        def one(i: int) -> None:
+        for i in range(0, len(got), PLACES):
             a = self._first @ told[:, i:i + PLACES]
             a += first
             _act(a, self.act)
@@ -251,8 +246,6 @@ class Net:
             c += 1.0
             np.reciprocal(c, out=c)
             got[i:i + PLACES] = c[0]
-
-        together([lambda i=i: some(i) for i in range(0, len(got), PIECES * PLACES)])
         if at is not None:
             out.reshape(-1)[at] = got
         return out
