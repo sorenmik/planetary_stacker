@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 
 HEADS = ("", "", "Object", "Time (UTC)", "Recorded", "Size", "Becomes", "Takes about", "Progress")
 ON, THUMB, OBJECT, TIME, RECORDED, SIZE, BECOMES, TAKES, PROGRESS = range(9)
+WIDE, NARROW, ENOUGH = 190, 120, 1000  # px: the progress in a wide table and in a narrow one, and how wide a wide one is
 SMALL, GAP = 112, 7  # px: a finished picture, and between two of them
 MOST = 60  # so many of them are shown, the last ones
 AT_ONCE = 6  # so many of them are read, then they are shown
@@ -398,7 +399,7 @@ class BatchView(QWidget):
         for c in range(len(HEADS)):
             h.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(BECOMES, QHeaderView.ResizeMode.Stretch)
-        for c, width in ((ON, 40), (THUMB, 66), (PROGRESS, 190)):
+        for c, width in ((ON, 40), (THUMB, 66), (PROGRESS, WIDE)):
             h.setSectionResizeMode(c, QHeaderView.ResizeMode.Fixed)
             t.setColumnWidth(c, width)
         tip(t, "One line for each object of the night. Switch off what you do not want, then press “Run batch”.")
@@ -441,11 +442,22 @@ class BatchView(QWidget):
         for k, r in enumerate(rows):
             self._fill(k, r)
         self._filling = False
+        self._widths()
         self.about.setText(self._about(plan))
         pieces = plan.pieces if plan is not None else []
         self.todo_head.setText("BEING MADE" if self.session.running else
                                "ALL DONE" if pieces and all(p.ended for p in pieces) else "TO DO")
         self._show_finished()
+
+    def _widths(self) -> None:
+        """Room for the column that says what becomes of the recordings: it gets what the others leave."""
+        t = self.table
+        t.setColumnHidden(TAKES, not any(t.item(k, TAKES).text() for k in range(t.rowCount())))
+        t.setColumnWidth(PROGRESS, WIDE if t.viewport().width() >= ENOUGH else NARROW)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._widths()
 
     def _select(self) -> None:
         for k in range(self.table.rowCount()):
@@ -523,6 +535,8 @@ class BatchView(QWidget):
                         (TAKES, time_text(r.seconds) if todo and r.on else "")):
             if t.item(k, c).text() != text:
                 t.item(k, c).setText(text)
+                if c == BECOMES:
+                    t.item(k, c).setToolTip(text)
         at, text = r.progress()
         if not self.session.running and text == "Waiting":
             text = "To do" if at == 0 else "Partly done"

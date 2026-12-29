@@ -1001,6 +1001,16 @@ def test_the_whole_night(app, window, night):
     made = {f.name for f in (night / "stacked").glob("*.stacker")}
     assert len(made) == 4 and w.session.plan.rows[0].progress()[0] >= 1
     assert w.batch_view.done_head.text() == "JUPITER: FINISHED"  # (not "so far": nothing more comes)
+    # in a small window there is room to read what the recordings became (it was squeezed to a few letters)
+    from planetary_stacker.gui.batch_view import BECOMES, NARROW, PROGRESS, TAKES, WIDE
+    table, size = w.batch_view.table, w.size()
+    for px, progress in ((1280, NARROW), (2400, WIDE)):
+        w.resize(px, 800)
+        pump(app, 0.2)
+        assert table.columnWidth(PROGRESS) == progress and table.isColumnHidden(TAKES), px
+    assert table.item(0, BECOMES).toolTip() == table.item(0, BECOMES).text() != ""
+    w.resize(size)
+    pump(app, 0.2)
     # what was typed in the window counts in the batch
     from planetary_stacker.model import Stack
     metas = [Stack.load(night / "stacked" / f).meta for f in made]
