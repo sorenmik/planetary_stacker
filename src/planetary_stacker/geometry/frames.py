@@ -5,8 +5,8 @@ turns under that: a cloud at the disk's middle moves on while the limb stays. `F
 the reference picture, where the same spot of the planet is in a frame taken at another time. The core adds this to its warp,
 so every frame is drawn as the planet looked at the stack's own time.
 
-On an alt-az mount the sky also turns about the planet (field rotation); a meridian flip of an equatorial mount turns it by
-half a turn at once. Both are a turn of the whole picture about the disk's centre and are part of the displacement.
+On an alt-az mount the sky also turns about the planet (field rotation): a turn of the whole picture about the disk's centre,
+which is part of the displacement.
 """
 from __future__ import annotations
 
@@ -14,12 +14,9 @@ import math
 from dataclasses import dataclass, replace
 
 import numpy as np
-from planetary_imager.control.field import parallactic_angle
-from planetary_imager.lunar.ephemeris import gmst_hours, julian_day
 
 from ..model import Meta, Stack
-from .derotate import source_positions
-from .planet import LIMB_INSIDE, PlanetView, as_datetime
+from .planet import LIMB_INSIDE, PlanetView
 from .winds import Rotation
 
 
@@ -31,10 +28,6 @@ class FieldRotation:
     north0: float
     t1: float | None = None  # with north1: north turns evenly from t0 to t1 (as the imager writes it for a recording)
     north1: float | None = None
-    site: tuple[float, float] | None = None  # (latitude, longitude east) degrees: alt-az, worked out from the sky
-    radec: tuple[float, float] | None = None  # of the object, degrees
-    mirrored: bool = False
-    flips: tuple[float, ...] = ()  # times of meridian flips: half a turn at each
 
     @classmethod
     def from_meta(cls, meta: Meta, first: float | None, last: float | None) -> FieldRotation | None:
@@ -43,32 +36,14 @@ class FieldRotation:
         if a is None or first is None:
             return None
         if b is None or last is None or last <= first:
-            return cls(first, float(a), mirrored=bool(meta.get_value("mirrored", False)))
-        return cls(first, float(a), last, float(b), mirrored=bool(meta.get_value("mirrored", False)))
-
-    @classmethod
-    def altaz(cls, latitude: float, longitude: float, ra: float, dec: float, t0: float, north0: float,
-              mirrored: bool = False) -> FieldRotation:
-        """An alt-az mount at a site (degrees, longitude east), looking at ra, dec (degrees, of date): the field turns as
-        the parallactic angle does. north0: where north was at t0."""
-        return cls(t0, north0, site=(latitude, longitude), radec=(ra, dec), mirrored=mirrored)
-
-    def _parallactic(self, time: float) -> float:
-        lat, lon = self.site
-        ha = (gmst_hours(julian_day(as_datetime(time))) + (lon - self.radec[0]) / 15.0 + 12.0) % 24.0 - 12.0
-        return parallactic_angle(ha, self.radec[1], lat)
+            return cls(first, float(a))
+        return cls(first, float(a), last, float(b))
 
     def north_deg(self, time: float) -> float:
         n = self.north0
-        if self.site is not None and self.radec is not None:
-            d = (self._parallactic(time) - self._parallactic(self.t0) + 180.0) % 360.0 - 180.0
-            n += -d if self.mirrored else d
-        elif self.t1 is not None and self.north1 is not None:
+        if self.t1 is not None and self.north1 is not None:
             d = (self.north1 - self.north0 + 180.0) % 360.0 - 180.0
             n += d * (time - self.t0) / (self.t1 - self.t0)
-        for f in self.flips:
-            if (f - self.t0) * (f - time) < 0:  # a flip between t0 and this time
-                n += 180.0
         return n % 360.0
 
     def turned(self, time: float, since: float) -> float:
@@ -77,7 +52,7 @@ class FieldRotation:
 
     @property
     def turns(self) -> bool:
-        return self.site is not None or self.t1 is not None or bool(self.flips)
+        return self.t1 is not None
 
 
 class FrameGeometry:
@@ -139,30 +114,6 @@ class FrameGeometry:
         made = (x, y, pts, rho, mu_to, lat, east, north)
         self._kept = (xs, ys, made)
         return made
-
-    def light(self, time: float, xs, ys, k: float = 0.9) -> np.ndarray:
-        """What to multiply a warped frame by so that the light on the globe is that of the stack's time and not the
-        frame's moved along with the clouds (limb darkening by Minnaert's law with exponent k; 1 off the disk and where the
-        frame does not see the spot). Around the stack's middle time the error cancels between earlier and later frames, so
-        this only matters when the stack's time is not the middle of the frames used."""
-        xs, ys = np.asarray(xs, np.float64), np.asarray(ys, np.float64)
-        then = self.view_at(time)
-        pts, _, rho = self.view.body_points(xs, ys, clamp=True)
-        mu_to, mu0_to = self.view.cosines_of_points(pts)
-        sx, sy, mu_from, _, _ = source_positions(then, self.view, xs, ys, self.rotation)
-        mu0_from = then.cosines(sx, sy, clamp=True)[1]
-
-        def law(mu, mu0):
-            return np.power(np.clip(mu0, 0.05, None), k) * np.power(np.clip(mu, 0.05, None), k - 1.0)
-
-        ratio = np.clip(law(mu_to, mu0_to) / law(mu_from, mu0_from), 0.5, 2.0)
-        return np.where((rho <= 1.0) & (mu_from > 0.05), ratio, 1.0).astype(np.float32)
-
-    def velocity(self, xs, ys) -> tuple[np.ndarray, np.ndarray]:
-        """(vx, vy) in px per second at the stack's time: for short recordings displacement is this times the time."""
-        dx, dy, _ = self.displacement(self.stack_time + 30.0, xs, ys)
-        ex, ey, _ = self.displacement(self.stack_time - 30.0, xs, ys)
-        return (dx - ex) / 60.0, (dy - ey) / 60.0
 
     def largest_move(self, first: float, last: float) -> float:
         """px: how far the middle of the disk moves between two times. Below about half a pixel turning the frames gains

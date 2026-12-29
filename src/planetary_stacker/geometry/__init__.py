@@ -9,7 +9,6 @@ winds.py      Rotation: Systems I, II, III and the wind of each latitude
 moons.py      Jupiter's moons and their shadows: found, cut out, put back on their own paths
 saturn.py     the rings: what they hide, where their shadow falls, what does not turn
 mono.py       combine_filters: R, G, B (IR, L) stacks taken one after another into one colour stack
-maps.py       cylindrical and polar maps from many stacks, and a globe drawn from a map for any moment
 compare.py    the comparison with WinJUPOS, prepared
 simulate.py   planets drawn by the imager's renderer as pictures and stacks: known truth for tests
 

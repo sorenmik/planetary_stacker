@@ -129,7 +129,7 @@ def turn(stack_or_image, view_from: PlanetView, view_to: PlanetView, rotation=No
 
     limb: True fits the light on the globe to the picture, takes it out before turning and puts it back after; a
     LimbModel is used as given; False or None turns the picture as it is (the limb then turns too: only good for small
-    angles or for maps). rotation: see winds.Rotation.of. black: the sky's level of the picture (of each colour)."""
+    angles). rotation: see winds.Rotation.of. black: the sky's level of the picture (of each colour)."""
     image = stack_or_image.image if isinstance(stack_or_image, Stack) else np.asarray(stack_or_image)
     if isinstance(stack_or_image, Stack):
         black = stack_or_image.black

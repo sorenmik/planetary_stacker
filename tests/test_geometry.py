@@ -328,6 +328,22 @@ def test_winds_and_systems():
 
 
 # ------------------------------------------------------------------------------------------------ frames
+def _light(geo, time, xs, ys, k=0.88):
+    """What a warped frame must be multiplied by to have the light of the stack's time: the warp moves the darkening of the limb
+    along with the clouds."""
+    then = geo.view_at(time)
+    pts, _, rho = geo.view.body_points(xs, ys, clamp=True)
+    mu_to, mu0_to = geo.view.cosines_of_points(pts)
+    sx, sy, mu_from, _, _ = source_positions(then, geo.view, xs, ys, geo.rotation)
+    mu0_from = then.cosines(sx, sy, clamp=True)[1]
+
+    def law(mu, mu0):
+        return np.power(np.clip(mu0, 0.05, None), k) * np.power(np.clip(mu, 0.05, None), k - 1.0)
+
+    ratio = np.clip(law(mu_to, mu0_to) / law(mu_from, mu0_from), 0.5, 2.0)
+    return np.where((rho <= 1.0) & (mu_from > 0.05), ratio, 1.0)[..., None]
+
+
 def test_frame_displacement_matches_the_renderer():
     """Where the stack's picture has a cloud, a frame four minutes later has it displaced: a frame rendered for that time,
     read at the displaced places, must look like the picture of the stack's time."""
@@ -340,9 +356,8 @@ def test_frame_displacement_matches_the_renderer():
     warped = cv2.remap(frame, (xs + dx).astype(np.float32), (ys + dy).astype(np.float32), cv2.INTER_CUBIC)
     _, _, rho = v.body_points(xs, ys)
     inside = rho < 0.85
-    # the warp moves the limb darkening along with the clouds; `light` puts it right
-    assert _rms(warped, stack_img, inside) > 2 * _rms(warped * geo.light(T0 + 240, xs, ys, 0.88)[..., None], stack_img, inside)
-    warped = warped * geo.light(T0 + 240, xs, ys, 0.88)[..., None]
+    assert _rms(warped, stack_img, inside) > 2 * _rms(warped * _light(geo, T0 + 240, xs, ys), stack_img, inside)
+    warped = warped * _light(geo, T0 + 240, xs, ys)
     assert _rms(frame, stack_img, inside) > 4 * _rms(warped, stack_img, inside)
     # ... and without it the error of a frame as much earlier is the opposite: in a stack around its middle time it cancels
     early, _ = sim.picture("jupiter", T0 - 240, o, SHAPE)
@@ -364,28 +379,12 @@ def test_frame_displacement_matches_the_renderer():
             break
     else:
         raise AssertionError("no frame lost sight of a spot at the limb")
-    vx, vy = geo.velocity(o.cx, o.cy)
-    assert math.hypot(float(vx), float(vy)) * 240 == pytest.approx(geo.largest_move(T0, T0 + 240), rel=0.02)
 
 
 def test_field_rotation():
     # as the imager writes it: north at the first and at the last frame
     f = FieldRotation(1000.0, 350.0, 1600.0, 10.0)
     assert f.north_deg(1300.0) == pytest.approx(0.0) and f.turned(1600.0, 1000.0) == pytest.approx(20.0) and f.turns
-    # a meridian flip
-    flip = FieldRotation(0.0, 30.0, flips=(500.0,))
-    assert flip.north_deg(400.0) == pytest.approx(30.0) and flip.north_deg(600.0) == pytest.approx(210.0)
-    # worked out for a site: on the meridian in the south the field turns fastest, clockwise on an unmirrored picture
-    v = PlanetView.for_time("jupiter", T0)
-    from planetary_imager.lunar.ephemeris import gmst_hours, julian_day
-    from planetary_stacker.geometry.planet import as_datetime
-    lon = v.bv.ra - gmst_hours(julian_day(as_datetime(T0))) * 15.0  # the place where Jupiter is on the meridian now
-    alt = FieldRotation.altaz(50.0, lon, v.bv.ra, v.bv.dec, T0, 0.0)
-    rate = alt.turned(T0 + 600, T0) / 600 * 3600  # degrees an hour
-    from planetary_imager.control.field import field_rotation_rate
-    assert rate == pytest.approx(field_rotation_rate(0.0, v.bv.dec, 50.0), rel=0.02) and rate > 10
-    assert FieldRotation.altaz(50.0, lon, v.bv.ra, v.bv.dec, T0, 0.0,
-                               mirrored=True).turned(T0 + 600, T0) == pytest.approx(-rate / 6, rel=0.02)
     # in the displacement: the sky turns about the disk's centre
     o = _outline()
     geo = FrameGeometry(PlanetView.for_time("jupiter", T0, o), T0, FieldRotation(T0, 33.0, T0 + 600, 43.0))
@@ -397,7 +396,7 @@ def test_field_rotation():
     xs, ys = v.grid(SHAPE)
     dx, dy, _ = geo.displacement(T0 + 600, xs, ys)
     warped = cv2.remap(frame, (xs + dx).astype(np.float32), (ys + dy).astype(np.float32), cv2.INTER_CUBIC)
-    warped = warped * geo.light(T0 + 600, xs, ys, 0.88)[..., None]
+    warped = warped * _light(geo, T0 + 600, xs, ys)
     _, _, rho = v.body_points(xs, ys)
     assert _rms(warped, stack_img, rho < 0.85) < 0.006 < 0.03 < _rms(frame, stack_img, rho < 0.85)
 

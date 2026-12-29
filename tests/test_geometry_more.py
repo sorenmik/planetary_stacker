@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -12,7 +11,6 @@ from planetary_imager.bodies.moons import events
 from planetary_stacker.geometry import simulate as sim
 from planetary_stacker.geometry.compare import compare_pictures, compare_values, export_for_winjupos, our_values, winjupos_name
 from planetary_stacker.geometry.derotate import helped, derotate, turn
-from planetary_stacker.geometry.maps import globe, make_map, polar_map, to_map
 from planetary_stacker.geometry.mono import combine_filters, filter_of
 from planetary_stacker.geometry.moons import find_on_picture, moon_mask, moons_at
 from planetary_stacker.geometry.planet import PlanetView, as_datetime, outline_for
@@ -204,64 +202,6 @@ def test_filters_and_colour_from_mono_stacks():
         combine_filters(stacks[:2])
 
 
-# ------------------------------------------------------------------------------------------------ maps
-def test_map_and_globe():
-    shape = (150, 160)
-    o = outline_for("jupiter", T0, 22.6 / 60.0, 20.0, False, (80.0, 75.0))
-    img, v = sim.picture("jupiter", T0, o, shape)
-    m = to_map(img, v, width=720)
-    assert m.image.shape == (360, 720, 3) and m.system == "II" and 0.2 < m.coverage() < 0.5
-    lon, lat = m.lonlat()
-    col = int(v.central_meridians()["II"] / 360 * 720)
-    assert m.weight[180, col] > 0.9 and m.weight[180, (col + 360) % 720] == 0.0  # seen at the centre, not on the far side
-    # the map is the imager's own map (System II), up to brightness: belts at their latitudes and features at their longitudes
-    from planetary_imager.bodies import render as imager_render
-    tex = cv2.resize(imager_render.texture_for(v.bv, 91.0)[0], (720, 360), interpolation=cv2.INTER_AREA)[..., ::-1]
-    seen = m.weight > 0.5
-    for c in range(3):
-        assert np.corrcoef(m.image[..., c][seen], cv2.GaussianBlur(tex, (0, 0), 3)[..., c][seen])[0, 1] > 0.9
-    # and back: the globe drawn from the map is the picture
-    again, w = globe(m, v, shape)
-    assert _rms(again, img, w > 0.5) < 0.006
-    # twenty minutes later it is the later picture, where the map knows the surface
-    later, vl = sim.picture("jupiter", T0 + 1200, o, shape)
-    drawn, w = globe(m, vl, shape)
-    assert _rms(drawn, later, w > 0.5) < 0.006 < 2 * 0.006 < _rms(img, later, w > 0.5)
-    assert w[75, 80] > 0.5 and (w[:, :10] == 0).all()
-
-
-def test_whole_map_from_a_rotation_and_polar_views():
-    shape = (110, 116)
-    o0 = outline_for("jupiter", T0, 22.6 / 45.0, 20.0, False, (58.0, 55.0))
-    # ten hours
-    stacks = [sim.stack("jupiter", T0 + 3600.0 * i, replace(o0), shape, blur=1.0, noise=0.003, seed=i) for i in range(10)]
-    m = make_map(stacks, width=360)
-    assert m.coverage() > 0.93  # all but the poles' last few degrees
-    from planetary_imager.bodies import render as imager_render
-    v = PlanetView.for_time("jupiter", m.epoch)
-    tex = cv2.resize(imager_render.texture_for(v.bv, 91.0)[0], (360, 180), interpolation=cv2.INTER_AREA)[..., ::-1]
-    seen = m.weight > 0.2
-    assert np.corrcoef(m.image.mean(axis=2)[seen], cv2.GaussianBlur(tex, (0, 0), 1.5).mean(axis=2)[seen])[0, 1] > 0.93
-    # no seams: along a latitude in a zone the map is as smooth as the imager's own
-    row = m.image.mean(axis=2)[90]
-    assert np.abs(np.diff(row)).max() < 0.08 * row.mean()
-    # a globe for any moment, also one no stack was taken at
-    t = T0 + 3600.0 * 4.5
-    truth, vt = sim.picture("jupiter", t, o0, shape, blur=1.0)
-    drawn, w = globe(m, vt, shape)
-    xs, ys = vt.grid(shape)
-    assert _rms(drawn, truth, vt.body_points(xs, ys)[2] < 0.9) < 0.012
-    north, wn = polar_map(m, "north", size=120, to_latitude=30.0)
-    south, _ = polar_map(m, "south", size=120, to_latitude=30.0)
-    assert north.shape == (120, 120, 3) and wn[60, 60] >= 0 and north[0, 0].sum() == 0
-    # the edge of the polar picture is latitude 30: the same brightness as that row of the map, all the way round
-    ring = [north[int(round(59.5 + 58 * math.cos(a))), int(round(59.5 + 58 * math.sin(a)))].mean()
-            for a in np.linspace(0, 6.28, 40)]
-    lat_row = m.image.mean(axis=2)[int((90 - 32) / 180 * 180)]
-    assert np.mean(ring) == pytest.approx(lat_row.mean(), rel=0.06)
-    assert not np.allclose(north, south)
-
-
 # ------------------------------------------------------------------------------------------------ comparison with WinJUPOS
 def test_winjupos_comparison_is_prepared(tmp_path):
     assert winjupos_name(sim.utc(2024, 10, 29, 6, 21, 36), "jupiter") == "2024-10-29-0621_6-jupiter"
@@ -316,33 +256,6 @@ def test_a_moon_keeps_its_surroundings_between_a_mirrored_and_a_plain_picture():
         put_moons(result, [Stack(img, img, img, empty + 1)], [v], to, [(0, patch)], [1.0])
         y, x = np.unravel_index(int(np.argmax(result.image)), shape)
         assert np.hypot(x - there[1][0], y - there[1][1]) < 1.0, (mir_from, mir_to)
-
-
-def test_maps_do_not_mix_the_two_poles():
-    """A map is closed round the seam at 0 and 360 degrees, but the north pole is not next to the south pole."""
-    w, h = 180, 90
-    lon, lat = np.radians((np.arange(w) + 0.5) * 360 / w)[None, :], np.radians(90.0 - (np.arange(h) + 0.5) * 180 / h)[:, None]
-
-    def surface(lon, lat):
-        return 0.5 + 0.2 * np.sin(lat) + 0.2 * np.cos(lat) * np.cos(lon)
-
-    from planetary_stacker.geometry.maps import PlanetMap
-    from planetary_stacker.model import Outline
-    from planetary_stacker.geometry.limb import shading
-    pm = PlanetMap(surface(lon, lat).astype(np.float32), np.ones((h, w), np.float32), "uranus", T0, None,
-                   limb={"k": [1.0], "blur": 0.0})
-    north, _ = polar_map(pm, "north", 181)
-    south, _ = polar_map(pm, "south", 181)
-    assert north[90, 90] == pytest.approx(0.7, abs=0.01) and south[90, 90] == pytest.approx(0.3, abs=0.01)  # (both were 0.5)
-    # Uranus shows its pole, and with it every longitude: the seam too
-    v = PlanetView.for_time("uranus", T0, Outline(100.0, 100.0, 90.0, 1.0, 0.0, False))
-    assert abs(v.tilt) > 50
-    drawn, _ = globe(pm, v, (200, 200))
-    xs, ys = v.grid((200, 200))
-    lo, la = v.lonlat(xs, ys)
-    mu, _ = v.cosines(xs, ys)
-    err = np.abs(drawn / np.maximum(shading(v, (200, 200), 1.0, 0.0), 1e-6) - surface(np.radians(lo), np.radians(la)))
-    assert np.abs(la[mu > 0.3]).max() > 89 and float(err[mu > 0.3].max()) < 0.01  # (0.13 at the pole before)
 
 
 NIGHT = sim.utc(2021, 9, 13, 20, 33)  # Io's shadow comes onto Jupiter, Io itself is in front of the disk
