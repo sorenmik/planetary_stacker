@@ -644,3 +644,4 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **Impacts** | No recording of a real one was tried. A satellite that shines up twice on its way is told as two possible impacts, and a light that comes or goes in the middle of the disk can be told as one. The Moon's dark side, where impacts flash too, is not looked at |
 | **Long recordings** | The size of the pieces was tried on Jupiter only |
 | **The bench's own code** | The review of December 2026 left out `bench/` |
+| **A damaged SER header** | A file whose header names half as many frames as it holds is read as another type of pixels: it looks exactly like a header with a wrong type, which is more common and is put right. A note says that something is odd |
