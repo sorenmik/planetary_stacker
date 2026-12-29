@@ -363,10 +363,11 @@ def test_moon_gets_brighter_as_the_sun_climbs():
 def test_a_first_recording_at_another_scale_is_held_still_too(monkeypatch):
     monkeypatch.setitem(globals(), "SIZE", (480, 400))
     rng = np.random.default_rng(3)
-    s = [stack_at(T0 + 240 * i, rng, off=(*rng.normal(0, 0.5, 2), rng.normal(0, 0.5)), scale=SCALE if i else SCALE / 3)
-         for i in range(5)]
-    with make_frames([plain(x) for x in s], AnimationSettings(between=0, each=1, leave_out=False)) as f:
+    s = [stack_at(T0 + 240 * i, rng, off=(*rng.normal(0, 0.5, 2), rng.normal(0, 0.5)), scale=SCALE / k, blur=1.3 * k)
+         for i, k in enumerate((3, 1, 1, 1, 1))]
+    with make_frames([plain(x) for x in s], AnimationSettings(between=0, each=1)) as f:
         done = f.info["steadied"]
+        assert len(f) == 5, f.notes  # (three times finer: a seventh of the detail in a pixel, but no bad seeing)
     assert done["wobble_before"] > 0.3 and done["wobble_after"] < 0.05
 
 
@@ -553,14 +554,17 @@ def test_estimate():
 
 
 def test_leave_out():
-    def m(light=1.0, detail=0.02, noise=0.002, setting=(10, 200)):
-        return choose.Measured(light, np.ones(3), detail, noise, setting)
+    def m(light=1.0, detail=0.02, noise=0.002, setting=(10, 200), scale=0.3):
+        return choose.Measured(light, np.ones(3), detail, noise, setting, scale)
     many = [m(1 + 0.03 * (i % 3), 0.02 - 0.0003 * i) for i in range(12)]
     assert choose.leave_out(many) == [""] * 12
     many[3], many[7] = m(0.3), m(1.0, 0.006)
     many[9] = m(0.4, setting=(4, 200))  # another exposure: darker, but not a cloud
     why = choose.leave_out(many)
     assert why[3] == "clouds" and why[7] == "bad seeing" and why[9] == ""
+    many[1::2] = [m(0.25, 0.007, scale=0.15) for _ in range(6)]  # every other one through a Barlow lens
+    many[5] = m(0.25, 0.002, scale=0.15)
+    assert [i for i, w in enumerate(choose.leave_out(many)) if w] == [5]  # (they are compared among themselves)
     assert sum(1 for w in choose.leave_out([m(0.1 ** (i % 2)) for i in range(10)]) if not w) >= 5
     assert choose.leave_out([m(), m(0.1)]) == ["", ""]
 

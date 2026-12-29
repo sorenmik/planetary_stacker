@@ -20,6 +20,7 @@ DARK = 0.6  # less light than this part of the neighbours': clouds
 SOFT = 0.45  # less fine detail than this part of the neighbours': bad seeing
 NOISY = 0.3  # the same for detail over noise
 AROUND = 6  # recordings before and after
+ONE_SCALE = 1.2  # light and detail of a pixel are compared up to this ratio of the scales: at twice the scale, detail is 0.36
 
 
 @dataclass
@@ -31,6 +32,7 @@ class Measured:
     detail: float  # fine detail both halves show, against the brightness
     noise: float  # at the same size, against the brightness
     setting: tuple  # exposure and gain: only recordings with the same can be compared in brightness
+    scale: float | None = None  # arcseconds per pixel
 
     @property
     def quality(self) -> float:
@@ -62,7 +64,8 @@ def measure(stack: Stack, view: PlanetView | None) -> Measured:
     d = measure_detail(stack.half_a, stack.half_b, view, stack.black)
     level = max(d.level, 1e-9) if view is not None else max(float(colours.mean()), 1e-9)
     return Measured(float(colours.mean()), colours, math.sqrt(max(d.shared, 0.0)) / level, math.sqrt(max(d.noise, 0.0)) / level,
-                    (stack.meta.get_value("exposure_ms"), stack.meta.get_value("gain")))
+                    (stack.meta.get_value("exposure_ms"), stack.meta.get_value("gain")),
+                    view.scale if view is not None else stack.scale)
 
 
 def same_filter(filters: Sequence[str | None]) -> list[int]:
@@ -93,6 +96,10 @@ def _against(values: np.ndarray, i: int, others: np.ndarray) -> float:
     return float(values[i] / max(np.percentile(values[others], 60), 1e-12))
 
 
+def _one_scale(a: Measured, b: Measured) -> bool:
+    return not a.scale or not b.scale or 1 / ONE_SCALE < a.scale / b.scale < ONE_SCALE
+
+
 def leave_out(m: Sequence[Measured]) -> list[str]:
     """For each recording, in order of time: why it is left out ("clouds", "bad seeing"), or "" when it is good enough.
     At least half of them, and at least two, always stay."""
@@ -105,7 +112,7 @@ def leave_out(m: Sequence[Measured]) -> list[str]:
     clear = np.array([x.detail / max(x.noise, 1e-9) for x in m])
     score = np.ones(n)
     for i in range(n):
-        near = np.array([j for j in range(max(0, i - AROUND), min(n, i + AROUND + 1)) if j != i])
+        near = np.array([j for j in range(max(0, i - AROUND), min(n, i + AROUND + 1)) if j != i and _one_scale(m[i], m[j])], int)
         same = np.array([j for j in near if m[j].setting == m[i].setting], int)
         a, b, c = _against(light, i, same), _against(detail, i, near), _against(clear, i, near)
         if a < DARK:
