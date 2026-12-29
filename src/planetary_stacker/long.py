@@ -142,7 +142,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     from .core import impact
     from .core.stacker import fit_in_memory, stack_recording
     from .geometry.derotate import derotate_if_it_helps
-    from .geometry.fit import OTHER_SIZE, find_orientation, way_known
+    from .geometry.fit import find_orientation, size_note, take_scale, way_known
     from .io import singles
     from .pipeline import place
 
@@ -153,7 +153,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
         return None, [f"{said}. It has too few frames to be cut into pieces"]
     one = replace(settings, derotate="off")
     fit_in_memory(rec, one, 1, max(p.n for p in parts))  # (each piece would be refused, and taken for one with clouds)
-    stacks, notes, sizes, lost = [], [], [], 0
+    stacks, notes, lost = [], [], 0
     seen: list[tuple[int, list[dict]]] = []  # possible impacts: (first frame of the piece, what was found in it)
     known = analysis.info.get("impacts") if analysis is not None else None  # (None: not looked for)
     for k, p in enumerate(parts):
@@ -175,8 +175,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
             lost += 1
             notes += [n for n in why if n not in notes]
         else:
-            stacks.append(st)
-            sizes += [n for n in why if OTHER_SIZE in n]  # (what else is said, all pieces together settle)
+            stacks.append(st)  # (what is said of it, all pieces together settle)
     if len(stacks) < 2:
         return None, [f"{said}. Its pieces could not be turned", *notes[:1]]
     job.step(0.92, "Turning the pieces")
@@ -184,9 +183,16 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     if not way_known(stacks):
         found = find_orientation(stacks)
         way = [found.sentence]
+    # one image scale for all of them: the measured one when most pieces say so, and not when only a few poor ones do
+    other = [st.info["outline"]["scale"] for st in stacks if st.info["outline"].get("other_size")]
+    measured = float(np.median(other)) if 2 * len(other) > len(stacks) else None
+    typed = rec.meta.source("scale") == "typed in"
+    for st in stacks:
+        take_scale(st, None if typed else measured)
     result, helped = derotate_if_it_helps(stacks, job=job.part(0.93, 1.0))
     singles.keep(result, stacks)
     _tell_all(result, rec, settings, stacks, len(parts))
+    take_scale(result, None if typed else measured)
     if known is not None or impact.LOOK:  # (no entry: not looked for)
         # (the frames may have been measured before the recording's time was corrected)
         known = [{**e, "time": float(rec.times[e["frame"]])} for e in known or []]
@@ -197,8 +203,10 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
              "but adding them up did not help. This is the best of them")
     if lost:
         text += f" ({lost} of them could not be used)"
-    # told once, as one of them measured it, and not when only a few poor pieces say so
-    size = [sizes[len(sizes) // 2]] if 2 * len(sizes) > len(stacks) else []
+    size = []
+    if measured:
+        written = rec.meta.get_value("scale") / (result.settings.enlarge or 1.0)
+        size = [size_note(rec.meta.get_value("object"), written, measured, typed)]
     return result, [text, *([helped.sentence] if helped is not None else []), *way, *size]
 
 

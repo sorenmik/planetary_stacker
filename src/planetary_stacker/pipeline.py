@@ -185,13 +185,20 @@ def place(stack: Stack) -> list[str]:
         return []
     if stack.meta.get_value("time_from") == "file's date":  # copied files carry the day of the copy: years off, perhaps
         return ["When this was recorded is not known (only the file's date is), so the planet's position was not worked out"]
-    from .geometry.fit import find_outline
+    from .geometry.fit import find_outline, size_note, take_scale
+    take_scale(stack, None)  # (placed before: it is compared with what was written)
     try:
         found = find_outline(stack, body, stack.time)
     except ValueError as e:  # nothing round there: a cut-off or empty picture
         return [f"The planet's outline was not found: {e}"]
     stack.outline = found.outline
-    if found.scale is not None:
+    notes = list(found.notes)
+    if found.other_size and stack.scale:
+        typed = stack.meta.source("scale") == "typed in"
+        notes.append(size_note(body, stack.scale, found.scale, typed))
+        if not typed:
+            take_scale(stack, found.scale)
+    elif found.scale is not None:
         # (found on this picture; "scale" in meta is that of the recording, which an enlarged stack has more pixels than)
         stack.meta.put("scale", found.scale * (stack.settings.enlarge or 1.0), "measured")
         if stack.scale is None:
@@ -200,7 +207,7 @@ def place(stack: Stack) -> list[str]:
     if stack.info.get("impacts"):
         from .core.impact import place_on
         place_on(stack)
-    return list(found.notes)
+    return notes
 
 
 def _frame_geometry(first: Stack, rec):

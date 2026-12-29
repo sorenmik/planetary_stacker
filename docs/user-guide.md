@@ -494,6 +494,8 @@ Doubled spots, or the sentence that turning did not help.
 * **North or mirrored is wrong.** Look at the **Derotate** tab. The imager's `.txt` says `NorthFrom=assumed` when nobody told
   it. Clear **North** with **AUTO** and set **Mirrored** to **Auto**.
 * **The outline is wrong.** The **Outline** line tells the size that was found. A planet that is cut off gives a wrong one.
+* **The scale is wrong.** Perhaps Planetary Imager was not told of a Barlow lens. The planet then has another size than it
+  should. The program says so and uses the scale that it measured. A scale that you typed in is kept.
 * **The recordings are too far apart.** On Jupiter keep to about 20 minutes, else one side has turned out of view.
 * One recording is much worse than the others. Leave it out on the timeline (Ctrl + click).
 

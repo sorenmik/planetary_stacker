@@ -156,8 +156,10 @@ def test_a_wrong_image_scale_is_told_once(twenty_minutes):
     told, = [n for n in notes if "image scale" in n]
     assert st.info["pieces"] >= 3
     assert told.startswith("Jupiter is ") and "smaller" in told and "0.4700″ per pixel written" in told
-    assert abs(st.outline.radius / OUTLINE.radius - 1) < 0.01 and "outline and derotation go by the measured size" in told
-    assert st.scale == 0.47 and "sharpening and the detail in arcseconds by the written scale" in told
+    assert abs(st.outline.radius / OUTLINE.radius - 1) < 0.01 and "The measured scale is used" in told
+    pieces = [st.singles.load(k) for k in range(len(st.singles.heads))]
+    assert st.meta.source("scale") == "measured" and st.scale == pytest.approx(0.50, rel=0.01)
+    assert st.scale == st.meta.get_value("scale") and {p.scale for p in pieces} == {st.scale}  # (one scale for all of it)
 
 
 def test_a_short_recording_is_stacked_exactly_as_before(monkeypatch):

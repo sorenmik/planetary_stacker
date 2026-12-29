@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, field, replace
 import cv2
 import numpy as np
 
-from ..model import Outline, Stack
+from ..model import Outline, Stack, Value
 from .limb import Light, disk_window, luminance
 from .planet import PlanetView, apparent_ratio, as_body, body_view_at, north_deg_for, outline_for, pole_deg_for
 
@@ -33,7 +33,7 @@ PHASE_SHIFTS = 0.97  # with less of the disk lit than this, its middle is looked
 BANDED = ("jupiter", "saturn")  # belts along the latitudes
 PHASE_TELLS_PX = 0.25  # the dark sliver of the phase must be this wide to say where the Sun is
 SETTLED = "Derotating two stacks of the night tells which it is, or say it on the Derotate tab."
-OTHER_SIZE = "than the image scale from the imager says"  # (long.py knows the sentence by it)
+SURE_PER_BLUR = 0.7  # in bad air the measured size can be off by so many times blur / radius (trials on simulated planets)
 
 
 @dataclass
@@ -53,6 +53,7 @@ class FoundOutline:
     mirrored_known: bool = False
     expected: Outline | None = None  # from the imager's scale and north, when there were any
     agrees: bool | None = None  # with the imager's values (None: there were none)
+    other_size: bool = False  # the planet's size surely does not fit the scale that was written (or typed in)
     question: str | None = None  # what to ask the user; None: nothing
     notes: list[str] = field(default_factory=list)  # plain sentences for the user
     numbers: dict = field(default_factory=dict)  # everything measured, for the log
@@ -561,7 +562,8 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
     if expected is not None:
         d_r = outline.radius / expected.radius - 1.0
         numbers["radius_against_imager"] = d_r
-        ok = abs(d_r) < max(0.02, 3 * res.radius_sigma / outline.radius)
+        sure = max(0.02, 3 * res.radius_sigma / outline.radius, SURE_PER_BLUR * blur / outline.radius)
+        ok = abs(d_r) < sure
         if north_deg is not None:
             d_p = _angle_diff(outline.pole_deg, pole_deg_for(bv, north_deg, mir))
             numbers["pole_against_imager_deg"] = d_p
@@ -572,13 +574,39 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
                     found_north = north_deg_for(bv, outline.pole_deg, mir)
                     res.question = (f"North seems to be {abs(d_p):.0f}° away from where the imager wrote it "
                                     f"(found {found_north:.0f}°, written {north_deg % 360:.0f}°). Which is right?")
-        if abs(d_r) >= max(0.02, 3 * res.radius_sigma / outline.radius):
-            size = "larger" if d_r > 0 else "smaller"
-            notes.append(f"{name} is {abs(d_r) * 100:.1f} % {size} {OTHER_SIZE} "
-                         f"({scale:.4f}″ per pixel written, {found_scale:.4f}″ measured). The planet's outline and derotation go by "
-                         "the measured size, sharpening and the detail in arcseconds by the written scale.")
+        res.other_size = abs(d_r) >= sure
         res.agrees = bool(ok)
     return res
+
+
+def size_note(body, written: float, measured: float, typed: bool = False) -> str:
+    """What the user is told when the planet's size does not fit the image scale (arcsec per px: as written, and measured)."""
+    d = written / measured - 1.0  # (of the planet's size in px)
+    return (f"{as_body(body).name} is {abs(d) * 100:.1f} % {'larger' if d > 0 else 'smaller'} than the image scale "
+            f"{'that was typed in' if typed else 'in the recording'} says ({written:.4f}″ per pixel "
+            f"{'typed in' if typed else 'written'}, {measured:.4f}″ measured). " +
+            ("The planet's outline and derotation go by the measured size, everything else by what was typed in."
+             if typed else "The measured scale is used."))
+
+
+def take_scale(stack: Stack, measured: float | None) -> None:
+    """From now on the stack goes by this image scale (arcsec per px of the stack), measured on the planet, and not by the one
+    written in the recording. None: by the written one again. The seeing was measured with the written scale too, so it changes
+    with it: in pixels it is right."""
+    enlarge = stack.settings.enlarge or 1.0
+    if (was := stack.info.pop("scale_written", None)) is not None:
+        for name, (value, source) in was.items():
+            if stack.meta.source(name) == "measured" or name != "scale":  # (a scale typed in since stays)
+                stack.meta[name] = Value(value, source)
+        stack.scale = float(stack.meta.get_value("scale")) / enlarge
+    if measured is None or not stack.scale:
+        return
+    k = measured / stack.scale
+    names = [n for n in ("scale", "seeing", "seeing_best") if stack.meta.get_value(n)]
+    stack.info["scale_written"] = {n: [stack.meta[n].value, stack.meta[n].source] for n in names}
+    for n in names:
+        stack.meta[n] = Value(stack.meta[n].value * k, "measured" if n == "scale" else stack.meta[n].source)
+    stack.scale = float(measured)
 
 
 def _told_by_moons(stack: Stack, outline: Outline, body, time: float, side_known: bool) -> tuple[Outline, bool] | None:
@@ -636,10 +664,15 @@ def _as_written(found: tuple, lum: np.ndarray, radius: float, middle: tuple | No
         q, _, _ = _solve(other, q, held)
         other.learn_gain(q)
         q, cost, _ = _solve(other, q, held)
-        same = _refit_band(mdl, lum, q)  # (both on the same pixels)
+        # both on the same pixels, around the one disk and around the other: around a disk that is much too large there is only
+        # sky, which fits every disk
+        for at in (q, p):
+            written, fitted = _refit_band(other, lum, at), _refit_band(mdl, lum, at)
+            if not fitted.v.size or np.sum(written.residuals(q) ** 2) >= UNSURE * np.sum(fitted.residuals(p) ** 2):
+                return None
     except ValueError:
         return None
-    return (cost, q, other) if same.v.size and cost < UNSURE * float(np.mean(same.residuals(p) ** 2)) else None
+    return cost, q, other
 
 
 def _refit_band(mdl: _Model, lum: np.ndarray, p: np.ndarray) -> _Model:

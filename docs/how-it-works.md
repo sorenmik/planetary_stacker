@@ -345,7 +345,7 @@ A picture made with it says so: in the file's description, and in its settings.
 | Blur | How wide a star would look on the stack, at half its height | The planet's edge and its detail |
 | Seeing | How wide the air smeared a star during the recording | Written down by Planetary Imager |
 | Rotation limit | The time in which the middle of the disk moves by the finest detail of the telescope | Aperture, size of the planet and its rotation. The finest detail is 116″ divided by the aperture in mm (Dawes), or one pixel where that is more |
-| Scale | Sky in one pixel | The files. Without them the planet's size on the picture and in the sky |
+| Scale | Sky in one pixel | The files. Without them, or when the planet surely has another size than they say, the planet's size on the picture and in the sky |
 | Noise, "times less" | The noise of the result against the best single stack | The difference between the halves |
 
 Rest the pointer on a value on the **Quality** tab to read whether it was written by the imager, measured, or typed in by you.

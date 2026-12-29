@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
+from planetary_stacker import pipeline
 from planetary_stacker.geometry import simulate as sim
 from planetary_stacker.geometry.fit import _Model, _solve, find_orientation, find_outline, pole_from_belts, way_known
 from planetary_stacker.geometry.frames import FieldRotation
@@ -95,7 +96,7 @@ def test_against_the_imagers_values():
     s.meta.put("scale", ARCSEC["jupiter"] / 60.0 * 1.06, "typed in")
     s.meta.put("north_deg", 58.0, "typed in")
     f = find_outline(s, "jupiter", T0)
-    assert f.agrees is False and "25°" in f.question and any("larger" in n for n in f.notes)
+    assert f.agrees is False and "25°" in f.question and f.other_size
     assert f.scale == pytest.approx(ARCSEC["jupiter"] / 60.0, rel=0.005)  # the measured scale is given
 
 
@@ -324,5 +325,31 @@ def test_the_written_scale_counts_when_the_picture_does_not_tell():
     alone, told = find_outline(img, "mars", T0), find_outline(img, "mars", T0, scale=scale, north_deg=33.0, mirrored=False)
     assert abs(_errors(told, o)[1]) < 5.0 and abs(_errors(told, o)[1]) <= abs(_errors(alone, o)[1])
     sharp, o = _case("jupiter", 60.0, 33.0, False, 1.5)
-    wrong = find_outline(sharp, "jupiter", T0, scale=1.1 * ARCSEC["jupiter"] / 60.0, north_deg=33.0, mirrored=False)
-    assert abs(_errors(wrong, o)[1]) < 0.5 and "outline and derotation go by the measured size" in " ".join(wrong.notes)
+    right = ARCSEC["jupiter"] / 60.0
+    for k in (0.5, 0.63, 0.9, 1.1, 2.0):  # (one much too small was kept: around so large a disk there is only sky, which fits)
+        wrong = find_outline(sharp, "jupiter", T0, scale=k * right, north_deg=33.0, mirrored=False, quick=k != 1.1)
+        assert abs(_errors(wrong, o)[1]) < 0.5 and wrong.other_size and not wrong.agrees, k
+    assert not find_outline(sharp, "jupiter", T0, scale=right, north_deg=33.0, mirrored=False).other_size
+
+
+def test_the_measured_scale_is_used_unless_another_was_typed_in():
+    img, o = _case("jupiter", 60.0, 33.0, False, 1.5)
+    right, wrong = ARCSEC["jupiter"] / 60.0, 0.63 * ARCSEC["jupiter"] / 60.0
+
+    def placed(source, enlarge=1.0):
+        st = sim.stack("jupiter", T0, o, img.shape[:2], noise=0.002)
+        st.outline, st.scale, st.settings = None, wrong, replace(st.settings, enlarge=enlarge)
+        for name, value, by in (("object", "jupiter", "file"), ("time_from", "frames", "file"), ("seeing", 1.0, "imager"),
+                                ("scale", wrong * enlarge, source)):
+            st.meta.put(name, value, by)
+        return st, pipeline.place(st)
+
+    st, notes = placed("imager", 1.5)
+    told, = [n for n in notes if "image scale" in n]
+    assert told.startswith("Jupiter is 36.9 %") and "smaller than the image scale in the recording" in told and "scale is used" in told
+    assert st.scale == pytest.approx(right, rel=0.005) and st.meta.get_value("scale") == pytest.approx(1.5 * right, rel=0.005)
+    assert st.meta.source("scale") == "measured" and st.meta.get_value("seeing") / st.scale == pytest.approx(1.0 / wrong)
+    assert [n for n in pipeline.place(st) if "image scale" in n] == [told]  # (once more, as after typing north in: the same)
+    assert st.scale == pytest.approx(right, rel=0.005) and st.meta.get_value("seeing") / st.scale == pytest.approx(1.0 / wrong)
+    st, notes = placed("typed in")
+    assert st.scale == wrong and st.meta.get_value("seeing") == 1.0 and "that was typed in" in " ".join(notes)

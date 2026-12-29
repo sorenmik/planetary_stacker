@@ -380,6 +380,9 @@ the PNG carries them. A change that breaks this breaks a promise to the user, an
 
 * **Outline** (`fit.py`): a globe as the ephemeris says it looked, darkened toward the limb and blurred, is laid on the stack and changed
   until it fits. Saturn is drawn with its rings. It is fitted on a stack, not on frames: from single frames north is off by degrees.
+  When the size surely does not fit the written image scale (more than 2 %, 3 sigma and 0.7 × blur / radius), the measured scale is used
+  for everything, unless the user typed one in. With a written scale of half the true one the bench's Jupiter had 57 points and has 73,
+  as with the right one; Mars 45 and 84, Saturn 62 and 83. A scale written too large had cost less, or even helped a little.
 * **North and mirrored**: from the imager; else from the way the detail moves between two stacks; else from the places of Jupiter's moons,
   for which one picture is enough. What cannot be known is said and not guessed.
 * **Turning** (`derotate.py`): the light on the globe is divided out, the flat surface is turned, the light of the target moment is put back. The
