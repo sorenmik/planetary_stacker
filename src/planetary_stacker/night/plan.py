@@ -118,6 +118,7 @@ class Piece:
     look: str = ""  # pieces with the same look get the same settings; "": each its own
     mosaic: Mosaic | None = None
     units: float = 0.0  # how much work, see `units_of`
+    passes: int = 1  # in so many pieces its recording is stacked
     seconds: float = 0.0  # estimated
     bytes: float = 0.0  # estimated: what it leaves on the disk
     tile: bool = False  # one of a mosaic's: stacked as a surface, whatever is on it
@@ -152,6 +153,11 @@ class Piece:
     def work(self) -> str:
         """The name its speed is remembered by (speed.py): stacking many pieces is another work than turning finished stacks."""
         return "film" if self.cut else self.what
+
+    @property
+    def stacks(self) -> bool:
+        """Recordings are stacked for it, which takes most of a night's time."""
+        return self.work in ("picture", "film")
 
     @property
     def flashes(self) -> list[Path]:
@@ -346,8 +352,8 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
     for r in plan.rows:
         r.on = r.id not in options.off
         for p in r.pieces:
-            p.units = units_of(p, store)
-            p.seconds = speeds.seconds(p.work, p.units)
+            p.units, p.passes = units_of(p, store), passes_of(p, store)
+            p.seconds = speeds.seconds(speeds.name(p.work, p.units, p.passes), p.units)
             p.bytes = bytes_of(p, store)
     from .state import mark_finished
     mark_finished(plan, store)
@@ -355,7 +361,7 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
         names = [p.name for p in night.now]
         plan.notes.append(f"{plural(len(names), 'recording is', 'recordings are')} still being written or copied, and left "
                           f"out: {', '.join(names[:MANY])}{' ...' if len(names) > MANY else ''}")
-    if not speeds.measured and plan.pieces:
+    if any(not speeds.knows(speeds.name(p.work, p.units, p.passes)) for p in plan.pieces if p.stacks):
         plan.notes.append("The time is a guess: this computer's speed is measured on the first recording")
     return plan
 
@@ -766,6 +772,12 @@ def units_of(p: Piece, store=None) -> float:
     return sum(_out_px(q.sources[0], store) * (3 if q.what == "colour" else 1) for q in p.needs)
 
 
+def passes_of(p: Piece, store=None) -> int:
+    if p.cut:
+        return _pieces_in(p.sources, p.cut)
+    return max(cut_into(i, store) for i in p.sources) if p.what == "picture" else 1
+
+
 def bytes_of(p: Piece, store=None) -> float:
     """What it leaves on the disk. The project file holds the stack and its halves (4 bytes a number) and one weight a pixel."""
     out = _out_px(p.sources[0], store) * (3 if p.what == "colour" else 1) * 1e6
@@ -785,8 +797,8 @@ def _added_up(p: Piece, store) -> int:
     """How many single stacks are kept in the project file to be looked at one by one (io/singles.py)."""
     if p.what == "derotated":
         return len(p.needs)
-    n = max(cut_into(i, store) for i in p.sources) if p.what == "picture" else 0
-    return n if n > 1 else 0
+    n = passes_of(p, store)
+    return n if p.what == "picture" and n > 1 else 0
 
 
 def bytes_on_the_way(p: Piece, store=None) -> float:

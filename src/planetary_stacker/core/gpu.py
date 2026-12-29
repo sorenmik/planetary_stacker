@@ -50,6 +50,8 @@ CHECK_FRAMES = 2  # so many frames are stacked by the processor too, and compare
 SAME_MEAN, SAME_MOST = 2e-4, 2e-3
 HELPER = "--graphics-card-helper"  # what a built program has to be started with to run gpu_chip.helper()
 
+# passes made on the card since the program began, and those that the card should have made and could not (night/speed.py)
+made = refused = 0
 _lock = threading.Lock()  # one stacking pass at a time
 _helper: _Helper | None = None  # kept for the next recording: starting it takes seconds
 
@@ -87,6 +89,7 @@ def stack_pass(run, refs: list[align.Reference], plans: list[tuple[np.ndarray, n
                ) -> list | None:
     """What run.stack_pass (stacker.py) gives, made on the graphics card, or None: then the processor must do it. `run` is only
     changed when it worked, but for run.card (the card's name) and run.card_said (why it was not used, a sentence)."""
+    global made, refused
     how = asked_for()
     if how == "off":
         return None
@@ -105,6 +108,7 @@ def stack_pass(run, refs: list[align.Reference], plans: list[tuple[np.ndarray, n
         sums, keep = going.go(frames)
         keep()
         run.card = helper.card
+        made += 1
         return sums
     except BaseException as e:
         said = _helper.last_words() if _helper is not None else ""
@@ -118,6 +122,7 @@ def stack_pass(run, refs: list[align.Reference], plans: list[tuple[np.ndarray, n
         else:
             log.warning("The graphics card failed%s", ":\n" + said if said else "", exc_info=True)
             why = "it stopped working" if isinstance(e, ConnectionError) else f"it failed ({e or type(e).__name__})"
+        refused += 1
         run.card_said = f"The graphics card was not used: {why}. The processor did the work."
         log.info(run.card_said)
         return None

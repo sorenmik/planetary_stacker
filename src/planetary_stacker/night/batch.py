@@ -32,12 +32,12 @@ from ..long import SAID, derotated, told
 from ..model import FinishSettings, Stack
 from ..pipeline import ENDS
 from ..finish import ai
-from ..core import impact
+from ..core import gpu, impact
 from . import judge
 from .items import plural, utc_hm
 from .plan import (PIECES, SPARE, WORK, Piece, Plan, Row, _pieces_in, bytes_on_the_way, free_bytes, recipe_of, size_text, stacking_of,
                    time_text)
-from .speed import Speeds
+from .speed import CARD, Speeds
 from .state import PROJECT, QUICK_S, BusyError, State, by_hand, key_of
 
 log = logging.getLogger(__name__)
@@ -250,7 +250,7 @@ class _Run:
         p.state = "running"
         p.without = [q.stem for q in p.needs if q.project is None and not p.lacks]
         self._tell("start", p.title, p)
-        t0 = time.perf_counter()
+        t0, card = time.perf_counter(), (gpu.made, gpu.refused)
         rest = sum(self._takes(q) for q in self.pieces if q is p or not q.ended)
         start, self.at = self.at, min(1.0, self.at + (1 - self.at) * self._takes(p) / max(rest, 1e-9))
         part = self.job.part(start, self.at)
@@ -280,14 +280,17 @@ class _Run:
             return
         p.state = "done"
         self.report.made.append(p)
+        by_card = gpu.made > card[0] and gpu.refused == card[1]
+        if by_card or gpu.refused > card[1]:
+            self.speeds.card(by_card)
         if not self.pacer.slowed and not p.lacks:
-            self.speeds.learn(p.work, p.units, p.took)
+            self.speeds.learn(p.work + (CARD if by_card else ""), p.units, p.took)
         said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else told(p.notes))
         said = [impact.told(e) for e in p.impacts] + said
         self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({took:.0f} s)", *said]), p)
 
     def _takes(self, p: Piece) -> float:
-        return QUICK_S if p.lacks else self.speeds.seconds(p.work, p.units)
+        return QUICK_S if p.lacks else self.speeds.seconds(self.speeds.name(p.work, p.units, p.passes), p.units)
 
     def _away(self, p: Piece) -> str:
         """Why nothing at all can be read or written any more, "" when it can."""

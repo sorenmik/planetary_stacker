@@ -4,6 +4,7 @@ import html
 import json
 import os
 import re
+import shutil
 import threading
 import time
 from dataclasses import replace
@@ -465,11 +466,69 @@ def test_older_nights_stay_finished(folder):
 
 def test_the_speed_of_a_long_ones_animation(tmp_path):
     speeds = Speeds(tmp_path / "speed.json")
-    assert speeds.seconds("film", 1000) > speeds.seconds("picture", 1000)
-    speeds.learn("picture", 1000, 25.0)  # (20 s of them for the frames)
-    assert speeds.seconds("film", 1000) == pytest.approx(10 + 26)
+    before = speeds.seconds("film", 1000)
+    speeds.learn("picture", 1000, 3 * speeds.seconds("picture", 1000))
+    assert speeds.seconds("film", 1000) == pytest.approx(3 * before) and speeds.knows("film")
     speeds.learn("film", 1000, 60.0)
     assert speeds.seconds("film", 1000) == pytest.approx(60)
+
+
+def test_short_recordings_do_not_foretell_hours_for_a_long_one(tmp_path):
+    """Every work takes some seconds whatever its size: they are not taken for a part of the speed."""
+    speeds = Speeds(tmp_path / "speed.json")
+    for units in (10, 18, 20, 38, 1150, 1100):
+        speeds.learn("picture", units, 1.5 + 0.03 * units)
+    for units in (5, 40, 1150, 33000):
+        assert speeds.seconds("picture", units) == pytest.approx(1.5 + 0.03 * units, rel=0.15), units
+    speeds.learn("picture", 1150, 4000)  # (the computer slept)
+    assert speeds.seconds("picture", 33000) == pytest.approx(991, rel=0.3)
+    for _ in range(12):  # it has become slower
+        speeds.learn("picture", 1150, 100)
+    assert speeds.seconds("picture", 1150) == pytest.approx(100, rel=0.25)
+    assert Speeds(speeds.file).seconds("picture", 1150) == speeds.seconds("picture", 1150)
+
+
+def test_the_graphics_card_has_a_speed_of_its_own(folder, fakes, tmp_path, monkeypatch):
+    from planetary_stacker.core import gpu
+    from planetary_stacker.night.speed import CARD
+    monkeypatch.setattr(gpu, "WORTH", 0.0)
+    monkeypatch.setattr(gpu, "installed", lambda: True)
+    monkeypatch.delenv("PLANETARY_STACKER_GPU", raising=False)
+    sequence(folder, 3, frames=30)
+    file = tmp_path / "speed.json"
+
+    def batch(use: str, **counted) -> tuple[Speeds, float, bool]:
+        """What was learnt, the seconds told before, and whether they were called a guess."""
+        monkeypatch.setattr(gpu, "USE", use)
+        fakes.on_stack = lambda path: [monkeypatch.setattr(gpu, k, getattr(gpu, k) + 1) for k in counted]
+        for f in folder.rglob("stacked"):
+            shutil.rmtree(f)
+        plan = make_plan(scan_folder(folder), speeds=Speeds(file))
+        run_plan(plan, speeds=Speeds(file), recording_now=lambda: False)
+        return Speeds(file), sum(p.seconds for p in plan.pieces if p.what == "picture"), any("guess" in t for t in plan.notes)
+
+    assert batch("off")[2] and not batch("off")[2]
+    some, _, guess = batch("on", made=1)
+    assert guess and len(some.done["picture" + CARD]) == 3 and len(some.done["picture"]) == 6 and some.card_works
+    # it has become fast: the processor's time stays as it was
+    for _ in range(12):
+        some.learn("picture", some.done["picture"][0][0], 100.0)
+    assert batch("on", made=1)[1] < 60 < 200 < batch("off")[1]
+    # there is no card, or it does not work: then the processor's time is told, from the next plan on
+    some = batch("on", refused=1)[0]
+    assert not some.card_works and some.name("picture", 1000) == "picture" and len(some.done["picture" + CARD]) == 6
+    some = batch("on", made=1)[0]
+    assert some.card_works and some.name("picture", 1000) == "picture" + CARD
+    monkeypatch.setattr(gpu, "WORTH", 4e8)  # a short recording, or short pieces of a long one, are not worth starting it
+    assert [some.name("picture", *n) for n in ((500,), (1000,), (3000, 1), (3000, 5))] == [
+        "picture", "picture" + CARD, "picture" + CARD, "picture"]
+
+
+def test_a_file_of_an_older_version_is_no_speed(tmp_path):
+    file = tmp_path / "speed.json"
+    file.write_text('{"picture": 0.02, "film": [[1, 2], ["x"]], "derotated": [[4, 7]]}', encoding="utf-8")
+    speeds = Speeds(file)
+    assert not speeds.knows("picture") and speeds.seconds("picture", 1000) > 10
 
 
 def test_recordings_right_after_each_other(folder):
@@ -1446,7 +1505,7 @@ def test_the_speed_is_remembered(folder, fakes, tmp_path):
     fakes.on_stack = lambda path: time.sleep(0.05)
     run_plan(first, speeds=speeds, recording_now=lambda: False)
     again = Speeds(tmp_path / "speed.json")
-    assert again.measured and again.per_unit.keys() == {"picture", "derotated", "animation"}
+    assert again.done.keys() == {"picture", "derotated", "animation"} and len(again.done["picture"]) == 3
     assert not any("guess" in t for t in make_plan(scan_folder(folder), speeds=again).notes)
 
 
