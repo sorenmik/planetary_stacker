@@ -77,7 +77,8 @@ program looks in two steps, while the frames are measured:
    cell that goes beyond 7 of them, for a quarter of a second to two seconds, is looked at more closely.
 2. **In full.** The frames around that moment are read again. It is told only when a round spot comes and goes, stays at its place
    on the planet while the picture trembles, does not sit on one pixel of the camera, and lasts 0.2 to 8 seconds. A gap in which
-   the camera recorded nothing is not counted.
+   the camera recorded nothing is not counted. A spot that is as bright on one side of the place just before, and on the other
+   side just after, flies through. So do three or more lights in a row on a straight line, at one speed.
 
 A long recording is stacked in pieces, and nine seconds on each side of every cut are looked at once more.
 

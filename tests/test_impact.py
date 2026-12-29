@@ -91,6 +91,33 @@ def test_other_things_are_no_impacts(name, light):
     assert analyse(recording(light=light)).info["impacts"] == [], name
 
 
+@pytest.mark.parametrize("speed", [9.0, 24.0])
+def test_a_light_that_crosses_slowly_is_no_row_of_impacts(speed):
+    assert analyse(recording(light=lambda t: (speed * (t - 7), 5.0, 0.4, 1.6))).info["impacts"] == []
+
+
+def test_two_flashes_at_different_places_are_both_told():
+    first, second = spark(at=4.0), spark(at=9.0, x=-25.0, y=18.0)
+    some = analyse(recording(light=lambda t: first(t) if t < 6.5 else second(t))).info["impacts"]
+    assert sorted((round(e["dx"], -1), round(e["dy"], -1)) for e in some) == [(-20.0, 20.0), (20.0, -10.0)]
+    assert all("moves" not in e for e in some)
+
+
+def test_lights_in_a_row_are_one_that_flies_through():
+    """A satellite that turns shines up now and then on its way. Each time alone looks like an impact."""
+    def light(t, x, y):
+        return {"time": t, "dx": x, "dy": y, "size": 5.0, "frame": int(25 * t), "first": int(25 * t) - 5, "last": int(25 * t) + 5}
+
+    row, other = [light(2.0, -30.0, 10.0), light(5.0, 1.0, -1.0), light(8.0, 30.0, -10.0)], light(6.0, -20.0, -30.0)
+    assert impact.in_a_row([row[1], other, row[2], row[0]]) == [True, False, True, True]
+    assert impact.in_a_row([row[0], other, row[2]]) == [False] * 3  # (of two nobody can say)
+    assert impact.in_a_row([row[0], {**row[1], "time": 7.5}, row[2]]) == [False] * 3  # (not at one speed)
+    assert impact.in_a_row([{**e, "time": None} for e in row]) == [False] * 3  # (a recording without times)
+    # one part of it in each piece of a long recording
+    pieces = [(100 * k, [{**e, **{n: e[n] - 100 * k for n in ("frame", "first", "last")}}]) for k, e in enumerate([*row, other])]
+    assert [e["dx"] for e in impact.joined(pieces)] == [other["dx"]]
+
+
 def test_a_hot_pixel_under_a_drifting_planet_is_no_impact():
     assert analyse(recording(drift=3.0, hot=(100, 110))).info["impacts"] == []
 

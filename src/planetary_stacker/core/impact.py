@@ -41,6 +41,8 @@ MOST = 5  # in one recording; when there are more, something else is wrong with 
 MOST_FRAMES = 600  # that are looked at closer
 LARGEST = 0.16  # of the diameter: a larger spot is no flash (the blur is some 0.02 to 0.06)
 LONGER = 1.8  # times as long as wide is no spot
+STILL_LIT = 0.45  # a flash is darker than this part of itself just before it or just after it; what flies through is not
+ROW_S = 30.0  # lights in a row on a straight line within so many seconds are one that flies through
 
 
 class Watch:
@@ -227,12 +229,12 @@ def _curve(curve: np.ndarray, at: np.ndarray, i: int) -> dict | None:
 
 def look_closer(src, event: dict, watch: Watch, x: np.ndarray, y: np.ndarray, good: np.ndarray, brightness: np.ndarray,
                 low: np.ndarray) -> dict | None:
-    """The full frames around what `search` found. None: that was no flash on the planet. Else it is told for good:
+    """The full frames around what `search` found. None: that was no spot of light on the planet. Else it is told for good:
 
-    "frame" (the brightest), "first", "last" (at half of its height), "time" (of the brightest, as the recording's times are),
-    "seconds" (at half of its height), "x", "y" (on the reference picture), "dx", "dy" (from the planet's middle, as `analyse`
-    measures it in every frame), "peak" (how much brighter than the disk's mean the spot was, 1.0 = as bright again), "size"
-    (px, the spot at half of its height), "sigma"."""
+    "moves" (it flies through: no impact), "frame" (the brightest), "first", "last" (at half of its height), "time" (of the
+    brightest, as the recording's times are), "seconds" (at half of its height), "x", "y" (on the reference picture), "dx",
+    "dy" (from the planet's middle, as `analyse` measures it in every frame), "peak" (how much brighter than the disk's mean the
+    spot was, 1.0 = as bright again), "size" (px, the spot at half of its height), "sigma"."""
     t, sec = event["t"], max(event["seconds"], 0.25)
     side = (watch.side - 1) / 2
     px, py = watch.x0 + (event["x"] - side) * watch.cell, watch.y0 + (event["y"] - side) * watch.cell
@@ -309,19 +311,26 @@ def look_closer(src, event: dict, watch: Watch, x: np.ndarray, y: np.ndarray, go
     seconds = _lasted(u[a:b + 1], each)
     if b - a + 1 < FEWEST or not SHORTEST_S <= seconds <= LONGEST_S:
         return None
-    # does it stay where it is? A satellite, a bird or an insect moves on
-    third = max(1, (b - a + 1) // 3)
-    places = []
-    for part in (slice(a, a + third), slice(b + 1 - third, b + 1)):
+
+    def spot(part: slice) -> tuple[int, int, float]:
+        """Where these frames are brightest near the place, and how bright."""
         g = cv2.GaussianBlur(on_planet[part].mean(0) - on_planet[far].mean(0), (0, 0), max(1.0, 0.3 * size))
-        g = np.where(away <= max(3 * size, 6), g, -np.inf)
-        places.append(np.unravel_index(int(np.argmax(g)), g.shape))
-    if math.hypot(places[0][0] - places[1][0], places[0][1] - places[1][1]) > max(1.2 * size, 3.0):
-        return None
+        g = np.where(away <= max(3 * size, 6), g - float(np.median(g[ring])), -np.inf)
+        j, i = np.unravel_index(int(np.argmax(g)), g.shape)
+        return int(j), int(i), float(g[j, i])
+
+    # does it stay where it is? A satellite, a bird or an insect moves on: while it is lit ...
+    lit = b - a + 1
+    third = max(1, lit // 3)
+    (y1, x1, _), (y2, x2, _) = spot(slice(a, a + third)), spot(slice(b + 1 - third, b + 1))
+    moves = math.hypot(y1 - y2, x1 - x2) > max(1.2 * size, 3.0)
+    if a >= 2 and len(u) - b > 3:  # ... and just before and after it is as bright on one side of the place and on the other
+        (y1, x1, v1), (y2, x2, v2) = spot(slice(max(0, a - lit), a)), spot(slice(b + 1, b + 1 + lit))
+        moves |= min(v1, v2) > STILL_LIT * spot(slice(a, b + 1))[2] and math.hypot(y1 - y2, x1 - x2) > max(0.8 * size, 2.0)
     bright = float(on_planet[max(a, k - 1):min(b, k + 1) + 1].mean(0)[inside].mean() - on_planet[far].mean(0)[inside].mean())
     mx, my = (float(v) - half for v in middle)
-    return {"frame": int(use[k]), "first": int(use[a]), "last": int(use[b]), "time": float(u[k]), "seconds": round(seconds, 2),
-            "x": round(px + mx, 2), "y": round(py + my, 2),
+    return {"moves": bool(moves), "frame": int(use[k]), "first": int(use[a]), "last": int(use[b]), "time": float(u[k]),
+            "seconds": round(seconds, 2), "x": round(px + mx, 2), "y": round(py + my, 2),
             "dx": round(px + mx - watch.x0, 2), "dy": round(py + my - watch.y0, 2),
             "peak": round(bright, 3), "size": round(size, 1), "sigma": round(float(event["sigma"]), 1)}
 
@@ -329,9 +338,28 @@ def look_closer(src, event: dict, watch: Watch, x: np.ndarray, y: np.ndarray, go
 def find(src, watch: Watch, x: np.ndarray, y: np.ndarray, good: np.ndarray, brightness: np.ndarray,
          low: np.ndarray) -> list[dict]:
     """The possible impacts of a recording that `watch` has seen, the brightest first."""
-    seen = [look_closer(src, e, watch, x, y, good, brightness, low) for e in watch.finish()]
-    seen = sorted((s for s in seen if s), key=lambda s: -s["sigma"])
-    return seen if len(seen) <= MOST else []
+    seen = [s for e in watch.finish() if (s := look_closer(src, e, watch, x, y, good, brightness, low))]
+    row = in_a_row(seen)
+    seen = [s for s, r in zip(seen, row) if not (s.pop("moves") or r)]
+    return sorted(seen, key=lambda s: -s["sigma"]) if len(seen) <= MOST else []
+
+
+def in_a_row(events: list[dict]) -> list[bool]:
+    """Which of these are one light that flies through the picture and is seen here and there: three or more of them on a
+    straight line, at one speed. Of two nobody can say."""
+    row = [False] * len(events)
+    if any(e["time"] is None for e in events):
+        return row
+    for i, a in enumerate(events):
+        for j, b in enumerate(events):
+            took, x, y = b["time"] - a["time"], b["dx"] - a["dx"], b["dy"] - a["dy"]
+            if not 0 < took <= ROW_S or math.hypot(x, y) < 2 * max(a["size"], b["size"]):
+                continue
+            for k, e in enumerate(events):
+                part = (e["time"] - a["time"]) / took
+                if 0 < part < 1 and math.hypot(a["dx"] + part * x - e["dx"], a["dy"] + part * y - e["dy"]) <= max(e["size"], 3.0):
+                    row[i] = row[j] = row[k] = True
+    return row
 
 
 # --- what is told about them --------------------------------------------------------------------------------------------------
@@ -402,4 +430,5 @@ def joined(parts: list[tuple[int, list[dict]]]) -> list[dict]:
             if not any(e["first"] <= o["last"] and o["first"] <= e["last"] and math.hypot(e["dx"] - o["dx"], e["dy"] - o["dy"]) < 12
                        for o in out):
                 out.append(e)
+    out = [e for e, r in zip(out, in_a_row(out)) if not r]  # (something may have flown through while one piece ended)
     return sorted(out, key=lambda e: e["frame"])
