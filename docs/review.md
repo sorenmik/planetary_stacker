@@ -19,7 +19,7 @@ with a test that fails without it. *Left*: it stays as it is, and the reason is 
 | C: measuring and stacking | 19 | 19 |
 | F: sharpening, colour, the Sun | 24 | 24 |
 | A: animations and mosaics | 23 | 23 |
-| G: geometry, recordings and files | 16 | 16 |
+| G: geometry, recordings and files | 16 | 15 (G9 was left) |
 | V: the window's code | 24 | 24 |
 
 ## W: using the window
