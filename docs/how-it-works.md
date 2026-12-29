@@ -203,6 +203,7 @@ as it was.
 
 Measured, simulated, against the true picture: the error of the moons fell from 37 to 9 % in good seeing, and from 49 to 21 % in
 poor seeing.
+What is left in poor seeing is the soft edge and not the light or the place: see [Known limits](#14-known-limits).
 
 ## 7. Colour
 
@@ -375,7 +376,11 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
   design).
 * In thick haze the glow around the planet can be taken for blur, up to 40 % too much. The picture is then too sharp: move the
   slider to **Softer**, or type in the **Blur** of another recording of the same evening.
-* In poor seeing the moons beside the planet stay further from the truth than the planet.
+* In poor seeing the bench says that the moons beside the planet are further from the truth: 21 to 25 % against 5 to 9 %. Nearly
+  all of that is the way of measuring. A moon's light is right to 1 to 4 % and its place to 0.05 arc seconds in any seeing. Its
+  edge is drawn as soft as the planet's limb, which in poor seeing is about as soft as the telescope's own limit. The bench then
+  blurs the picture once more before it compares. Compared as it is, the moon is 10 to 15 % from the truth in good and in poor
+  seeing alike. With the usual stronger colours (saturation 1.3) the bench counts up to 15 % more: that is taste, not error.
 * A moon or its shadow that is just crossing the planet's edge is a little smeared in a derotated picture. A few minutes later
   it is right.
 * One recording of many minutes: beside a strong spot close to the planet's edge, faint arcs can stay where the pieces were added
