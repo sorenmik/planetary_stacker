@@ -232,9 +232,10 @@ cannot tell which end is north.
 the Hubble telescope, Saturn's from the Voyager probes. Mars turns as the solid body it is.
 
 **All together.** Every stack is turned to the same moment, laid onto the others by its detail, and added up. (Saturn's
-stacks are not moved: its rings do not turn, so each stays where its outline was found.) A better stack counts more. What has
-turned into view only in one of them comes from that one. Moons and their shadows move at their own speed. They are cut out of
-each stack and put back once, where they were at that moment.
+stacks are not moved: its rings do not turn, so each stays where its outline was found. All of them get the same size, as nearly
+closed rings do not tell it exactly.) A better stack counts more. What has turned into view only in one of them comes from that
+one. Moons and their shadows move at their own speed. They are cut out of each stack and put back once, where they were at that
+moment.
 
 **Did it help?** The result is compared with the best single stack, again by the two halves: is the detail still there, and is
 it further out of the noise? If not, the best single stack is kept, and you are told.

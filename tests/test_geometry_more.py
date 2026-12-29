@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -159,6 +160,25 @@ def test_no_dots_along_saturns_rings_when_the_stacks_lie_elsewhere():
     level = np.median(truth[(still < 0.02) & (rho < 0.85)])
     off = np.abs(res.image - truth - 0.02)[edge] / level
     assert math.sqrt((off ** 2).mean()) < 0.01 and off.max() < 0.04  # (measured: 0.4 and 1.3 %; 3 and 11 % with a mask of its own)
+
+
+def test_saturns_rings_lie_on_each_other_when_its_size_was_found_differently():
+    """With the rings nearly closed the size found scatters by some tenths of a per cent from stack to stack."""
+    t0 = sim.utc(2026, 12, 28, 22, 0)
+    shape, stacks = (170, 300), []
+    o = outline_for("saturn", t0, 9.7 / 60.0, 8.0, False, (150.2, 85.3))
+    for k, found in enumerate((0.991, 1.0, 1.006)):
+        stacks.append(sim.stack("saturn", t0 + 300 * k, o, shape, noise=0.002, seed=k))
+        stacks[-1].outline = replace(o, radius=o.radius * found)
+    truth, v = sim.picture("saturn", t0 + 300, o, shape)
+    ring = rings(v, shape)["front"] > 0.02
+
+    def off(got) -> float:
+        return float((got.image - truth - 0.02)[ring].std())
+
+    assert off(derotate(stacks, time=t0 + 300)) < 0.0018  # (measured: 0.0012; 0.0025 with the sizes as found)
+    for s in stacks:  # each on the picture of the middle one, as stacks through red, green and blue are drawn
+        assert off(derotate([s], time=t0 + 300, onto=stacks[1])) < 0.003  # (0.002; 0.020 and 0.014)
 
 
 # ------------------------------------------------------------------------------------------------ filters

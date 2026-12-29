@@ -331,6 +331,13 @@ def view_of(stack: Stack, body=None, time: float | None = None) -> PlanetView:
     return v if time is None else v.at(time)
 
 
+def _one_size(views: list[PlanetView]) -> list[PlanetView]:
+    """Saturn is equally large on all stacks of a night, but with its rings nearly closed each fit finds another size (some tenths
+    of a per cent), and the rings of the sum would not lie on each other. A stack at another scale keeps its own."""
+    mid = float(np.median([v.outline.radius for v in views]))
+    return [v.with_outline(replace(v.outline, radius=mid)) if abs(v.outline.radius / mid - 1.0) < 0.02 else v for v in views]
+
+
 # px (or 1 % of the radius): a turned disk lying further off is not a centre a little wrong, and is left as it is
 LARGEST_SHIFT = 1.5
 LARGEST_LIFT = 2.0  # the most by which detail of one size is strengthened when stacks are added (equalise)
@@ -573,8 +580,10 @@ def derotate(stacks: list[Stack], time: float | None = None, job: Job | None = N
     if not known:  # (halves of some of them only would show too little noise in the sum)
         stacks = [replace(s, half_a=s.image, half_b=s.image) for s in stacks]
     ref = min(range(len(stacks)), key=lambda i: abs(times[i] - time))
-    views = [view_of(s, key) for s in stacks]
-    to = views[ref].at(time) if onto is None else view_of(onto, key).at(time)
+    views = [view_of(s, key) for s in (*stacks, stacks[ref] if onto is None else onto)]
+    if key == "saturn":
+        views = _one_size(views)
+    to = views.pop().at(time)
     shape = (stacks[ref] if onto is None else onto).image.shape[:2]
     n_ch = 1 if stacks[ref].image.ndim == 2 else stacks[ref].image.shape[2]
     job.step(0.0, "Turning the planet")

@@ -19,7 +19,7 @@ with a test that fails without it. *Left*: it stays as it is, and the reason is 
 | C: measuring and stacking | 17 | 17 |
 | F: sharpening, colour, the Sun | 22 | 21 |
 | A: animations and mosaics | 23 | 23 |
-| G: geometry, recordings and files | 16 | 15 |
+| G: geometry, recordings and files | 16 | 16 |
 | V: the window's code | 24 | 24 |
 
 ## W: using the window
@@ -209,5 +209,5 @@ with a test that fails without it. *Left*: it stays as it is, and the reason is 
 | G12 | Low | Unused code (`geometry/maps.py` and parts of others), a comment about winds that is no longer true, and pictures for WinJUPOS that are listed as written without looking | done |
 | G13 | Low | The pixel size of five cameras is not known (ZWO ASI220MM, QHY5III200M, Player One Neptune 664C, Mars 662M and Apollo-M MAX), so the image scale cannot be worked out from the focal length | done |
 | G14 | Low | A north that the imager had only assumed is told as "from the imager" | done |
-| G15 | Low | Saturn's size is found up to 1 % too small when the rings are nearly closed, and differs from stack to stack | open |
+| G15 | Low | Saturn's size is found up to 1 % too small when the rings are nearly closed, and differs from stack to stack | done |
 | G16 | Medium | Which way the planet turns is not found on a much enlarged picture | done |
