@@ -14,6 +14,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import test_gui_window as tools  # noqa: E402
 
+from planetary_stacker.model import Value  # noqa: E402
+
 pump, make, ready, stacked = tools.pump, tools.make, tools.ready, tools.stacked
 app, master, night = tools.app, tools.master, tools.night  # (fixtures)
 
@@ -529,6 +531,18 @@ def test_a_derotated_picture_can_be_shown_again(app, window):
     w.derotate._mirrored(True)
     assert ready(app, w) and s.pieces[s.order[0]].typed == {"north_deg": 33.0, "mirrored": True}
     assert w.derotate.north.value() == 33.0 and w.derotate.mirror.currentData() is True
+
+
+def test_the_derotate_tab_says_where_north_is_known_from(app, window):
+    w = window
+    w.show_tab(w.derotate)
+    m = w.session.current.meta
+    for source, how, shown, says in (("assumed", "assumed", "–", "from its turning"),
+                                     ("imager", "calibration", "12.0°", "from the imager"),
+                                     ("typed in", "assumed", "12.0°", "typed in")):
+        m["north_from"], m["north_deg"] = Value(how, "imager"), Value(12.0, source)
+        w.derotate.refresh()
+        assert (w.derotate.north.box.text(), w.derotate.north.note.text()) == (shown, says) and w.derotate.north.value() is None
 
 
 def test_the_boxes_of_the_mosaic_tab_show_what_they_say(app, window):

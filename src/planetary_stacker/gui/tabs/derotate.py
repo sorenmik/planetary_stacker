@@ -221,7 +221,7 @@ class DerotateTab(Tab):
         of = next(iter(self._pieces()), p)  # (typed for these: a derotated picture's own recordings)
         typed = of.typed if of is not None else {}
         north = typed.get("north_deg")
-        self.north.set(north, meta.get_value("north_deg") if meta is not None else None,
+        self.north.set(north, meta.known("north_deg") if meta is not None else None,
                        "" if north is not None else self._north_from(meta))
         pick(self.mirror, typed.get("mirrored"))
         self.systems.setVisible(obj == "jupiter")
@@ -293,8 +293,10 @@ class DerotateTab(Tab):
 
     @staticmethod
     def _north_from(meta) -> str:
-        if meta is None or meta.get_value("north_deg") is None:
+        if meta is None or meta.known("north_deg") is None:
             return "from its turning"
+        if meta.source("north_deg") == "typed in":  # (when it was stacked: the picture was opened from its file)
+            return "typed in"
         how = meta.get_value("north_from")
         return {"plate solve": "from the stars", "calibration": "from the imager",
                 "by hand": "set in the imager"}.get(how, "from the imager")
