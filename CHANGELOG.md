@@ -8,7 +8,7 @@ features, a new patch version only fixes bugs. Before 1.0.0 settings and file fo
 between minor versions. The program shows its version in the window title, writes it into the files it saves, and
 (if allowed in the settings) tells you when a newer one is out.
 
-## 0.1.0 — unreleased
+## 0.1.0 — 2026-12-29
 
 The first version, a beta, for Windows (x64), Linux (x64) and Linux on ARM64. Which file to take and how to start it is under
 [Installation](https://github.com/sorenmik/planetary_stacker#installation). The
