@@ -934,7 +934,9 @@ def test_by_hand_what_would_change_nothing_is_grey(app, window):
     w.session.change("Method", finish={"method": "none"})
     assert ready(app, w)
     off = (w.sharpen.strength, w.sharpen.blur, w.sharpen.denoise)
-    assert not any(c.isEnabled() for c in off) and all("Layers only" in c.toolTip() for c in off)
+    switches = (w.sharpen.limb, w.sharpen.moons)
+    assert not any(c.isEnabled() for c in off + switches) and all("Layers only" in c.toolTip() for c in off + switches)
+    assert w.sharpen.about.text().startswith("Not sharpened")
     w.shortcuts.sharper()
     assert p.finish_settings.strength == 0
     w.sharpen.start_choosing()
@@ -942,6 +944,8 @@ def test_by_hand_what_would_change_nothing_is_grey(app, window):
     w.sharpen.stop_choosing()
     w.sharpen._layer(0, 0, 2.0)
     assert ready(app, w) and [c.isEnabled() for c in off] == [False, False, True]
+    assert all(c.isEnabled() and "Layers only" not in c.toolTip() for c in switches)
+    assert "Not sharpened" not in w.sharpen.about.text()
 
 
 

@@ -37,6 +37,12 @@ BY_HAND = ("By hand, the layers below do the sharpening. They began with the pic
 LAYERS_ONLY = "With the method Layers only, the layers below do the sharpening. Choose another method to change this."
 AS_STACKED = ("With Auto and the method Layers only the stack is shown as it is. Move a layer or choose another method, then this "
               "takes noise out.")
+NOTHING_TO_CLEAN = ("With Auto and the method Layers only the stack is shown as it is. Move a layer or choose another method, then "
+                    "this can be used.")
+LIMB = "Sharpening makes a false ring where the bright planet meets the black sky. This keeps it away."
+MOONS = ("A moon is hardly wider than the blur, and the planet's sharpening makes a coloured blob of it. This finishes each moon by "
+         "itself: a disk of its known size with a clean edge, with the brightness and the colours measured in the stack. Off: the "
+         "moons are sharpened like the clouds.")
 
 
 ASK_AI = ("An AI looks at the stack and sets the controls, here and on the Colour tab: sharpness, blur, noise, contrast, "
@@ -161,14 +167,10 @@ class SharpenTab(Tab):
         c.add(self.trained)
 
         self.edge_card = c = self._card(v, "Limb and moons")
-        self.limb = check("Prevent ringing at the limb",
-                          "Sharpening makes a false ring where the bright planet meets the black sky. This keeps "
-                          "it away.", True, lambda on: self.session.change("Ringing at the limb", finish={"clean_limb": on}))
+        self.limb = check("Prevent ringing at the limb", LIMB, True,
+                          lambda on: self.session.change("Ringing at the limb", finish={"clean_limb": on}))
         c.add(self.limb)
-        self.moons = check("Clean moons beside the planet",
-                           "A moon is hardly wider than the blur, and the planet's sharpening makes a coloured blob of it. This "
-                           "finishes each moon by itself: a disk of its known size with a clean edge, with the brightness and "
-                           "the colours measured in the stack. Off: the moons are sharpened like the clouds.", True,
+        self.moons = check("Clean moons beside the planet", MOONS, True,
                            lambda on: self.session.change("Clean moons", finish={"clean_moons": on}))
         c.add(self.moons)
         self.moons_note = note()  # what of them is worked out and not seen
@@ -405,6 +407,9 @@ class SharpenTab(Tab):
         elif not pic.info.get("halves", True):
             self.about.setText("A finished stack from another program: which of its detail is real cannot be tested. How far it "
                                "is sharpened is guessed from its finest grain, so look closely.")
+        elif self._as_stacked():
+            self.about.setText("Not sharpened: with Auto and the method Layers only you see the stack as it is. Move a layer or "
+                               "choose another method.")
         elif detail:
             self.about.setText(self._how_sharp(f"<b>{fmt_detail(detail, unit)}</b>", s.auto and s.strength <= 0.3,
                                                pic.info.get("detail_limit_from") == "blur"))
@@ -463,9 +468,11 @@ class SharpenTab(Tab):
         return self.finishing.auto and self.by_layers() == LAYERS_ONLY
 
     def _by_what(self) -> None:
-        why = self.by_layers()
+        why, as_is = self.by_layers(), self._as_stacked()
         for w, text, off in ((self.strength, SOFTER_SHARPER, why), (self.blur, BLUR, why),
-                             (self.denoise, DENOISE, AS_STACKED if self._as_stacked() else "")):
+                             (self.denoise, DENOISE, AS_STACKED if as_is else ""),
+                             (self.limb, LIMB, NOTHING_TO_CLEAN if as_is else ""),
+                             (self.moons, MOONS, NOTHING_TO_CLEAN if as_is else "")):
             w.setEnabled(not off)
             tip(w, off or text)
 
