@@ -30,6 +30,13 @@ SOFTER_SHARPER = ("A little softer or sharper than the program found. The middle
                   "softer")
 BLUR = ("How wide a star would look on this stack, at half its height. That blur is taken out. Auto: measured on the planet's "
         "edge and on the detail.")
+DENOISE = "How much of the noise is taken out in all layers. The middle: as much as was measured."
+# why these are off
+BY_HAND = ("By hand, the layers below do the sharpening. They began with the picture that Auto made with this value. Press Auto to "
+           "change it.")
+LAYERS_ONLY = "With the method Layers only, the layers below do the sharpening. Choose another method to change this."
+AS_STACKED = ("With Auto and the method Layers only the stack is shown as it is. Move a layer or choose another method, then this "
+              "takes noise out.")
 
 
 ASK_AI = ("An AI looks at the stack and sets the controls, here and on the Colour tab: sharpness, blur, noise, contrast, "
@@ -141,8 +148,7 @@ class SharpenTab(Tab):
                             "change.", False,
                             lambda on: self.session.change("Linked layers", finish={"linked": on}))
         c.add(self.linked)
-        self.denoise = Slider(0, 2, 1, "How much of the noise is taken out in all layers. The middle: as much as was measured.",
-                              0.05)
+        self.denoise = Slider(0, 2, 1, DENOISE, 0.05)
         self.denoise.moved.connect(lambda x: self.session.change("Noise", finish={"denoise": round(x, 2)}))
         self.denoise_label = c.field("Denoise all", row(self.denoise, self.denoise.number(), stretch=(1, 0)))
 
@@ -246,12 +252,15 @@ class SharpenTab(Tab):
         self.choosing, self._rounds, self._spread, self._around = True, [], 1.0, self.finishing
         colour = p.picture.image.ndim == 3 if p.picture is not None else p.stack.colour
         self.what.button("colour").setVisible(colour)  # a grey picture has none to choose
-        s, sharp = self.finishing, self.what.button("sharpness")
-        sharp.setEnabled(p.object == "sun" or s.auto and s.method != "none")
+        sharp, noise = self.what.button("sharpness"), self.what.button("noise")
+        sharp.setEnabled(not self.by_layers())
         tip(sharp, WHAT[0][2] if sharp.isEnabled() else "The layers do the sharpening: By hand, or with the method Layers only, "
                                                         "there is nothing to compare here.")
+        noise.setEnabled(not self._as_stacked())
+        tip(noise, WHAT[1][2] if noise.isEnabled() else "With Auto and the method Layers only the stack is shown as it is: there "
+                                                        "is nothing to compare here.")
         if not self.what.button(self.what.value()).isEnabled() or not colour and self.what.value() == "colour":
-            self.what.set("sharpness" if sharp.isEnabled() else "noise")
+            self.what.set("sharpness" if sharp.isEnabled() else "noise" if noise.isEnabled() else "contrast")
         self._set_page()
         self._make_six(-1)
 
@@ -382,7 +391,7 @@ class SharpenTab(Tab):
         unit = "″" if scale else "px"
         self.how.set(s.auto)
         self.strength.set(s.strength)
-        self._by_what(s.auto or p is not None and p.object == "sun")
+        self._by_what()
         self.eye_b.setEnabled(p is not None and p.stack is not None)
         why = backend.ai_cannot(p.stack if p is not None else None)
         self.ai_b.setEnabled(not why)
@@ -440,13 +449,24 @@ class SharpenTab(Tab):
                                  "The AI would leave the controls where the recipe has them."
                                  + (f" {p.advice.note}" if p.advice.note else ""))
 
-    def _by_what(self, auto: bool) -> None:
-        """By hand the layers do the sharpening. The slider and the blur stay as they were for the picture that the layers
+    def by_layers(self) -> str:
+        """Why Sharpness and Blur are off; empty: they are not. By hand they stay as they were for the picture that the layers
         began with."""
-        for w, text in ((self.strength, SOFTER_SHARPER), (self.blur, BLUR)):
-            w.setEnabled(auto)
-            tip(w, text if auto else "By hand, the layers below do the sharpening. They began with the picture that Auto made "
-                                     "with this value. Press Auto to change it.")
+        s, p = self.finishing, self.piece
+        if p is not None and p.object == "sun":  # (it has no layers)
+            return ""
+        return LAYERS_ONLY if s.method == "none" else "" if s.auto else BY_HAND
+
+    def _as_stacked(self) -> bool:
+        """Nothing is sharpened, and no noise taken out."""
+        return self.finishing.auto and self.by_layers() == LAYERS_ONLY
+
+    def _by_what(self) -> None:
+        why = self.by_layers()
+        for w, text, off in ((self.strength, SOFTER_SHARPER, why), (self.blur, BLUR, why),
+                             (self.denoise, DENOISE, AS_STACKED if self._as_stacked() else "")):
+            w.setEnabled(not off)
+            tip(w, off or text)
 
     def _only_what_works(self, p, pic) -> None:
         """The Sun is finished in its own way: without the six layers, and without a graph."""

@@ -284,7 +284,8 @@ joined without the map.
   camera, not detail, and it is left out. **Mark uncertain detail on the picture** colours those places red.
 * **Deconvolution**: **Blur** is how wide a star would look on this stack. It is measured on the planet's edge and on its
   detail. **Method**: **Deconvolution, then layers** is the best for most pictures. **Deconvolution in steps (Richardson-Lucy)**
-  is slower and was not better in our tests. **Layers only** is what RegiStax does.
+  is slower and was not better in our tests. **Layers only** is what RegiStax does. **Sharpness** and **Blur** are off then, and
+  with **Auto** you see the stack as it is until you move a layer.
 * **Layers**: six sizes of **Detail**, the finest first. **Amount** lifts it, **Denoise** takes noise out of it. With
   **Linked** each layer works on what the finer ones have made. **Denoise all** changes all of them together. **Trained
   noise remover** is off. It lets a [small network](how-it-works.md#12-the-two-trained-networks) say how much of each layer is

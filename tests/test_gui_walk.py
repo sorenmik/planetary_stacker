@@ -865,6 +865,18 @@ def test_by_hand_what_would_change_nothing_is_grey(app, window):
     w.sharpen.start_choosing()
     assert w.sharpen.what.button("sharpness").isEnabled()
     w.sharpen.stop_choosing()
+    # Auto and Layers only: the stack as it is, until a layer is moved
+    w.session.change("Method", finish={"method": "none"})
+    assert ready(app, w)
+    off = (w.sharpen.strength, w.sharpen.blur, w.sharpen.denoise)
+    assert not any(c.isEnabled() for c in off) and all("Layers only" in c.toolTip() for c in off)
+    w.shortcuts.sharper()
+    assert p.finish_settings.strength == 0
+    w.sharpen.start_choosing()
+    assert w.sharpen.what.value() == "contrast" and not w.sharpen.what.button("noise").isEnabled()
+    w.sharpen.stop_choosing()
+    w.sharpen._layer(0, 0, 2.0)
+    assert ready(app, w) and [c.isEnabled() for c in off] == [False, False, True]
 
 
 
