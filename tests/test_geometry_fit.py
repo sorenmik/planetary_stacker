@@ -56,7 +56,8 @@ def test_jupiter_with_belts(north, mirrored, blur):
     img, o = _case("jupiter", 75.0, north, mirrored, blur)
     f = find_outline(img, "jupiter", T0, mirrored=mirrored)
     centre, radius, pole = _errors(f, o)
-    # measured over many trials (see docs/derotation.md): centre 0.02 px, radius 0.1 to 0.2 % at this size, pole 0.05 degrees
+    # measured over many trials: centre 0.02 px, radius 0.1 to 0.2 % at this size, pole 0.05 degrees (how it is fitted: see
+    # "Outline" in docs/design.md, section 8)
     assert centre < 0.15 and abs(radius) < 0.5 and abs(pole) < 0.5
     assert f.centre_sigma < 0.15 and f.radius_sigma < 0.5 and f.pole_sigma < 0.5
     assert f.scale == pytest.approx(ARCSEC["jupiter"] / 75.0, rel=0.004)
