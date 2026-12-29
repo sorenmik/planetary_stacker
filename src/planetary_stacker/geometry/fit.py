@@ -792,7 +792,7 @@ def alike(a: Stack, b: Stack, va: PlanetView, vb: PlanetView, rotation=None) -> 
 
 
 def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool = True,
-                     mirrored: bool | None = None) -> FoundOrientation:
+                     mirrored: bool | None = None, laid: bool = False) -> FoundOrientation:
     """Which way the planet turns on the pictures, from how the detail moves between two stacks of one night (the first and
     the last given).
 
@@ -802,14 +802,15 @@ def find_orientation(stacks: list[Stack], body=None, rotation=None, apply: bool 
     which changes very little on a planet that is hardly tilted: both are good for derotation, but which end is north
     is only sure when `mirrored` is given or known from a stack (the imager writes it), or the tilt makes one fit clearly
     better. What is known already stays as it is.
-    apply: the outlines of all the stacks given are set to the best, and to the same end of the axis even when none is."""
+    apply: the outlines of all the stacks given are set to the best, and to the same end of the axis even when none is.
+    laid: how they lie to each other is known already (the mount may have turned the picture over between them)."""
     from .derotate import _body_of, belong_together, source_positions
     if len(stacks) < 2:
         raise ValueError("Two stacks taken at different times are needed.")
     key = _body_of(stacks, body)
     belong_together(stacks, key)
     a, b = min(stacks, key=lambda s: s.time), max(stacks, key=lambda s: s.time)
-    poles = _same_end(stacks)
+    poles = {id(s): s.outline.pole_deg for s in stacks} if laid else _same_end(stacks)
     ways = _ways(stacks, key, poles, mirrored)
     scores: dict[str, float] = {}
     tried = []

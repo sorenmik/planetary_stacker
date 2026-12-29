@@ -741,7 +741,7 @@ def _find_north(shots: list[Shot], known: list[bool], shelf: Shelf) -> list[str]
     last = max((sh for sh in shots if (sh.time - shots[0].time) * speed < 30), key=lambda sh: sh.time)
     if last is shots[0]:
         last = shots[1]
-    found = find_orientation([as_stack(shots[0]), as_stack(last)], apply=False)
+    found = find_orientation([as_stack(shots[0]), as_stack(last)], apply=False, laid=True)
     if not found.sure:
         return [found.sentence + " Should the planet turn the wrong way, say in the Derotate tab where north is."]
     for sh in shots:
