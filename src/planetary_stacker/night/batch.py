@@ -350,10 +350,12 @@ class _Run:
         job.step(0.0, "Opening the stack")
         try:
             stack, recipe, head = pipeline.open_project(p.project)
-        except (OSError, ValueError) as e:
+        except ValueError as e:  # (one that cannot be read just now, as another program holds it, is not damaged)
             if p.what != "picture":
                 raise CannotError(f"{p.project.name} is damaged. Delete it, and run the batch again") from e
-            p.lacks = ()
+            # (none of the files from then: new ones beside the damaged stack would look as if they belonged to it)
+            p.there, p.lacks = {}, ()
+            p.notes = [f"{p.project.name} is damaged, so the recording was stacked again. The damaged file can be deleted"]
             self._picture(p, job, state, key)
             return
         picture = pipeline.finish_stack(stack, recipe.finish, job.part(0.1, 0.8))

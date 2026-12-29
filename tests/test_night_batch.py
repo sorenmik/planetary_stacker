@@ -735,6 +735,28 @@ def test_a_picture_whose_stack_is_damaged_is_stacked_again(folder, fakes):
     picture.with_suffix(".stacker").write_bytes(b"cut off")
     report, _ = run(folder, options)
     assert len(fakes.stacked) == 3 and not report.failed and len(list((folder / "stacked").glob("*.png"))) == 2
+    # the damaged file is not taken for the stack of the new picture: all its files are new, and have one name
+    [p] = report.made
+    assert {f.name for f in p.files.values()} == {f"{picture.stem}_2{end}" for end in (".png", "-stack.tif", ".stacker")}
+    assert pipeline.open_project(p.project)[0].frames_used and "is damaged" in p.notes[0]
+    report, _ = run(folder, Options(page=False, make_animation=False))
+    assert len(fakes.stacked) == 3 and fakes.joined == [2] and not report.failed
+
+
+def test_a_stack_that_another_program_holds_is_not_damaged(folder, fakes, monkeypatch):
+    record(folder, T0, frames=30)
+    options, out = Options(page=False, make_derotated=False, make_animation=False), folder / "stacked"
+    run(folder, options)
+    next(out.glob("*.png")).unlink()
+
+    def held(path):
+        raise PermissionError(13, "Permission denied", str(path))
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "open_project", held)
+        report, _ = run(folder, options)
+    assert "Is it open in another program?" in report.failed[0].problem and len(fakes.stacked) == 1
+    report, _ = run(folder, options)  # (later it is free again)
+    assert len(fakes.stacked) == 1 and len(list(out.glob("*.png"))) == 1 and not list(out.glob("*_2*")) and not report.failed
 
 
 def test_pictures_only_and_one_more_recording(folder, fakes):
