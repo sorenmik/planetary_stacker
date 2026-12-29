@@ -22,7 +22,7 @@ from .finish import Finisher
 
 USUAL = {True: 0.5, False: 0.2}  # the local contrast of the Sun's recipes in H-alpha and in white light
 
-SUN_IN_ONE = 60_000_000  # px: up to here the Sun is finished in its own way (36 million: 30 s and 5 GB); larger ones in blocks, grey
+SUN_IN_ONE = 60_000_000  # px: up to here the Sun is finished in its own way (36 million: 5 GB); larger ones in blocks, grey
 
 
 def finisher_for(stack: Stack):
@@ -118,14 +118,17 @@ class Large(_ByEye):
 
 
 class Sun(_ByEye):
-    """Keeps what the sharpening gave, so that light and colour can be changed quickly."""
+    """Keeps what the sharpening gave, so that light and colour can be changed quickly, and the evened light, so that it is not
+    looked for again with each change of the sharpening."""
+    KEEP = 20e6  # px: of a larger picture the evened light is not kept, as it needs more memory than the stack
 
     def __init__(self, stack: Stack) -> None:
         self.stack = edges_filled(stack)
         self._steps: dict[tuple, object] = {}
+        self._evened: dict[bool, object] = {}
 
     def finish(self, settings: FinishSettings | None = None, job: Job | None = None) -> Picture:
-        from ..sun.finish import SunSettings, finish_sun, is_sun_halpha, prepare
+        from ..sun.finish import SunSettings, evened, finish_sun, is_sun_halpha, prepare
         s, job = settings or FinishSettings(), job or Job()
         halpha = s.sun_light == "halpha" if s.sun_light else is_sun_halpha(self.stack.meta)
         sun = SunSettings(halpha=halpha, even_limb=float(s.even_limb), prominences=float(s.prominences), invert=s.invert,
@@ -135,5 +138,10 @@ class Sun(_ByEye):
         if key not in self._steps:
             if len(self._steps) > 3:
                 self._steps.pop(next(iter(self._steps)))
-            self._steps[key] = prepare(self.stack, sun, s, job.part(0.0, 0.85))
+            lit = self._evened.get(halpha)
+            if lit is None:
+                lit = evened(self.stack, sun, job.part(0.0, 0.85))
+                if lit.img.size <= self.KEEP:
+                    self._evened = {halpha: lit}
+            self._steps[key] = prepare(self.stack, sun, s, job.part(0.0, 0.85), lit)
         return finish_sun(self.stack, sun, s, job.part(0.85, 1.0), self._steps[key])

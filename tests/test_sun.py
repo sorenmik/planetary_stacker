@@ -8,9 +8,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from planetary_stacker.finish import together
 from planetary_stacker.model import Meta, Picture
 from planetary_stacker.sun import light
-from planetary_stacker.sun.finish import COLOURS, SunSettings, false_colour, finish_sun, is_sun_halpha, prepare
+from planetary_stacker.sun.finish import COLOURS, SunSettings, _low, false_colour, finish_sun, is_sun_halpha, prepare
 from planetary_stacker.sun.limb import find_circle
 from planetary_stacker.sun.rotation import Axis
 from planetary_stacker.sun.trial import SunView, draw, newton, stack_of, surface
@@ -159,6 +160,19 @@ def test_what_is_missing_stays_black(whole):
     s.weight[:120] = 0
     p = finish_sun(s)
     assert (p.image[:120] == 0).all()
+
+
+def test_the_quick_ways_give_the_same_numbers():
+    rng = np.random.default_rng(1)
+    a = rng.standard_normal((600, 630)).astype(np.float32)
+    f = np.fft.rfft2(a)
+    assert np.array_equal(together.rfft2(a), f) and np.array_equal(together.irfft2(f.copy(), a.shape), np.fft.irfft2(f, s=a.shape))
+    assert np.array_equal(together.by_rows(lambda x, y: x * y, a, a), a * a)
+    for n in (24, 25, 1000):
+        assert light.median(a.ravel()[:n]) == np.median(a.ravel()[:n])
+    v = np.where(rng.random((9, 50, 48)) < 0.4, np.nan, rng.standard_normal((9, 50, 48)))
+    v[1:, 3, 4], v[:, 5, 6] = np.nan, 1.5
+    assert np.array_equal(_low(v, 0.35), np.nanpercentile(v, 35, axis=0))
 
 
 def test_false_colour():

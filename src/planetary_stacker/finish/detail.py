@@ -175,8 +175,8 @@ def compare(half_a: np.ndarray, half_b: np.ndarray, window: np.ndarray, scale: f
         return Detail(np.array([0.25]), z, z, z + 1e-12, z + 1, scale=scale)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     win = window[y0:y1, x0:x1]
-    from .together import together
-    fa, fb = together([lambda v=v: np.fft.rfft2((v - base)[y0:y1, x0:x1] * win) for v in (a, b)])
+    from .together import rfft2
+    fa, fb = (rfft2((v - base)[y0:y1, x0:x1] * win) for v in (a, b))
     shape = win.shape
     count = rings or int(np.clip(min(shape) // 6, 12, 96))
     idx, twice, mid = _rings(shape, count)

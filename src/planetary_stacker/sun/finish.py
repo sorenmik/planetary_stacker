@@ -12,12 +12,13 @@
 from __future__ import annotations
 
 import re
-import warnings
+from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 
 import cv2
 import numpy as np
 
+from ..finish.together import by_rows, together
 from ..jobs import Job
 from ..model import FinishSettings, Meta, Picture, Stack
 from . import light
@@ -89,7 +90,7 @@ def false_colour(screen: np.ndarray, name: str) -> np.ndarray:
     k = np.clip(screen, 0, 1) * 1023
     lo = np.minimum(k.astype(np.int32), 1022)
     f = (k - lo)[..., None].astype(np.float32)
-    return lut[lo] * (1 - f) + lut[lo + 1] * f
+    return np.take(lut, lo, axis=0) * (1 - f) + np.take(lut, lo + 1, axis=0) * f
 
 
 @dataclass
@@ -151,10 +152,27 @@ def _mono(a: np.ndarray, halpha: bool) -> np.ndarray:
     return np.asarray(a[..., 0] if halpha else a.mean(axis=2), np.float32)
 
 
-def prepare(stack: Stack, settings: SunSettings | None = None, finish: FinishSettings | None = None,
-            job: Job | None = None) -> Steps:
-    """Steps 1 to 3."""
-    s, fs, job = settings or SunSettings(), finish or FinishSettings(), job or Job()
+@dataclass
+class Evened:
+    """The stack with its light made even, before the sharpening: this does not hang on the FinishSettings."""
+
+    circle: Circle | None
+    profile: light.Profile | None
+    even: np.ndarray
+    rings: light.Rings | None
+    dist: np.ndarray | None
+    black: float
+    img: np.ndarray  # the sky at 0, the light evened
+    a: np.ndarray  # the halves, the same way
+    b: np.ndarray
+    base: np.ndarray  # the smooth disk
+    inside: np.ndarray  # where it is the Sun, well inside the limb
+    detail: object = None  # the two halves compared (finish.detail.Detail), once that has been done
+
+
+def evened(stack: Stack, settings: SunSettings | None = None, job: Job | None = None) -> Evened:
+    """Steps 1 and 2."""
+    s, job = settings or SunSettings(), job or Job()
     halpha = is_sun_halpha(stack.meta) if s.halpha is None else s.halpha
     img, a, b = (_mono(x, halpha) for x in (stack.image, stack.half_a, stack.half_b))
     black = float(np.atleast_1d(np.asarray(stack.black, float))[0 if halpha else slice(None)].mean())
@@ -178,11 +196,12 @@ def prepare(stack: Stack, settings: SunSettings | None = None, finish: FinishSet
     even = np.ones(img.shape, np.float32)
     if c is not None:
         d = c.distance(img.shape)
+        on = light.circles(c, d)
         for _ in range(3 if s.even_light else 1):  # (the darkening and the unevenness are found in turn)
-            p = light.profile(img / even, c, d)
+            p = light.profile(img / even, c, d, on=on)
             if s.even_light:
                 even = light.uneven(img, c, p, stack.weight)
-        p = light.profile(img / even, c, d)
+        p = light.profile(img / even, c, d, on=on)
         base = p.at(d)
     else:
         if s.even_light:
@@ -199,32 +218,41 @@ def prepare(stack: Stack, settings: SunSettings | None = None, finish: FinishSet
         if found is not None:
             take = 1 / np.clip(1 + found.pattern, 0.7, 1.3)
             img, a, b = img * take, a * take, b * take
+    return Evened(c, p, even, found, d, black, img, a, b, base, inside)
+
+
+def prepare(stack: Stack, settings: SunSettings | None = None, finish: FinishSettings | None = None,
+            job: Job | None = None, lit: Evened | None = None) -> Steps:
+    """Steps 1 to 3. lit: from `evened` with the same settings for the light, when only the sharpening was changed."""
+    fs, job = finish or FinishSettings(), job or Job()
+    e = lit or evened(stack, settings, job)
     job.step(0.5, "Sharpening")
-    sharp, blur_px, detail_px = _sharpened(stack, img, a, b, base, inside, fs, c)
+    sharp, blur_px, detail_px = _sharpened(stack, e, fs)
     seen = np.asarray(stack.weight) > 0
     outside = None
-    if c is not None and (d[seen] > 1.02).any():
+    if e.circle is not None and (e.dist[seen] > 1.02).any():
         job.step(0.8, "Looking for prominences")
-        outside = _outside(sharp, c, d, seen, img, 0.5 * (a - b))
+        outside = _outside(sharp, e.circle, e.dist, seen, e.img, 0.5 * (e.a - e.b))
     job.step(1.0)
-    return Steps(c, p, even, found, sharp, blur_px, detail_px, d, outside, black)
+    return Steps(e.circle, e.profile, e.even, e.rings, sharp, blur_px, detail_px, e.dist, outside, e.black)
 
 
-def _sharpened(stack: Stack, img, a, b, base, inside, fs: FinishSettings, c: Circle | None) -> tuple[np.ndarray, float, float]:
+def _sharpened(stack: Stack, e: Evened, fs: FinishSettings) -> tuple[np.ndarray, float, float]:
     """The picture less its smooth disk, filtered as the halves allow (see finish/finish.py), and the disk put back."""
     from ..finish import blur as blur_
     from ..finish import detail as detail_
     from ..finish import finish as finish_
     from ..finish import wavelets
     scale = stack.scale or stack.meta.get_value("scale")
-    window = cv2.GaussianBlur(cv2.erode(inside.astype(np.uint8), np.ones((25, 25), np.uint8), borderValue=0).astype(np.float32),
-                              (0, 0), 8)
-    h, w = img.shape
-    edge = np.minimum(np.minimum(np.arange(w), np.arange(w)[::-1])[None, :],
-                      np.minimum(np.arange(h), np.arange(h)[::-1])[:, None])
-    window *= np.clip(edge / 24, 0, 1).astype(np.float32)
-    ra, rb, res = a - base, b - base, img - base
-    d = detail_.compare(ra, rb, window, scale)
+    if e.detail is None:
+        window = cv2.GaussianBlur(cv2.erode(e.inside.astype(np.uint8), np.ones((25, 25), np.uint8),
+                                            borderValue=0).astype(np.float32), (0, 0), 8)
+        h, w = e.img.shape
+        edge = np.minimum(np.minimum(np.arange(w), np.arange(w)[::-1])[None, :],
+                          np.minimum(np.arange(h), np.arange(h)[::-1])[:, None])
+        window *= np.clip(edge / 24, 0, 1).astype(np.float32)
+        e.detail = detail_.compare(e.a - e.base, e.b - e.base, window, scale)
+    d = deepcopy(e.detail)  # (what is trusted of it hangs on the blur)
     tel = blur_.from_telescope(stack.meta.get_value("aperture_mm"), stack.meta.get_value("obstruction"), scale, False,
                                stack.meta.get_value("filter"))
     guess = tel.with_seeing(3.0)
@@ -237,23 +265,25 @@ def _sharpened(stack: Stack, img, a, b, base, inside, fs: FinishSettings, c: Cir
     ring_k = d.freq.astype(np.float32)
     d.trust(found.otf(ring_k))
     if fs.method == "none":
-        return img, found.fwhm(), d.detail_px
-    shape = finish_._padded_shape(img.shape)
+        return e.img, found.fwhm(), d.detail_px
+    res = e.img - e.base
+    shape = finish_._padded_shape(res.shape)
     k = blur_.freq_grid(shape)
     # (all of the blur is not known: more than four times is never added)
-    gain = finish_.keep_weight(d, k, float(fs.strength)) / np.maximum(found.otf(k), 1 / 4.0)
-    noise = 0.5 * (a - b)
-    out, nz = finish_._filtered(np.ascontiguousarray(res), gain), finish_._filtered(np.ascontiguousarray(noise), gain)
+    gain = by_rows(lambda k: finish_.keep_weight(d, k, float(fs.strength)) / np.maximum(found.otf(k), 1 / 4.0), k)
+    out, nz = (finish_._filtered(np.ascontiguousarray(v), gain) for v in (res, 0.5 * (e.a - e.b)))
     if fs.denoise > 0:
         lay, rest = wavelets.split(out, 4)
         nlay, _ = wavelets.split(nz, 4)
-        out = rest + sum(v * wavelets.shrink_gain(wavelets.local_power(v, j), wavelets.local_power(n, j), float(fs.denoise))
-                         for j, (v, n) in enumerate(zip(lay, nlay)))
-    if c is not None:
+        out = rest + sum(together([
+            lambda j=j, v=v, n=n: v * wavelets.shrink_gain(wavelets.local_power(v, j), wavelets.local_power(n, j),
+                                                           float(fs.denoise))
+            for j, (v, n) in enumerate(zip(lay, nlay))]))
+    if (c := e.circle) is not None:
         # right at the limb the spicules and what is left of the edge are only sharpened by half
-        q = np.exp(-0.5 * ((c.distance(img.shape) - 1) * c.radius / max(2.0, 1.5 * c.width)) ** 2) * 0.6
+        q = by_rows(lambda d: np.exp(-0.5 * ((d - 1) * c.radius / max(2.0, 1.5 * c.width)) ** 2), e.dist) * 0.6
         out = out * (1 - q) + res * q
-    return (out + base).astype(np.float32), found.fwhm(), d.detail_px
+    return (out + e.base).astype(np.float32), found.fwhm(), d.detail_px
 
 
 def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: FinishSettings | None = None, job: Job | None = None,
@@ -284,7 +314,8 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
             "circle": c.to_json() if c else None}
     if st.rings is not None:
         info["rings"] = {"strength": st.rings.strength, "period_px": st.rings.period_px, "share": st.rings.share}
-    info["uneven"] = float(np.percentile(st.even[inner], 98) / np.percentile(st.even[inner], 2) - 1) if inner.any() else 0.0
+    least, most = np.percentile(st.even[inner], [2, 98]) if inner.any() else (1.0, 1.0)
+    info["uneven"] = float(most / least - 1)
     if st.outside is not None:
         o = st.outside
         if look.top is not None:
@@ -297,7 +328,8 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
             # there is torn: a limb with notches in it)
             beside = np.clip((d - 1) * c.radius / (EDGE_KEPT * max(1.5, c.width)), 0, 1)
             beside = 1 - beside * beside * (3 - 2 * beside)
-            outside = np.maximum(_prominences(x, o, s.prominences), beside * _prominences(x, o, 0.0))
+            outside = by_rows(lambda x, y, beside: np.maximum(_prominences(x, replace(o, light=y), s.prominences),
+                                                              beside * _prominences(x, o, 0.0)), x, o.light, beside)
         soft = max(1.5, c.width) / c.radius
         t = np.clip((d - 1) / soft, 0, 1)
         t = t * t * (3 - 2 * t)
@@ -308,7 +340,7 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
     info["look"] = {**got.to_json(), "quiet": quiet}
     screen = np.where(seen, np.clip(screen, 0, 1), 0).astype(np.float32)
     colour = s.colour if s.colour != "auto" else ("gold" if halpha else "yellow")
-    out = false_colour(screen, colour).astype(np.float32)
+    out = by_rows(lambda v: false_colour(v, colour).astype(np.float32), screen)
     if out.ndim == 3 and fs.saturation != 1:
         grey = out.mean(axis=2, keepdims=True)
         out = np.clip(grey + float(fs.saturation) * (out - grey), 0, 1)
@@ -329,7 +361,6 @@ def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bo
     quiet = max(float(np.median(v)) if v.size else 0.0, 1e-9)  # (0: a black stack)
     lo, hi = np.percentile(v, [0.05, 99.95]) if v.size else (0.0, 0.0)
     mid = 0.56 if halpha else 0.70
-    q = disk / quiet - 1
     # steep around the quiet Sun, bending toward the brightest and the darkest places
     slope = contrast * (1.6 if halpha else 1.1)
     top, low = 0.97 - mid, mid - 0.02
@@ -353,11 +384,15 @@ def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bo
         start = 0.8 * room
         return np.where(v > start, start + (room - start) * (1 - np.exp(-(v - start) / (room - start))), v)
 
-    out = np.where(q >= 0, mid + held(bend(np.minimum(np.maximum(q, 0), 3 * up), top, up, max(slope, top / up)), top),
-                   mid - held(bend(np.minimum(np.maximum(-q, 0), 1.5), low, max(dn, 0.35), slope), low))
-    if fs.gamma:
-        out = np.power(np.clip(out, 0, 1), 2.2 / float(fs.gamma))
-    return np.clip(out, 0, 1).astype(np.float32), quiet * (1 + up), quiet, dn
+    def curve(disk):
+        q = disk / quiet - 1
+        out = np.where(q >= 0, mid + held(bend(np.minimum(np.maximum(q, 0), 3 * up), top, up, max(slope, top / up)), top),
+                       mid - held(bend(np.minimum(np.maximum(-q, 0), 1.5), low, max(dn, 0.35), slope), low))
+        if fs.gamma:
+            out = np.power(np.clip(out, 0, 1), 2.2 / float(fs.gamma))
+        return np.clip(out, 0, 1).astype(np.float32)
+
+    return by_rows(curve, disk), quiet * (1 + up), quiet, dn
 
 
 def _outside(x: np.ndarray, c: Circle, d: np.ndarray, seen: np.ndarray, plain: np.ndarray, unsure: np.ndarray) -> Outside:
@@ -365,27 +400,23 @@ def _outside(x: np.ndarray, c: Circle, d: np.ndarray, seen: np.ndarray, plain: n
     prominence does not count as glow). plain: the picture before the sharpening; unsure: half the difference of its two
     halves, which is its noise."""
     h, w = x.shape
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    a = np.arctan2(yy - np.float32(c.cy), xx - np.float32(c.cx))
+    yy, xx = np.arange(h, dtype=np.float32)[:, None], np.arange(w, dtype=np.float32)
+    a = by_rows(lambda y: np.arctan2(y - np.float32(c.cy), xx - np.float32(c.cx)), yy)
     out = (d > 0.985) & seen
     reach = float(np.percentile(d[seen], 99.9))
     nr, na = int(np.clip((min(reach, 1.6) - 0.985) * c.radius / 1.5, 8, 700)), 48
-    r_i = np.clip(((d - 0.985) * c.radius / 1.5).astype(np.int32), 0, nr - 1)
-    a_i = ((a + np.pi) / (2 * np.pi) * na).astype(np.int32) % na
+    r_i = np.clip(((d[out] - 0.985) * c.radius / 1.5).astype(np.int32), 0, nr - 1)
+    a_i = ((a[out] + np.pi) / (2 * np.pi) * na).astype(np.int32) % na
     glow = np.full((nr, na), np.nan)
-    key = (r_i[out] * na + a_i[out]).astype(np.int64)
-    order = np.argsort(key, kind="stable")
-    v, key = x[out][order], key[order]
-    edges = np.searchsorted(key, np.arange(nr * na + 1))
+    key = (r_i * na + a_i).astype(np.uint16)  # (at most 33,600: numbers of 16 bit are sorted many times quicker)
+    v = x[out][np.argsort(key, kind="stable")]
+    edges = np.append(0, np.cumsum(np.bincount(key, minlength=nr * na)))
     for k in np.nonzero(np.diff(edges) >= 8)[0]:
         glow[k // na, k % na] = np.partition(v[edges[k]:edges[k + 1]],
                                              (edges[k + 1] - edges[k]) * 35 // 100)[(edges[k + 1] - edges[k]) * 35 // 100]
     # the lower third of the neighbouring sectors, then smooth around and outward
     wide = np.stack([np.roll(glow, s, axis=1) for s in range(-4, 5)])
-    with np.errstate(all="ignore"):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)
-            glow = np.nanpercentile(wide, 35, axis=0)
+    glow = _low(wide, 0.35)
     for col in range(na):
         ok = np.isfinite(glow[:, col])
         glow[:, col] = np.interp(np.arange(nr), np.nonzero(ok)[0], glow[ok, col]) if ok.any() else np.nan
@@ -403,6 +434,17 @@ def _outside(x: np.ndarray, c: Circle, d: np.ndarray, seen: np.ndarray, plain: n
     top = float(np.percentile(vals, 99.8)) if vals.size else 0.0
     noise = 1.4826 * float(np.median(np.abs(vals - np.median(vals)))) if vals.size else 0.0
     return Outside(p * _plainly_there(plain - bg, unsure, ring, seen), max(top, 12 * noise, 0.01 * middle), noise, middle)
+
+
+def _low(v: np.ndarray, part: float) -> np.ndarray:
+    """np.nanpercentile along the first axis, which looks at every place by itself and takes seconds."""
+    many = np.count_nonzero(~np.isnan(v), axis=0)
+    v = np.sort(v, axis=0)  # (what is missing comes last)
+    at = np.maximum(many - 1, 0) * part
+    i = np.floor(at).astype(int)
+    a, b = (np.take_along_axis(v, k[None], axis=0)[0] for k in (i, np.minimum(i + 1, np.maximum(many - 1, 0))))
+    t = at - i
+    return np.where(t < 0.5, a + (b - a) * t, b - (b - a) * (1 - t))
 
 
 def _like_prominences(o: Outside, d: np.ndarray, c: Circle, seen: np.ndarray) -> bool:

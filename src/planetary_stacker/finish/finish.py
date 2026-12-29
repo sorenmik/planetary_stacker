@@ -34,6 +34,7 @@ from . import colour as colour_
 from . import detail as detail_
 from . import disk, light, moons as moons_, smear as smear_, trained_noise, wavelets
 from .blur import Blur, freq_grid, from_frames, from_spectrum, from_telescope, nelder_mead
+from .together import irfft2, rfft2
 from .together import together as _together
 
 # The blur is known only roughly, and worst where it has left least. With `doubt` the filter is otf / (otf^2 + doubt^2)
@@ -82,7 +83,7 @@ def _padded(a: np.ndarray) -> tuple[np.ndarray, tuple[int, int]]:
 def _filtered(a: np.ndarray, gain: np.ndarray) -> np.ndarray:
     """One colour through a filter given for the padded picture's transform."""
     p, shape = _padded(a)
-    return np.fft.irfft2(np.fft.rfft2(p) * gain, s=shape)[PAD:PAD + a.shape[0], PAD:PAD + a.shape[1]].astype(np.float32)
+    return irfft2(rfft2(p) * gain, shape)[PAD:PAD + a.shape[0], PAD:PAD + a.shape[1]].astype(np.float32)
 
 
 def _pairs(v: list) -> list[tuple]:

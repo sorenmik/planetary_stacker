@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from ..finish.together import by_rows, together
 from .limb import Circle
 
 
@@ -32,7 +33,7 @@ class Profile:
     value: np.ndarray
 
     def at(self, dist: np.ndarray) -> np.ndarray:
-        return np.interp(dist, self.r, self.value).astype(np.float32)
+        return by_rows(lambda d: np.interp(d, self.r, self.value).astype(np.float32), dist)
 
     @property
     def middle(self) -> float:
@@ -41,24 +42,48 @@ class Profile:
         return float(self.value[ok][:max(3, int(0.05 * ok.sum()))].mean()) if ok.any() else 1.0
 
 
-def profile(lum: np.ndarray, circle: Circle, dist: np.ndarray | None = None, reach: float = 1.6) -> Profile:
-    """The middle value on each circle (spots, bright areas and prominences are the smaller part of every circle)."""
-    d = circle.distance(lum.shape) if dist is None else dist
+@dataclass
+class Circles:
+    """The px of a picture sorted by the circle around the centre that they lie on."""
+
+    step: float  # from one circle to the next, radii
+    px: np.ndarray  # where they are in the picture as one row, circle by circle
+    edge: np.ndarray  # where each circle begins among them
+
+
+def circles(circle: Circle, dist: np.ndarray, reach: float = 1.6) -> Circles:
     step = max(1.0 / circle.radius, 1 / 4000)  # one px
     n = int(reach / step)
-    idx = (d / step).astype(np.int32)
-    ok = idx < n
-    order = np.argsort(idx[ok], kind="stable")
-    v, i = lum[ok][order], idx[ok][order]
-    edge = np.searchsorted(i, np.arange(n + 1))
+    idx = (dist / step).astype(np.int32).ravel()
+    px = np.flatnonzero(idx < n)
+    idx = idx[px].astype(np.uint16)  # (at most 6400: numbers of 16 bit are sorted many times quicker)
+    return Circles(step, px[np.argsort(idx, kind="stable")], np.append(0, np.cumsum(np.bincount(idx, minlength=n))))
+
+
+def median(v: np.ndarray) -> float:
+    """np.median of a row of numbers, without its checks: here it is asked thousands of times."""
+    k = len(v) // 2
+    if len(v) % 2:
+        return np.partition(v, k)[k]
+    v = np.partition(v, (k - 1, k))
+    return (v[k - 1] + v[k]) / 2
+
+
+def profile(lum: np.ndarray, circle: Circle, dist: np.ndarray | None = None, reach: float = 1.6,
+            on: Circles | None = None) -> Profile:
+    """The middle value on each circle (spots, bright areas and prominences are the smaller part of every circle). on: what
+    `circles` gives, when several pictures of the same place are looked at."""
+    on = on or circles(circle, circle.distance(lum.shape) if dist is None else dist, reach)
+    step, edge, v = on.step, on.edge, lum.ravel()[on.px]
+    n = len(edge) - 1
     out = np.full(n, np.nan)
     for k in range(n):
         a, b = edge[k], edge[k + 1]
         if b - a >= 24:
-            out[k] = np.median(v[a:b])
+            out[k] = median(v[a:b])
         elif b > a and k > 3:
             a = edge[max(0, k - 4)]  # (few px near the centre: a few circles together)
-            out[k] = np.median(v[a:b]) if b - a >= 24 else np.nan
+            out[k] = median(v[a:b]) if b - a >= 24 else np.nan
     r = (np.arange(n) + 0.5) * step
     good = np.isfinite(out)
     if good.sum() < 5:
@@ -182,23 +207,32 @@ def rings(flat: np.ndarray, inside: np.ndarray, size: int = 192, least: float = 
     cover = cv2.copyMakeBorder(known.astype(np.float32), step, size, step, size, cv2.BORDER_CONSTANT, value=0)
     spec, peak, height = {}, {}, {}
     zone = (kr >= lo) & (kr <= hi)
-    for r, y in enumerate(ys):
-        for c, x in enumerate(xs):
-            if cover[y + step:y + step + size, x + step:x + step + size].mean() < 0.4:
-                continue
-            t = padded[y + step:y + step + size, x + step:x + step + size]
-            f = np.fft.rfft2((t - t.mean()) * win)
-            p = np.abs(f) ** 2
-            # what is usual at each size of detail, whatever the direction (the mean of noise is 1.44 times its middle value)
-            med = np.array([np.median(p[ring == q]) if q else 0 for q in range(int(hi) + 3)]) * 1.44
-            med = np.convolve(np.pad(med, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")
-            usual = np.interp(kr, np.arange(len(med)), med)
-            soft = cv2.blur(p.astype(np.float32), (2, 2))
-            q = np.where(zone, soft / np.maximum(usual, 1e-12), 0)
-            i = np.unravel_index(int(np.argmax(q)), q.shape)
-            spec[r, c] = (f, usual)
-            peak[r, c] = np.array([ky[i[0], 0], kx[0, i[1]]])
-            height[r, c] = float(q[i])
+    # the places of each size of detail, one size to a row; the rows are filled up with a last place, which is larger than all
+    of = [np.flatnonzero(ring == q) for q in range(1, int(hi) + 3)]
+    many = np.array([len(v) for v in of])
+    table = np.array([np.pad(v, (0, many.max() - len(v)), constant_values=ring.size) for v in of])
+    rows = np.arange(len(of))
+
+    def look(y: int, x: int) -> tuple | None:
+        if cover[y + step:y + step + size, x + step:x + step + size].mean() < 0.4:
+            return None
+        t = padded[y + step:y + step + size, x + step:x + step + size]
+        f = np.fft.rfft2((t - t.mean()) * win)
+        p = np.abs(f) ** 2
+        # what is usual at each size of detail, whatever the direction (the mean of noise is 1.44 times its middle value)
+        v = np.sort(np.append(p, np.float32(np.inf))[table], axis=1)
+        med = np.append(0.0, (v[rows, (many - 1) // 2] + v[rows, many // 2]) / 2) * 1.44
+        med = np.convolve(np.pad(med, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")
+        usual = np.interp(kr, np.arange(len(med)), med)
+        soft = cv2.blur(p.astype(np.float32), (2, 2))
+        q = np.where(zone, soft / np.maximum(usual, 1e-12), 0)
+        i = np.unravel_index(int(np.argmax(q)), q.shape)
+        return (f, usual), np.array([ky[i[0], 0], kx[0, i[1]]]), float(q[i])
+
+    for r, seen in enumerate(together([lambda y=y: [look(y, x) for x in xs] for y in ys])):
+        for c, v in enumerate(seen):
+            if v is not None:
+                spec[r, c], peak[r, c], height[r, c] = v
     strong = {}
     for (r, c), k in peak.items():
         if height[r, c] < least:
@@ -226,20 +260,24 @@ def rings(flat: np.ndarray, inside: np.ndarray, size: int = 192, least: float = 
     out = np.zeros_like(padded)
     # what the soft window around a peak has missed is found in the next turn; and past the limb, where nothing is known, the
     # stripes may go on as they like (Papoulis 1975, "A new algorithm in spectral analysis and band-limited extrapolation")
+    def stripes(at: tuple[int, int], k: np.ndarray, turn: int) -> np.ndarray:
+        y, x = ys[at[0]] + step, xs[at[1]] + step
+        f, usual = spec[at]
+        if turn:
+            t = (padded[y:y + size, x:x + size] - out[y:y + size, x:x + size]) * cover[y:y + size, x:x + size]
+            f = np.fft.rfft2((t - t.mean()) * win)
+        d = np.minimum(np.hypot(ky - k[0], kx - k[1]), np.hypot(ky + k[0], kx + k[1]))
+        near = np.exp(-0.5 * (d / 2.2) ** 2)
+        part = near * np.sqrt(np.clip(1 - 2.0 * usual / np.maximum(np.abs(f) ** 2, 1e-12), 0, 1))
+        return np.fft.irfft2(f * part, s=(size, size)).astype(np.float32) * win
+
+    windows = list(strong.items())
     for turn in range(5):
         more = np.zeros_like(padded)
-        for (r, c), k in strong.items():
-            y, x = ys[r] + step, xs[c] + step
-            usual = spec[r, c][1]
-            if turn == 0:
-                f = spec[r, c][0]
-            else:
-                t = (padded[y:y + size, x:x + size] - out[y:y + size, x:x + size]) * cover[y:y + size, x:x + size]
-                f = np.fft.rfft2((t - t.mean()) * win)
-            d = np.minimum(np.hypot(ky - k[0], kx - k[1]), np.hypot(ky + k[0], kx + k[1]))
-            near = np.exp(-0.5 * (d / 2.2) ** 2)
-            part = near * np.sqrt(np.clip(1 - 2.0 * usual / np.maximum(np.abs(f) ** 2, 1e-12), 0, 1))
-            more[y:y + size, x:x + size] += np.fft.irfft2(f * part, s=(size, size)).astype(np.float32) * win
+        for i in range(0, len(windows), 60):  # (not all at once: on a very large picture they would fill the memory)
+            some = windows[i:i + 60]
+            for ((r, c), _), v in zip(some, together([lambda at=at, k=k: stripes(at, k, turn) for at, k in some])):
+                more[ys[r] + step:ys[r] + step + size, xs[c] + step:xs[c] + step + size] += v
         out += more
     periods = [size / np.hypot(*k) for k in strong.values()]
     pattern = out[step:step + h, step:step + w]

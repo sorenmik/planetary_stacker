@@ -88,8 +88,9 @@ def test_the_sun_by_its_recipes_and_its_sliders(monkeypatch):
     f = which.finisher_for(s)
     assert isinstance(f, which.Sun)
     from planetary_stacker.sun import finish as sf
-    made, real = [], sf.prepare
+    made, real, evened, even = [], sf.prepare, [], sf.evened
     monkeypatch.setattr(sf, "prepare", lambda *a, **k: made.append(1) or real(*a, **k))
+    monkeypatch.setattr(sf, "evened", lambda *a, **k: evened.append(1) or even(*a, **k))
     look = built_in("sun-halpha").finish
     p = f.finish(look)
     assert p.image.shape == (300, 300, 3) and p.info["halpha"]
@@ -97,6 +98,10 @@ def test_the_sun_by_its_recipes_and_its_sliders(monkeypatch):
     # light and colour alone are quick: nothing is sharpened again
     grey = f.finish(replace(look, saturation=0.0))
     assert len(made) == 1
+    # another sharpening, and none for the left side of the picture, begin at the light that was evened out already
+    f.finish(replace(look, strength=0.3))
+    assert np.array_equal(f.before(p.settings), which.finisher_for(s).before(p.settings))
+    assert len(made) == 4 and len(evened) == 2  # (one of them for the second finisher)
     assert np.allclose(grey.image[..., 0], grey.image[..., 2], atol=1e-5) and not np.allclose(p.image[..., 0], p.image[..., 2])
     # each of its sliders does something, and what was used gives the same picture again
     for change in ({"local_contrast": 0.9}, {"even_limb": 0.0}, {"prominences": 0.0}, {"invert": True}, {"sun_colour": "red"},
