@@ -474,13 +474,25 @@ def test_results_are_no_recordings(tmp_path):
 
 @pytest.mark.slow
 def test_a_long_night_is_read_quickly(tmp_path):
-    p = record(tmp_path, T0, frames=12000, size=(16, 16))
-    for k in range(299):
-        for end in (".ser", ".csv", ".txt"):
-            shutil.copy(p.with_suffix(end), tmp_path / f"copy{k:03d}{end}")
-    n = scan_folder(tmp_path)
-    print(f"300 recordings of 12,000 frames: {n.seconds:.1f} s; again: {scan_folder(tmp_path, previous=n).seconds:.2f} s")
-    assert len(n.recordings) == 300 and n.seconds < 20
+    """Ten times the recordings are about ten times the work. Only the computing time of this program is compared: how long it takes
+    by the clock depends on what else the computer does."""
+    p = record(tmp_path / "one", T0, frames=12000, size=(16, 16))
+    for count in (30, 300):
+        (tmp_path / str(count)).mkdir()
+        for k in range(count):
+            for end in (".ser", ".csv", ".txt"):
+                shutil.copy(p.with_suffix(end), tmp_path / str(count) / f"copy{k:03d}{end}")
+
+    def work(count: int) -> float:
+        began = time.process_time()
+        n = scan_folder(tmp_path / str(count))
+        spent = time.process_time() - began
+        print(f"{count} recordings of 12,000 frames: {n.seconds:.1f} s by the clock, {spent:.1f} s of computing")
+        assert len(n.recordings) == count
+        return spent
+
+    before, many, after = work(30), work(300), work(30)  # (a short measurement is not exact: the longer one of the two counts)
+    assert many < 15 * max(before, after)
 
 
 # --- real recordings ----------------------------------------------------------------------------------------------------------
