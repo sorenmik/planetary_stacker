@@ -16,7 +16,7 @@ with a test that fails without it. *Left*: it stays as it is, and the reason is 
 |---|---|---|
 | W: using the window | 28 | 28 |
 | B: batch, command line, release | 25 | 25 |
-| C: measuring and stacking | 17 | 17 |
+| C: measuring and stacking | 19 | 17 |
 | F: sharpening, colour, the Sun | 22 | 22 |
 | A: animations and mosaics | 23 | 23 |
 | G: geometry, recordings and files | 16 | 16 |
@@ -190,6 +190,8 @@ with a test that fails without it. *Left*: it stays as it is, and the reason is 
 | C15 | Low | A function that only a test uses | done |
 | C16 | Low | For a long recording nobody says that the planet's size does not fit the image scale | done |
 | C17 | Low | A gap in the times of the frames right after a flash is counted as a part of the flash | done |
+| C18 | Medium | A light that crosses the planet slowly (a high satellite) is told as several possible impacts in a row | open |
+| C19 | Low | A note says that the measured scale is used, but only a part of the program uses it | open |
 
 ## G: geometry, recordings and files
 
