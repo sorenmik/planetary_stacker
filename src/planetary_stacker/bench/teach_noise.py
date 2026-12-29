@@ -1,9 +1,11 @@
 """Teaching the trained noise remover (finish/trained_noise.py) on simulated stacks, whose noise is known.
 
     P="bash scripts/py.sh -m planetary_stacker.bench.teach_noise"
-    $P make out/noise/data --count 500 --seed 7      places of many stacks: what the network is told, the layer with and without noise
-    $P learn out/noise/data                          teach it, write finish/trained_noise.npz
-    $P test                                          finished pictures with the usual remover and with the trained one
+    $P make out/noise/data --count 504 --seed 11   places of many stacks: what the network is told, the layer with noise and without
+    $P learn out/noise/data                        teach it, write finish/trained_noise.npz
+    $P test                                        finished pictures with the usual remover and with the trained one
+
+(With these numbers the network in the program was made. It was judged with `test --count 100` on the seeds 89 and 93.)
 
 The stacks are those of `teach.py`. The network is taught to make (kept part) x (layer) come as near as it can to the same layer
 without the noise, on average over places that look the same to it.
@@ -28,8 +30,8 @@ from . import teach
 PLACES = 500  # of each layer of each stack
 LEFT = 0.25  # how much noise that is left counts, against detail that is taken out (1) ...
 TRUE = 0.8  # ... and how much the difference to the truth itself does
-HIDDEN = (24, 16)
-ACT = "tanh"  # what the hidden layers do, see trained_noise.Net
+HIDDEN = (12, 6)  # (24 and 16 did no better on stacks never seen, and take three times as long to ask)
+ACT = "hard"  # what the hidden layers do, see trained_noise.Net
 
 
 def _stack(seed: int):

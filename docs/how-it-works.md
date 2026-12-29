@@ -337,10 +337,18 @@ same measurements and some more: is there detail in the finer and the coarser la
 as an edge does, how large is it beside the blur? It answers with a number from 0 (take it away) to 1 (keep it all), and the
 layer is multiplied by it. So it can only take away. A pattern that is not in the stack cannot appear.
 
-On 100 simulated stacks that it had never seen, the finished picture won 0.3 points of 100 on average against the usual remover:
-better on 48, worse on 18, and never more than 1.3 points worse. Jupiter gains most (0.5), Saturn, Mars and the Moon about 0.2.
-That is little, because a noise remover cannot bring more: one that knew the truth would win about 1 point on average. In a
-noisy stack you see it most, as less grain between the belts. On the 11 recordings of the test bench it made no difference.
+On 200 simulated stacks that it had never seen, the finished picture won 0.35 points of 100 on average against the usual
+remover: better on 96, worse on 41, and never more than 1.3 points worse. Jupiter gains most (0.6), Mars 0.3, Saturn and the
+Moon about 0.2. That is little, because a noise remover cannot bring more: one that knew the truth would win about 1 point on
+average. In a noisy stack you see it most, as less grain between the belts. On the 11 recordings of the test bench it made no
+difference (0.05 points).
+
+The network is small: 14 numbers in, two hidden layers of 12 and 6, one number out. One twice as large in each layer scored
+the same on these stacks and takes three times as long to ask. It is asked for every px of the finest layer, for every second
+px of the next two and for every fourth of the coarsest, and only where the answer is used: not in the emptied sky. Its answers
+are kept, so moving **Denoise all** afterwards only multiplies. On the bench's stacks it adds less than 0.1 s to the first
+picture and nothing you notice after that. A mosaic of 27 million px took 8.5 s with it against 6.0 s with the usual remover in
+one colour, and 29 s against 16 s in three (a busy laptop, the fastest of several runs).
 
 A picture made with it says so: in the file's description, and in its settings.
 

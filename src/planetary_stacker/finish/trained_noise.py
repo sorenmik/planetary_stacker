@@ -27,7 +27,7 @@ from . import wavelets
 FILE = Path(__file__).with_name("trained_noise.npz")
 LAYERS = 4  # the finest ones; coarser noise is taken out by the sharpening's filter already
 FEATURES = 14
-STEPS = (1, 1, 2, 4)  # see `step_of`
+STEPS = (1, 2, 2, 4)  # see `step_of`
 ROWS = 400_000  # so many places at a time (`Net.__call__`)
 ROWS_AT_ONCE = 1 << 16  # so many px at a time in `_places`
 # ... and so few where it has to be quick (`Net.keep`): what is worked out for them stays in the processor's own memory, and
@@ -66,7 +66,7 @@ def _smaller(a: np.ndarray, step: int) -> np.ndarray:
 
 
 def step_of(level: int) -> int:
-    """The number changes slowly in the coarser layers: there it is worked out on every second, or fourth, place."""
+    """The number changes slowly in all layers but the finest: there it is worked out on every second, or fourth, place."""
     return STEPS[level]
 
 

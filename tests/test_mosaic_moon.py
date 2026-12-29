@@ -311,7 +311,9 @@ def test_the_trained_noise_remover_does_the_same_in_blocks(colour):
     whole, blocks = finish(stack, s), finish_large(stack, s, block=250)
     usual = finish_large(stack, replace(s, trained_noise=False), block=250)
     assert blocks.settings.trained_noise and not usual.settings.trained_noise
-    assert _apart(whole.image, blocks.image) < 0.1 * _apart(usual.image, blocks.image)
+    # (as near as with the usual remover, which is 0.04 of 255 apart; and the two removers do differ)
+    assert _apart(whole.image, blocks.image) < 0.08
+    assert _apart(usual.image, blocks.image) > 0.2
 
 
 def test_stopped_while_the_large_picture_is_measured(big):
