@@ -605,7 +605,8 @@ def take_scale(stack: Stack, measured: float | None) -> None:
     names = [n for n in ("scale", "seeing", "seeing_best") if stack.meta.get_value(n)]
     stack.info["scale_written"] = {n: [stack.meta[n].value, stack.meta[n].source] for n in names}
     for n in names:
-        stack.meta[n] = Value(stack.meta[n].value * k, "measured" if n == "scale" else stack.meta[n].source)
+        stack.meta[n] = Value(stack.meta[n].value * k, stack.meta[n].source)
+    stack.meta["scale"] = Value(float(measured) * enlarge, "measured")  # (the same number in both places, to the last digit)
     stack.scale = float(measured)
 
 
