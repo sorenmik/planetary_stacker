@@ -147,7 +147,8 @@ def test_the_picture_makes_room_for_it(app, window):
     w.resize(w.width() - now + round(wide * s) + v.width() + 40, 900)
     pump(app, 0.2)
     s2, left, right = ends()
-    assert s2 == pytest.approx(s, rel=0.03) and 0 <= left < (view.width() - wide * s2) / 2 - 20 and right <= v.x()
+    # (as large as the height allows: in a narrow window the texts below may take one line more)
+    assert s2 == pytest.approx((view.height() - view.below) / h, rel=0.01) and 0 <= left < (view.width() - wide * s2) / 2 - 20 and right <= v.x()
     at = view.to_widget(wide / 2, h / 2)
     assert view.to_picture(at) == pytest.approx((wide / 2, h / 2))
     # the line between before and after stands on the picture's middle, and reaches both edges
