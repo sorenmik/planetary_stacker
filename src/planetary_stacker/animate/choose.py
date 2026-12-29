@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -20,7 +20,8 @@ DARK = 0.6  # less light than this part of the neighbours': clouds
 SOFT = 0.45  # less fine detail than this part of the neighbours': bad seeing
 NOISY = 0.3  # the same for detail over noise
 AROUND = 6  # recordings before and after
-ONE_SCALE = 1.2  # light and detail of a pixel are compared up to this ratio of the scales: at twice the scale, detail is 0.36
+ONE_SCALE = 1.2  # the light of a pixel is compared up to this ratio of the scales
+SAME = 1.02  # a scale that differs by less needs no redrawing
 
 
 @dataclass
@@ -68,6 +69,23 @@ def measure(stack: Stack, view: PlanetView | None) -> Measured:
                     view.scale if view is not None else stack.scale)
 
 
+def at_scale(m: Measured, stack: Stack, view: PlanetView | None, scale: float) -> Measured:
+    """The detail and the noise as they would be on a picture with `scale` arcseconds in a pixel. Both are measured in pixels:
+    the same planet at twice the size shows a third of the detail in each."""
+    k = (m.scale or scale) / scale
+    if 1 / SAME < k < SAME:
+        return m
+    h, w = stack.weight.shape
+    size = max(8, round(w * k)), max(8, round(h * k))
+
+    def redrawn(a: np.ndarray) -> np.ndarray:
+        return cv2.resize(np.asarray(a, np.float32), size, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+    halves = [redrawn(a) for a in (stack.half_a, stack.half_b)]
+    small = replace(stack, image=0.5 * (halves[0] + halves[1]), half_a=halves[0], half_b=halves[1], weight=redrawn(stack.weight))
+    there = measure(small, view.with_outline(view.outline.scaled(k)) if view is not None else None)
+    return replace(m, detail=there.detail, noise=there.noise)
+
+
 def same_filter(filters: Sequence[str | None]) -> list[int]:
     """The numbers of those with the most common filter: red, green and blue one after another would flash. (Of as many, the
     first counts: no chance in it.) All of them, when no two are alike."""
@@ -102,7 +120,7 @@ def _one_scale(a: Measured, b: Measured) -> bool:
 
 def leave_out(m: Sequence[Measured]) -> list[str]:
     """For each recording, in order of time: why it is left out ("clouds", "bad seeing"), or "" when it is good enough.
-    At least half of them, and at least two, always stay."""
+    At least half of them, and at least two, always stay. Their detail was measured at one scale (`at_scale`)."""
     n = len(m)
     why = [""] * n
     if n < 4:
@@ -112,8 +130,8 @@ def leave_out(m: Sequence[Measured]) -> list[str]:
     clear = np.array([x.detail / max(x.noise, 1e-9) for x in m])
     score = np.ones(n)
     for i in range(n):
-        near = np.array([j for j in range(max(0, i - AROUND), min(n, i + AROUND + 1)) if j != i and _one_scale(m[i], m[j])], int)
-        same = np.array([j for j in near if m[j].setting == m[i].setting], int)
+        near = np.array([j for j in range(max(0, i - AROUND), min(n, i + AROUND + 1)) if j != i], int)
+        same = np.array([j for j in near if m[j].setting == m[i].setting and _one_scale(m[i], m[j])], int)
         a, b, c = _against(light, i, same), _against(detail, i, near), _against(clear, i, near)
         if a < DARK:
             why[i] = "clouds"

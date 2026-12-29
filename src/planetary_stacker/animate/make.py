@@ -459,6 +459,7 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
             job.part(0.0, 0.25).step(k / len(items), "Looking at the pictures")
             firsts.append(f)
     firsts, body, untimed = _of_one_kind(firsts, notes)
+    _detail_at_one_scale(firsts)
     timed = not untimed
     planet, seen = body not in (None, *SURFACES) and timed, [f.outline is not None for f in firsts]
     why = [""] * len(firsts)
@@ -526,6 +527,19 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
         info |= {"pole_deg": round(o.pole_deg, 2), "mirrored": bool(o.mirrored), "north_known": all(f.known for f in used)}
     job.step(1.0)
     return Frames(painter, plan, s, _words(canvas, s, used[best].who, timed), notes, info, shelf.close)
+
+
+def _detail_at_one_scale(firsts: list[_First]) -> None:
+    """Recordings with a Barlow lens and without, or of two cameras: their detail is compared at the scale in their middle."""
+    scales = [f.measured.scale for f in firsts if f.measured.scale]
+    if not scales or max(scales) < choose.SAME * min(scales):
+        return
+    for f in firsts:
+        if f.measured.scale:
+            st = f.item.load()[0]
+            planet = st.outline is not None and st.time is not None and f.body not in (None, *SURFACES)
+            view = PlanetView.for_time(f.body, st.time, f.outline) if planet and f.outline is not None else None
+            f.measured = choose.at_scale(f.measured, st, view, float(np.median(scales)))
 
 
 def _of_one_kind(firsts: list[_First], notes: list[str]) -> tuple[list[_First], str | None, str]:
@@ -706,13 +720,17 @@ def _find_north(shots: list[Shot], known: list[bool], shelf: Shelf) -> list[str]
 
 
 def _even_sharpness(shots: list[Shot], shelf: Shelf) -> None:
-    """The better pictures are softened towards the middle one, never the other way round."""
+    """The better pictures are softened towards the middle one, never the other way round. With pixels of different sizes the
+    detail of one size in the sky is compared."""
     import cv2
 
     from ..geometry.limb import luminance
     sigmas = np.array([0.0, 0.4, 0.6, 0.8, 1.0, 1.3, 1.6, 2.0])
+    scales = [sh.scale for sh in shots]
+    # px of each picture for one of the middle one
+    each = np.median(scales) / np.array(scales) if all(scales) else np.ones(len(shots))
 
-    def details(sh: Shot) -> np.ndarray:
+    def details(sh: Shot, k: float) -> np.ndarray:
         lum = luminance(shelf.get(sh.key)).astype(np.float32)
         if sh.view is not None:
             xs, ys = np.arange(sh.shape[1])[None, :], np.arange(sh.shape[0])[:, None]
@@ -721,16 +739,16 @@ def _even_sharpness(shots: list[Shot], shelf: Shelf) -> None:
             mask = lum > 0.25 * np.percentile(lum, 98)
         out = []
         for g in sigmas:
-            b = cv2.GaussianBlur(lum, (0, 0), g) if g else lum
-            out.append(float((b - cv2.GaussianBlur(b, (0, 0), 2.5))[mask].std() / lum[mask].mean()))
+            b = cv2.GaussianBlur(lum, (0, 0), g * k) if g else lum
+            out.append(float((b - cv2.GaussianBlur(b, (0, 0), 2.5 * k))[mask].std() / lum[mask].mean()))
         return np.array(out)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        d = list(pool.map(details, shots))
+        d = list(pool.map(details, shots, each))
     aim = float(np.median([x[0] for x in d]))
-    for sh, x in zip(shots, d):
+    for sh, x, k in zip(shots, d, each):
         sh.numbers["fine_detail"] = float(x[0])
         if x[0] > aim * 1.02:
-            sh.soften = float(np.interp(aim, x[::-1], sigmas[::-1]))
+            sh.soften = float(np.interp(aim, x[::-1], sigmas[::-1]) * k)
 
 
 # --- where it is drawn --------------------------------------------------------------------------------------------------------

@@ -577,11 +577,38 @@ def test_leave_out():
     many[9] = m(0.4, setting=(4, 200))  # another exposure: darker, but not a cloud
     why = choose.leave_out(many)
     assert why[3] == "clouds" and why[7] == "bad seeing" and why[9] == ""
-    many[1::2] = [m(0.25, 0.007, scale=0.15) for _ in range(6)]  # every other one through a Barlow lens
-    many[5] = m(0.25, 0.002, scale=0.15)
-    assert [i for i, w in enumerate(choose.leave_out(many)) if w] == [5]  # (they are compared among themselves)
+    many[1::2] = [m(0.25, 0.019, scale=0.15) for _ in range(6)]  # every other one through a Barlow lens: a quarter of the light
+    many[5], many[8] = m(0.25, 0.005, scale=0.15), m(0.3)
+    why = choose.leave_out(many)
+    assert [i for i, w in enumerate(why) if w] == [5, 8] and (why[5], why[8]) == ("bad seeing", "clouds")
     assert sum(1 for w in choose.leave_out([m(0.1 ** (i % 2)) for i in range(10)]) if not w) >= 5
     assert choose.leave_out([m(), m(0.1)]) == ["", ""]
+
+
+def _through_a_barlow(k: int) -> list[Stack]:
+    """Six recordings in the same air, every other one with pixels k times as fine."""
+    rng = np.random.default_rng(11)
+    return [stack_at(T0 + 240 * i, rng, scale=SCALE / (k if i % 2 else 1), blur=1.6 * (k if i % 2 else 1),
+                     noise=0.002 * (k if i % 2 else 1)) for i in range(6)]
+
+
+def test_detail_is_compared_at_one_scale(monkeypatch):
+    """The same planet in the same air counts the same, whatever the size of the pixels."""
+    monkeypatch.setitem(globals(), "SIZE", (420, 340))
+    stacks = _through_a_barlow(2)
+    own = [choose.measure(s, PlanetView.for_time("jupiter", s.time, s.outline)) for s in stacks]
+    assert own[1].detail < 0.5 * own[0].detail  # (a pixel shows less of it)
+    there = [choose.at_scale(m, s, PlanetView.for_time("jupiter", s.time, s.outline), SCALE / 1.5) for m, s in zip(own, stacks)]
+    assert np.ptp([m.detail for m in there]) < 0.12 * there[0].detail, [m.detail for m in there]
+    assert np.ptp([m.noise for m in there]) < 0.5 * there[0].noise, [m.noise for m in there]
+    with make_frames([plain(s) for s in stacks], AnimationSettings(between=0)) as f:
+        shots = f._painter.shots
+        assert len(f.info["recordings"]) == 6 and min(s.quality for s in shots) > 0.75, [s.quality for s in shots]
+        assert max(s.soften * s.scale for s in shots) < 0.6 * SCALE, [s.soften * s.scale for s in shots]
+    # one of them in bad seeing is found all the same
+    stacks[3] = stack_at(stacks[3].time, np.random.default_rng(1), scale=SCALE / 2, blur=9.0, noise=0.004)
+    with make_frames([plain(s) for s in stacks], AnimationSettings(between=0)) as f:
+        assert [r.get("left_out") for r in f.info["recordings"]] == [None] * 3 + ["bad seeing"] + [None] * 2
 
 
 # --- pieces of a long recording -----------------------------------------------------------------------------------------------
