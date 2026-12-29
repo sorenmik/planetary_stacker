@@ -844,7 +844,8 @@ def test_pictures_only_while_watching_stacks_everything_once(folder, fakes):
     now[0] += 700
     plan, _ = w.look()
     run_plan(plan, recording_now=lambda: False)
-    assert len(fakes.stacked) == 4 and fakes.joined == [4] and not (out / WORK).exists() and not list(out.glob("*_2*"))
+    assert len(fakes.stacked) == 4 and fakes.joined == [4] and not (out / WORK).exists()
+    assert not list(out.glob("*_2.*"))  # (with the point: "_2" can also be the time in a name, "2026-12-29-0010_2-Jupiter.png")
 
 
 def test_stacks_of_a_stopped_run_do_not_stay_for_good(folder, fakes):
