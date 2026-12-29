@@ -114,6 +114,36 @@ def test_thick_haze_does_not_pass_for_blur_either(jupiter, part, width, wings):
     assert _error(f, truth) < 1.6 * _error(clear, truth)
 
 
+def test_the_sky_is_empty_in_thick_haze():
+    """A glow that falls slowly and reaches further than the limb of a small disk can tell. What the model of it leaves in
+    the sky is glow still: it stayed as a grey ring round the planet, a twentieth as bright as the planet, and the picture
+    was twice as far from the truth."""
+    truth, o, stack = _stack("jupiter", 40, Blur(2.2, 1.1))
+    truth = truth.mean(axis=2)
+    stack = replace(stack, image=stack.image.mean(axis=2), half_a=stack.half_a.mean(axis=2), half_b=stack.half_b.mean(axis=2))
+    pad, (h, w) = 160, truth.shape
+    y, x = np.mgrid[:h + 2 * pad, :w + 2 * pad]
+    aureole = 1.0 / (1.0 + (np.hypot(np.minimum(y, h + 2 * pad - y), np.minimum(x, w + 2 * pad - x)) / 30.0) ** 2) ** 1.25
+    wide = np.fft.rfft2(aureole / aureole.sum()).real
+
+    def change(v: np.ndarray) -> np.ndarray:
+        big = cv2.copyMakeBorder(v - stack.black, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+        hazed = np.fft.irfft2(np.fft.rfft2(big) * (0.5 + 0.5 * wide), s=big.shape)[pad:-pad, pad:-pad]
+        return (hazed + stack.black).astype(np.float32)
+
+    def error(f: Finisher) -> tuple[float, np.ndarray]:
+        lin, _, _ = f.linear(FinishSettings())
+        t = cv2.GaussianBlur(truth, (0, 0), 1.0)
+        k = float((lin * t).sum() / (lin ** 2).sum())
+        return float(np.sqrt(((lin * k - t) ** 2).mean() / (t ** 2).mean())), lin
+    f = Finisher(_all(stack, change))
+    assert f.prepared()["blurs"][0].halo == pytest.approx(0.5, abs=0.12)
+    far, lin = error(f)
+    yy, xx = np.mgrid[:h, :w]
+    assert float(lin[np.hypot(xx - o.cx, yy - o.cy) > o.radius + 12].max()) < 0.002 * float(lin.max())
+    assert far < 2.5 * error(Finisher(stack))[0]
+
+
 def test_a_clear_planet_has_no_glow(jupiter):
     blur = jupiter[3].prepared()["blurs"][1]
     assert blur.halo == 0 and blur.halo_mix == () and blur.halo_reach == 0

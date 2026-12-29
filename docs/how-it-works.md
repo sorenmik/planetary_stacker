@@ -164,7 +164,9 @@ Thin cloud, haze, dew and dust do something else: they spread a part of the ligh
 is wide and weak, the blur narrow. So the edge is fitted twice, once with the blur alone and once with a glow beside it. How
 much glow there is, is read from the light outside the edge, beyond the reach of the blur. Where there is glow and the fit
 with it is clearly the better one, it counts: the glow is taken out of the picture together with the blur, and the blur stays
-as wide as the edge itself says. In haze the detail is not asked: the glow has made it too weak to tell.
+as wide as the edge itself says. In haze the detail is not asked: the glow has made it too weak to tell. What the fitted glow
+leaves in the sky further out (a glow can reach further than the edge can tell) is taken out as well: the middle brightness at
+each distance from the planet, so that a moon stays.
 
 Then each size of detail is made as strong again as the blur made it weak, but only as far as it is real. If half of what is
 there is noise, half is kept. Where the two halves stop agreeing, nothing is made stronger. This is called a Wiener filter. The

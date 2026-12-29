@@ -478,6 +478,11 @@ class Finisher:
         if sh["clean"] == "edges":  # (the disk model knows how far the blur's light reaches; here it is measured)
             rest = rest - _glow(rest, beyond[..., 0])
             rest = rest - _lines_beside(rest, beyond[..., 0], blur_px)
+        elif p["blurs"][mid].halo > 0:
+            # (in haze the model takes the glow as wide as the limb can tell it. What reaches further is glow still, and no
+            # thing in the sky)
+            far = beyond.min(axis=2)
+            rest = rest - _glow(rest, far, int(max(float(far.max()), 1.0)) + 1, falling=False)
         kept = _sky_kept(rest, _mean(n), p["level"], blur_px, beyond, max(1.5, 2.5 * _clean_edge(p["detail"], blur_px)),
                          2.0 * lost, p["few"])
         return x * kept + model * bal * ((1.0 - kept) * outside), kept
@@ -823,9 +828,10 @@ def _away(obj: np.ndarray) -> np.ndarray:
     return cv2.distanceTransform(pad, cv2.DIST_L2, 5)[1:-1, 1:-1]
 
 
-def _glow(lum: np.ndarray, beyond: np.ndarray, reach: int = 60) -> np.ndarray:
+def _glow(lum: np.ndarray, beyond: np.ndarray, reach: int = 60, falling: bool = True) -> np.ndarray:
     """The light of the blur's wings round an object, (h, w): the middle value at each distance from it, falling outwards. A
-    moon or a ring is only a small part of the places at its distance and does not count."""
+    moon or a ring is only a small part of the places at its distance and does not count. falling: False for what is left
+    of a glow after a model of it was taken away, which can rise again further out."""
     y, x = np.nonzero((beyond > 0) & (beyond < reach))
     if not len(y):
         return np.zeros_like(lum)
@@ -835,7 +841,8 @@ def _glow(lum: np.ndarray, beyond: np.ndarray, reach: int = 60) -> np.ndarray:
     v = lum[y, x][order]
     middle = np.array([np.median(v[a:b]) if b > a else np.nan for a, b in zip(ends[:-1], ends[1:])])
     middle = np.where(np.isfinite(middle), middle, 0.0)
-    middle = np.append(np.minimum.accumulate(np.maximum(middle, 0.0)), 0.0)
+    middle = np.maximum(middle, 0.0)
+    middle = np.append(np.minimum.accumulate(middle) if falling else middle, 0.0)
     return np.where(beyond > 0, np.interp(beyond, np.arange(reach + 1) + 0.5, middle), 0.0).astype(np.float32)
 
 
