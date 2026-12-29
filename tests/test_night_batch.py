@@ -759,6 +759,22 @@ def test_a_stack_that_another_program_holds_is_not_damaged(folder, fakes, monkey
     assert len(fakes.stacked) == 1 and len(list(out.glob("*.png"))) == 1 and not list(out.glob("*_2*")) and not report.failed
 
 
+def test_a_stack_that_is_kept_later_belongs_to_its_own_picture(folder, fakes):
+    """The user has a picture with the name that ours would get. The stack that waits in the hidden folder has that name too."""
+    options, job = Options(keep="pictures", page=False, make_animation=False), Job()
+    a = sequence(folder, 2, frames=30)[1]  # (the better one is made first)
+    out = folder / "stacked"
+    out.mkdir()
+    (out / f"{a.stem}.png").write_bytes(b"my own")
+    fakes.on_stack = lambda path: job.stop() if len(fakes.stacked) == 2 else None
+    assert run(folder, options, job=job)[0].stopped and (out / WORK / f"{a.stem}.stacker").exists()
+    fakes.on_stack = lambda path: None
+    report, _ = run(folder, replace(options, keep="stacks"))
+    assert not report.failed and (out / f"{a.stem}.png").read_bytes() == b"my own"
+    assert {f.name for f in out.glob(f"{a.stem}*")} == {f"{a.stem}{end}" for end in
+                                                        (".png", "_2.png", "_2-stack.tif", "_2.stacker")}
+
+
 def test_pictures_only_and_one_more_recording(folder, fakes):
     """Only the finished pictures are kept. For the new derotated picture the stacks are needed again, the pictures are not."""
     options = Options(keep="pictures", page=False)

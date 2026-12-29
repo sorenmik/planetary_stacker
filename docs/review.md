@@ -13,7 +13,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 27 | 27 |
-| B: batch, command line, release | 25 | 18 |
+| B: batch, command line, release | 25 | 19 |
 | C: measuring and stacking | 17 | 15 |
 | F: sharpening, colour, the Sun | 22 | 16 |
 | A: animations and mosaics | 23 | 18 |
@@ -74,7 +74,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B16 | Low | `mosaic FOLDER` takes flats and darks for tiles | done |
 | B17 | Low | The release script cannot undo its changes when the commit fails, and the release guide leaves out a sentence of the README | done |
 | B18 | Medium | When a picture was deleted and its `.stacker` file is damaged, the recording is stacked again, but the damaged file is kept as if it were right | done |
-| B19 | Low | When the user has a picture `X.png` of their own in the results folder, the stack that is written later is called `X.stacker`, as if it belonged to that picture | open |
+| B19 | Low | When the user has a picture `X.png` of their own in the results folder, the stack that is written later is called `X.stacker`, as if it belonged to that picture | done |
 | B20 | Low | When the program is ended just before it notes what it has made, the next batch writes some of the files a second time under another name | open |
 | B21 | Low | `stack stacked/` takes the finished pictures in a results folder for the frames of one recording | open |
 | B22 | Low | When only the picture was missing, the time that the stacking took is replaced by the few seconds of writing it | open |

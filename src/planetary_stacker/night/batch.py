@@ -581,10 +581,9 @@ class _Run:
 
 def _name(p: Piece) -> str:
     """What its files from an earlier run are called, "" when there are none."""
-    if p.lacks and p.project is not None:
-        return p.project.name.removesuffix(PROJECT)
-    kind = next(iter(p.there), None)
-    return p.there[kind].name.removesuffix(ENDS[kind]) if kind in ENDS else ""
+    # (not after a stack in the hidden folder: the picture made with it may have got another name, beside one of the user's)
+    kind = next((k for k in p.there if k in ENDS), None)
+    return p.there[kind].name.removesuffix(ENDS[kind]) if kind else ""
 
 
 def _which_way(stacks: list[Stack], job: Job) -> list[str]:
