@@ -139,8 +139,8 @@ def test_a_value_a_setting_cannot_have_is_refused():
     assert (s.method, s.sun_colour, s.sun_light, s.psf_fwhm, s.layers) == ("none", "none", None, 2.0, None)
     s = cli._changed(StackSettings(), ["patch=64", "percent=12.5", "same_frames=True", "surface=none", "colour=raw"])
     assert (s.patch, s.percent, s.same_frames, s.surface, s.colour) == (64, 12.5, True, None, "raw")
-    for cls, pair, why in ((StackSettings, "same_frames=no", "true or false"),
-                           (FinishSettings, "clean_limb=off", "true or false"),
+    for cls, pair, why in ((StackSettings, "same_frames=perhaps", "true or false"),
+                           (FinishSettings, "clean_limb=none", "true or false"),
                            (FinishSettings, "method=richardson_lucy", "one of wiener"), (StackSettings, "colour=rgb", "one of"),
                            (FinishSettings, "strength=much", "a number"), (StackSettings, "patch=big", "whole number"),
                            (StackSettings, "rounds=1.5", "whole number"), (FinishSettings, "balance=red", "a list"),
