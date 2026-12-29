@@ -16,7 +16,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B: batch, command line, release | 25 | 23 |
 | C: measuring and stacking | 17 | 15 |
 | F: sharpening, colour, the Sun | 22 | 17 |
-| A: animations and mosaics | 23 | 19 |
+| A: animations and mosaics | 23 | 20 |
 | G: geometry, recordings and files | 16 | 13 |
 | V: the window's code | 24 | 18 |
 
@@ -163,7 +163,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | A18 | Low | Recordings in colour and in mono are all stacked before the animation of them is refused | done |
 | A19 | Medium | North that was typed in counts as not known in animations, mosaics and on the Moon's map when the imager had only assumed one | open |
 | A20 | Low | A recording at a much finer scale than the others is left out of an animation as "in very bad seeing" | done |
-| A21 | Low | Two recordings with the same time are told to have no times | open |
+| A21 | Low | Two recordings with the same time are told to have no times | done |
 | A22 | Low | "Does not fit to its neighbours" is said also of pictures beyond a jump | open |
 | A23 | Low | A test that cannot fail, and a function that only a test uses | open |
 

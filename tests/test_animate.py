@@ -500,6 +500,12 @@ def test_the_length_of_a_round_is_the_saved_one(night, tmp_path):
     assert said["settings"]["fps"] == 4 and said["round_s"] == 1.0  # (three pictures, there and back: 4 x 0.25 s)
 
 
+@pytest.mark.parametrize("time, said", [(T0, "all have the same time"), (None, "have no times")])
+def test_why_the_times_are_of_no_use(night, time, said):
+    with make_frames([plain(replace(s, time=time)) for s in night[:2]], AnimationSettings(between=1)) as f:
+        assert len(f) == 3 and any(f"The recordings {said}, so nothing can be turned" in n for n in f.notes), f.notes
+
+
 def test_what_cannot_be_one_animation_is_told_before_it_is_stacked(tmp_path, monkeypatch):
     def why(*kinds):
         return choose.why_not_one(*map(list, zip(*kinds)))

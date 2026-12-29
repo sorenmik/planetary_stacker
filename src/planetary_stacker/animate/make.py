@@ -500,7 +500,8 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
         for k, f in enumerate(pool.map(lambda a: _first_look(*a), zip(items, range(len(items))))):
             job.part(0.0, 0.25).step(k / len(items), "Looking at the pictures")
             firsts.append(f)
-    firsts, body, timed = _of_one_kind(firsts, notes)
+    firsts, body, untimed = _of_one_kind(firsts, notes)
+    timed = not untimed
     planet, seen = body not in (None, *SURFACES) and timed, [f.outline is not None for f in firsts]
     why = [""] * len(firsts)
     if planet and sum(seen) >= max(2, len(firsts) / 2):  # (one without the planet's outline would keep all from being turned)
@@ -509,7 +510,7 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
     placed = planet and all(seen[i] for i in good)
     turns = placed and body in TURNS
     if not turns:
-        notes.append(_why_not_turned(body, timed, s))
+        notes.append(_why_not_turned(body, untimed, s))
     if s.leave_out:
         for i, w in zip(good, choose.leave_out([firsts[i].measured for i in good])):
             why[i] = w
@@ -570,7 +571,8 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
     return Frames(painter, plan, s, _words(canvas, s, used[best].who, timed), notes, info, shelf.close)
 
 
-def _of_one_kind(firsts: list[_First], notes: list[str]) -> tuple[list[_First], str | None, bool]:
+def _of_one_kind(firsts: list[_First], notes: list[str]) -> tuple[list[_First], str | None, str]:
+    """(the recordings that are used, in order; the object; why their times are of no use, "": they are)."""
     filters = [f.filter for f in firsts]
     if why := choose.why_not_one([f.body for f in firsts], filters, [len(f.measured.colours) == 1 for f in firsts]):
         raise ValueError(why)
@@ -586,23 +588,23 @@ def _of_one_kind(firsts: list[_First], notes: list[str]) -> tuple[list[_First], 
         notes.append(f"{', '.join(lost)}: it is not known when {'this was' if len(lost) == 1 else 'these were'} recorded, so "
                      f"{'it is' if len(lost) == 1 else 'they are'} left out of the animation.")
         firsts = known
-    timed = all(math.isfinite(f.time) for f in firsts)
-    if timed:
+    untimed = "" if all(math.isfinite(f.time) for f in firsts) else "have no times"
+    if not untimed:
         firsts = sorted(firsts, key=lambda f: f.time)
         if firsts[-1].time - firsts[0].time <= 0:
-            timed = False
-    if not timed:
+            untimed = "all have the same time"
+    if untimed:
         for k, f in enumerate(firsts):
             f.time = 60.0 * k
     for f in firsts:
         notes += [f"{f.item.name}: {n}" for n in f.notes]
-    return firsts, body, timed
+    return firsts, body, untimed
 
 
-def _why_not_turned(body: str | None, timed: bool, s: AnimationSettings) -> str:
+def _why_not_turned(body: str | None, untimed: str, s: AnimationSettings) -> str:
     what = "fades from each picture to the next" if s.still == "fade" and s.between else "shows each picture until the next"
-    if not timed:
-        return f"The recordings have no times, so nothing can be turned: the animation {what}, evenly."
+    if untimed:
+        return f"The recordings {untimed}, so nothing can be turned: the animation {what}, evenly."
     if body in SURFACES:
         return f"The {body.capitalize()} is held still on its surface; the animation {what}, as nothing there can be turned."
     if body in TURNS:
