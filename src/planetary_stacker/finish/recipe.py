@@ -16,15 +16,11 @@ from typing import Any, get_type_hints
 import numpy as np
 
 from ..files import put, remove
-from ..model import FinishSettings, StackSettings
+from ..model import WORDS, FinishSettings, StackSettings
 
 log = logging.getLogger(__name__)
 
 VERSION = 2  # of the user's recipe files. 2: long recordings are stacked in pieces ("auto")
-# what a setting in a file can be, where its kind alone does not say it (model.py). A newer version may know more words
-WORDS = {"colour": ("auto", "debayer", "raw"), "derotate": ("auto", "off", "frames"),
-         "method": ("wiener", "richardson-lucy", "none"), "sun_light": (None, "halpha", "white"),
-         "sun_colour": ("auto", "none", "gold", "red", "yellow")}
 SHAPES = {"layers": (6, 2), "balance": (3,)}
 
 

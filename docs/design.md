@@ -494,8 +494,8 @@ name first).
 | `project.json` | The recipe, the settings as used, the names of the recordings, notes, the program's version |
 | the singles | The stacks it was added up from, when there are several |
 
-It is read with `allow_pickle=False`: a file from somebody else cannot run code. Unknown settings are ignored, so files of older and newer versions
-open.
+It is read with `allow_pickle=False`: a file from somebody else cannot run code. Unknown settings are ignored and an unknown word becomes the usual one
+(the log says which), so files of older and newer versions open.
 
 **The program's own folder** (`%LOCALAPPDATA%\Planetary Stacker`, on Linux `~/.local/share/planetary-stacker`):
 

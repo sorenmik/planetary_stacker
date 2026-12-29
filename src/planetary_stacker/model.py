@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import zipfile
 import zlib
 from collections.abc import Iterator
@@ -22,6 +23,8 @@ from typing import Any
 import numpy as np
 
 from .files import put
+
+log = logging.getLogger(__name__)
 
 # where a value came from, the most trusted first
 SOURCES = ("typed in", "imager", "capture program", "measured", "file", "assumed")
@@ -115,6 +118,20 @@ class Outline:
         return replace(self, cx=(self.cx + 0.5) * k - 0.5, cy=(self.cy + 0.5) * k - 0.5, radius=self.radius * k)
 
 
+# what a setting can be, where its kind alone does not say it. A newer version may know more words
+WORDS = {"colour": ("auto", "debayer", "raw"), "derotate": ("auto", "off", "frames"),
+         "method": ("wiener", "richardson-lucy", "none"), "sun_light": (None, "halpha", "white"),
+         "sun_colour": ("auto", "none", "gold", "red", "yellow")}
+
+
+def _known(cls: type, d: dict) -> dict:
+    """What this version knows of the settings in a file: a newer one may have written more of them, or another word."""
+    known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+    for k in [k for k, v in known.items() if v not in WORDS.get(k, (v,))]:
+        log.warning("This version does not know %s=%r. It takes the usual %s.", k, known.pop(k), getattr(cls, k) or "way")
+    return known
+
+
 @dataclass
 class StackSettings:
     """What the user can choose for a stack. None: found by itself."""
@@ -138,7 +155,7 @@ class StackSettings:
 
     @classmethod
     def from_json(cls, d: dict) -> StackSettings:
-        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        return cls(**_known(cls, d))
 
 
 @dataclass
@@ -255,7 +272,7 @@ class FinishSettings:
 
     @classmethod
     def from_json(cls, d: dict) -> FinishSettings:
-        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        return cls(**_known(cls, d))
 
 
 @dataclass

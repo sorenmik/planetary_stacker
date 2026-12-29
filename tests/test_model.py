@@ -79,9 +79,13 @@ def test_a_full_disk_is_left_without_half_a_file(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
-def test_settings_of_a_newer_version_are_read():
+def test_settings_of_a_newer_version_are_read(caplog):
     assert FinishSettings.from_json(FinishSettings(strength=0.5).to_json() | {"new": 1}).strength == 0.5
     assert StackSettings.from_json({"percent": 5, "new": 1}).percent == 5
+    # a word that only the newer one knows: the usual one (the Sun could not be finished with it)
+    s = FinishSettings.from_json({"sun_colour": "blue", "method": "new", "sun_light": "calcium", "gamma": 2.0})
+    assert s == FinishSettings(gamma=2.0) and "sun_colour='blue'" in caplog.text and "calcium" in caplog.text
+    assert StackSettings.from_json({"derotate": "new", "rounds": 3}) == StackSettings(rounds=3)
     a = np.zeros((8, 8), np.float32)
     head = Stack(a, a, a, a, outline=Outline(3, 4, 2), scale=0.1).head()
     head = head | {"new": 1, "outline": head["outline"] | {"new": 1}}
