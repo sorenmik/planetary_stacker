@@ -365,7 +365,14 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 
 ### Where it is weaker
 
-* Saturn: small marks can stay in the gap between the globe and the rings after sharpening.
+* Saturn: small marks can stay in the gap between the globe and the rings after sharpening. They are pieces of the faint inner
+  ring (the C ring) and of the brightening that sharpening leaves beside the inner edge of the bright ring. The gap is emptied
+  as the sky is, and what stands clearly above the noise is kept, so a faint ring is kept in pieces. Measured, simulated: up to
+  21 % of the globe's brightness at single places, 3 to 4 % over the gap.
+* Saturn's rings have the largest errors of all: 4 to 6 % of the globe's brightness along their edges, against 2 to 3 % on the
+  globe. With open rings there is no free piece of the globe's limb to fit a clean disk to, so the edges are only held back,
+  not modelled as a planet's limb is. A model of the rings as circles in their known plane was tried and left out (see the
+  design).
 * In thick haze the glow around the planet can be taken for blur, up to 40 % too much. The picture is then too sharp: move the
   slider to **Softer**, or type in the **Blur** of another recording of the same evening.
 * In poor seeing the moons beside the planet stay further from the truth than the planet.
