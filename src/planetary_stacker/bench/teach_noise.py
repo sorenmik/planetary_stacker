@@ -29,6 +29,7 @@ PLACES = 500  # of each layer of each stack
 LEFT = 0.25  # how much noise that is left counts, against detail that is taken out (1) ...
 TRUE = 0.8  # ... and how much the difference to the truth itself does
 HIDDEN = (24, 16)
+ACT = "tanh"  # what the hidden layers do, see trained_noise.Net
 
 
 def _stack(seed: int):
@@ -184,22 +185,22 @@ def learn(folders: list[Path], rounds: int, file: Path, left: float = LEFT, true
         order = rng.permutation(len(x))
         for i in range(0, len(x) - size + 1, size):
             k = order[i:i + size]
-            a, b, out = trained_noise.forward(w, x[k])
+            a, b, out = trained_noise.forward(w, x[k], ACT)
             back = ((out[:, 0] * ll[k] - lt[k]) * out[:, 0] * (1 - out[:, 0]))[:, None] / size
-            db = (back @ w[4].T) * (1 - b * b)
-            da = (db @ w[2].T) * (1 - a * a)
+            db = (back @ w[4].T) * trained_noise.slope(b, ACT)
+            da = (db @ w[2].T) * trained_noise.slope(a, ACT)
             grads = [x[k].T @ da, da.sum(axis=0), a.T @ db, db.sum(axis=0), b.T @ back, back.sum(axis=0)]
             step += 1
             for q, g in enumerate(grads):
                 m1[q] = 0.9 * m1[q] + 0.1 * g
                 m2[q] = 0.999 * m2[q] + 0.001 * g * g
                 w[q] = w[q] - (lr * m1[q] / (1 - 0.9 ** step) / (np.sqrt(m2[q] / (1 - 0.999 ** step)) + 1e-8)).astype(np.float32)
-        now = loss(trained_noise.forward(w, xt)[-1][:, 0], test)
+        now = loss(trained_noise.forward(w, xt, ACT)[-1][:, 0], test)
         if now < best:
             best, keep = now, [v.copy() for v in w]
         if r % 5 == 4 or r == rounds - 1:
             print(f"round {r + 1}: {now:.4f} (best {best:.4f})", flush=True)
-    trained_noise.Net(middle.astype(np.float32), spread.astype(np.float32), keep, f"{len(files)} files, {best:.4f}").save(file)
+    trained_noise.Net(middle.astype(np.float32), spread.astype(np.float32), keep, f"{len(files)} files, {best:.4f}", ACT).save(file)
     print(f"{file}: {file.stat().st_size / 1e3:.0f} kB")
 
 

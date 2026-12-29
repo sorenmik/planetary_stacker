@@ -527,23 +527,23 @@ class Finisher:
         count = len(NOISE_BY_LAYER)
         if x.shape[2] == 1:
             lay, rest = wavelets.split(x[..., 0], count)
-            nlay, _ = wavelets.split(n[..., 0], count)
+            nlay, nrest = wavelets.split(n[..., 0], count)
             return {"x": x, "sky": sky, "lum": (lay, rest, [wavelets.local_power(v, j) for j, v in enumerate(lay)],
-                                    [wavelets.local_power(v, j) for j, v in enumerate(nlay)])}
+                                    [wavelets.local_power(v, j) for j, v in enumerate(nlay)]), "noise_rest": (nrest,)}
         lum, nlum = _mean(x), _mean(n)
         mid = min(1, p["nc"] - 1)
         by_layer = _colour_by_layer(sh["blurs"][mid].fwhm(mid))
 
         def layers(v: np.ndarray, rest: bool, count: int = count) -> tuple:
             lay, last = wavelets.split(v, count)
-            return (lay, last, [wavelets.local_power(u, j) for j, u in enumerate(lay)]) if rest else \
-                [wavelets.local_power(u, j) for j, u in enumerate(lay)]
+            return (lay if rest else None, last, [wavelets.local_power(u, j) for j, u in enumerate(lay)])
 
-        (lay, rest, power), npower, (clay, crest, cpower), cnpower = _together([
+        (lay, rest, power), (_, nrest, npower), (clay, crest, cpower), (_, cnrest, cnpower) = _together([
             lambda: layers(lum, True), lambda: layers(nlum, False),
             lambda: layers(x - lum[..., None], True, len(by_layer)), lambda: layers(n - nlum[..., None], False, len(by_layer))])
+        # (noise_rest: what is left of the noise below its layers. The trained remover splits it one layer further)
         return {"x": x, "sky": sky, "lum": (lay, rest, power, npower), "chroma": (clay, crest, cpower, cnpower),
-                "chroma_by_layer": by_layer}
+                "chroma_by_layer": by_layer, "noise_rest": (nrest, cnrest)}
 
     @staticmethod
     def _denoised(parts: dict, amount: float) -> np.ndarray:
@@ -570,15 +570,23 @@ class Finisher:
         return parts["x"] + (out - parts["x"]) * parts["sky"]
 
     @staticmethod
-    def _denoised_by_net(parts: dict, sh: dict, bal: np.ndarray, p: dict, amount: float, whole: dict | None = None) -> np.ndarray:
-        """The same by the trained remover: another number for how much of a layer stays at each place. whole: see
-        `trained_noise.clean`; it stays in `sh` for the blocks of a large picture."""
-        if whole is None:
-            whole = sh["whole"] = {}
-        x, sky, n = parts["x"], parts["sky"], sh["noise"] * bal
-        nc = p["nc"]
-        out = trained_noise.clean(x, n if sky is None else n * sky, amount, sh["blurs"][min(1, nc - 1)].fwhm(min(1, nc - 1)),
-                                  p["detail"].detail_px, bool(p["surface"]), whole=whole)
+    def _denoised_by_net(parts: dict, sh: dict, bal: np.ndarray, p: dict, amount: float, whole: dict | None = None,
+                         needed: np.ndarray | None = None) -> np.ndarray:
+        """The same by the trained remover: another number for how much of a layer stays at each place. whole, needed: see
+        `trained_noise.measure`; `whole` stays in `sh` for the blocks of a large picture. What the network said stays in
+        `parts`: another amount of it needs no new answer."""
+        x, sky = parts["x"], parts["sky"]
+        if "kept" not in parts:
+            if whole is None:
+                whole = sh["whole"] = {}
+            if sky is not None:  # (nothing is taken out of the emptied sky, see below)
+                left = sky > 0 if sky.ndim == 2 else (sky > 0).any(axis=2)
+                needed = left if needed is None else needed & left
+            mid = min(1, p["nc"] - 1)
+            given = [(*parts[k][:3], rest, parts[k][3]) for k, rest in zip(("lum", "chroma"), parts["noise_rest"])]
+            parts["kept"] = trained_noise.measure(given, sh["blurs"][mid].fwhm(mid), p["detail"].detail_px, bool(p["surface"]),
+                                                  whole=whole, needed=needed)
+        out = trained_noise.taken(x, parts["kept"], amount)
         return out if sky is None else x + (out - x) * sky
 
     # ------------------------------------------------------------------ all of it

@@ -53,6 +53,103 @@ def test_one_colour():
     assert y.shape == (64, 70, 1) and np.allclose(y[..., 0], x, atol=1e-5)
 
 
+def _picture(shape: tuple, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Something with edges, smooth places and grain, and its noise."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[:shape[0], :shape[1]]
+    x = 0.4 + 0.2 * np.sin(xx / 7.0) * np.cos(yy / 11.0) + 0.2 * (np.hypot(yy - 0.4 * shape[0], xx - 0.5 * shape[1]) < 0.3 * shape[0])
+    x = (x if len(shape) == 2 else x[..., None] * np.array([1.0, 0.9, 0.7])) + rng.normal(0, 0.02, shape)
+    return x.astype(np.float32), rng.normal(0, 0.02, shape).astype(np.float32)
+
+
+@pytest.mark.parametrize("act", ["tanh", "hard"])
+def test_the_quick_way_answers_as_the_plain_one(act):
+    # a network with numbers of its own, and one whose limits cut into what it is told
+    rng = np.random.default_rng(3)
+    x, noise = _picture((83, 97))
+    lay, rest, power, nrest, quiet = trained_noise.layers_of(x, noise)
+    for spread in (2.0, 0.3):
+        w = [rng.normal(0, 0.5, v).astype(np.float32) for v in ((trained_noise.FEATURES, 7), 7, (7, 5), 5, (5, 1), 1)]
+        net = trained_noise.Net(rng.normal(3.0, 1.0, trained_noise.FEATURES).astype(np.float32),
+                                np.full(trained_noise.FEATURES, spread, np.float32), w, act=act)
+        for level in range(trained_noise.LAYERS):
+            f = trained_noise.describe(lay, power, quiet, level, 3.0, 2.5, surface=True, whole=4.2)
+            told = trained_noise._places(lay, power, quiet, level)
+            same = trained_noise._same(level, 3.0, 2.5, False, 4.2, True)
+            plain, quick = net(f), net.keep(told.copy(), same)
+            assert np.ptp(plain) > 0.02 and np.abs(plain - quick).max() < 1e-4
+            # asked for some places only: the same there, and 1 elsewhere
+            some = rng.random(plain.shape) < 0.3
+            part = net.keep(told.copy(), same, some)
+            assert np.abs(part - quick)[some].max() < 1e-6 and (part[~some] == 1).all()
+
+
+def test_teaching_and_running_tell_the_network_the_same():
+    x, noise = _picture((70, 90, 3))
+    lum, nlum = x.mean(axis=2), noise.mean(axis=2)
+    seen = []
+
+    class Notes(Says):
+        def __call__(self, f):
+            seen.append(f.copy())
+            return super().__call__(f)
+
+    trained_noise.clean(x, noise, 1.0, 3.0, 2.5, use=Notes(0.5))
+    assert len(seen) == 4 * trained_noise.LAYERS  # the brightness, and what each colour has more
+    bright = {}
+    for part, (v, n) in enumerate([(lum, nlum)] + [(x[..., c] - lum, noise[..., c] - nlum) for c in range(3)]):
+        lay, rest, power, nrest, quiet = trained_noise.layers_of(v, n)
+        for level in range(trained_noise.LAYERS):
+            f = trained_noise.describe(lay, power, quiet, level, 3.0, 2.5, bright.get(level) if part else None)
+            if not part:
+                bright[level] = f[..., 0]
+            # (running: the three colours at once, in the order brightness, then layer by layer)
+            ran = seen[level if not part else trained_noise.LAYERS + 3 * level + part - 1]
+            assert f.shape == ran.shape and np.abs(f - ran).max() < 1e-4
+
+
+@pytest.mark.parametrize("shape", [(90, 110, 3), (131, 97)])
+def test_asked_only_where_needed_it_says_the_same(shape):
+    x, noise = _picture(shape)
+    yy, xx = np.mgrid[:shape[0], :shape[1]]
+    everywhere = trained_noise.clean(x, noise, 1.3, 3.0, 2.5, whole=(whole := {}))
+    assert np.abs(everywhere - x).max() > 0.005
+    for needed in (np.hypot(yy - 50, xx - 40) < 25, (yy > 20) & (xx > 60), yy < 0):
+        some = trained_noise.clean(x, noise, 1.3, 3.0, 2.5, needed=needed)  # (and each layer as a whole is measured the same)
+        assert np.abs(some - everywhere)[needed].max(initial=0) < 2e-6
+        assert np.array_equal(some, trained_noise.clean(x, noise, 1.3, 3.0, 2.5, whole=dict(whole), needed=needed))
+    assert np.array_equal(everywhere, trained_noise.clean(x, noise, 1.3, 3.0, 2.5))  # the same numbers, the same picture
+
+
+def test_another_amount_needs_no_new_answer(planet_and_noise, monkeypatch):
+    truth, outline, stack = planet_and_noise
+    asked = []
+    measure = trained_noise.measure
+    monkeypatch.setattr(trained_noise, "measure", lambda *a, **k: asked.append(1) or measure(*a, **k))
+    look = replace(built_in("jupiter").finish, trained_noise=True)
+    f = Finisher(stack)
+    first = f.finish(look).image
+    more = f.finish(replace(look, denoise=1.6)).image
+    assert len(asked) == 1 and not np.array_equal(first, more)
+    assert np.array_equal(f.finish(look).image, first)
+    assert np.array_equal(Finisher(stack).finish(replace(look, denoise=1.6)).image, more)  # as when it is asked anew
+    f.finish(replace(look, strength=0.3))  # another sharpening is another picture
+    assert len(asked) == 3
+
+
+def test_a_file_of_the_first_kind_is_read(tmp_path):
+    # (it did not say what its hidden layers do: tanh)
+    net = trained_noise.net()
+    np.savez_compressed(tmp_path / "old.npz", middle=net.middle, spread=net.spread, about="old",
+                        **{f"w{i}": v.astype(np.float16) for i, v in enumerate(net.weights)})
+    old = trained_noise.Net.load(tmp_path / "old.npz")
+    assert old.act == "tanh" and old.about == "old"
+    net.save(tmp_path / "new.npz")
+    assert trained_noise.Net.load(tmp_path / "new.npz").act == net.act
+    f = np.random.default_rng(0).normal(2, 2, (5, 6, trained_noise.FEATURES)).astype(np.float32)
+    assert np.array_equal(trained_noise.Net.load(tmp_path / "new.npz")(f), net(f))
+
+
 def test_off_unless_asked_for(planet_and_noise):
     truth, outline, stack = planet_and_noise
     assert not FinishSettings().trained_noise and "trained_noise" not in ai.SETS

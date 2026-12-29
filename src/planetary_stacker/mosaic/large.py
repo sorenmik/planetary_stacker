@@ -205,9 +205,9 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
             gains[full] = [t[i] for t in table]
         return gains[full]
 
-    def one_block(img, a, b, dark, limb, at) -> np.ndarray:
+    def one_block(img, a, b, dark, limb, at, kept) -> np.ndarray:
         """(h, w, colours) in, the same out: sharpened, noise taken out, balanced, linear. at: the block's first row and
-        column."""
+        column; kept: the rows and columns of it that are not thrown away."""
         for v in (img, a, b):
             v -= black
             for c in range(nc):
@@ -263,7 +263,9 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
         block_sh, block_p = {"sharp": sharp, "noise": by_filter(noise), "blurs": blurs}, {**p, "has_sky": False, "level": level}
         parts = one._layers_for_noise(block_sh, balance, block_p)
         if used.trained_noise:
-            found = one._denoised_by_net(parts, block_sh, balance, block_p, float(s.denoise), sh["whole"])
+            needed = np.zeros(img.shape[:2], bool)
+            needed[kept] = True
+            found = one._denoised_by_net(parts, block_sh, balance, block_p, float(s.denoise), sh["whole"], needed)
         else:
             found = one._denoised(parts, float(s.denoise))
         return found if auto else x + part * (found - by_layers(begin))
@@ -288,8 +290,9 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
             dark[(slice(0, n), slice(-n, None), (slice(None), slice(0, n)), (slice(None), slice(-n, None)))[side[0]]] = 1
         gy, gx = np.mgrid[yy[0]:yy[1], xx[0]:xx[1]].astype(np.float32)
         limb = _wide(beside, (gx + 0.5) / 8 - 0.5, (gy + 0.5) / 8 - 0.5)
-        r = one_block(img, a, b, dark, limb if limb.max() > 0.01 else None, (yy[0], xx[0])) * full[..., None]
-        return ya, yb, xa, xb, r[ya - yy[0]:yb - yy[0], xa - xx[0]:xb - xx[0]]
+        kept = (slice(ya - yy[0], yb - yy[0]), slice(xa - xx[0], xb - xx[0]))
+        r = one_block(img, a, b, dark, limb if limb.max() > 0.01 else None, (yy[0], xx[0]), kept) * full[..., None]
+        return ya, yb, xa, xb, r[kept]
 
     def ramp(n0, n1, lo, hi, end):
         v = np.ones(hi - lo, np.float32)
