@@ -1029,9 +1029,13 @@ class Session(QObject):
             if len(pieces) - len(lost) < 2:
                 lost = []
             pieces = [p for p in pieces if p not in lost]
+        filters = {p.path.stem: p.info.filter for p in pieces if p.path is not None and p.info is not None}
 
         def run(job: Job):
             stacks = self._stacks_of(pieces, job.part(0.0, 0.6), named=True)
+            for st in stacks if len(set(filters.values())) > 1 else ():  # (the file's name alone may tell it: one is chosen)
+                st.meta = Meta(st.meta)
+                st.meta.put("filter", filters.get(st.info["name"]), "file")
             film = backend.make_film(stacks, finish, settings, job.part(0.6, 1.0), body)
             film.sources = sources
             return film

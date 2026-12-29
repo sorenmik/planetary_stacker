@@ -4,6 +4,7 @@ import os
 import shutil
 import threading
 import time
+from datetime import datetime, timezone
 
 import cv2
 import numpy as np
@@ -427,6 +428,33 @@ def test_animate_says_why_not_before_anything_is_stacked(app, window):
     p.object, p.info.sensor = "jupiter", "mono"
     w.animate.refresh()
     assert not w.animate.make_b.isEnabled() and "in colour and some are not" in w.animate.make_note.fullText()
+
+
+def test_filters_that_only_the_names_tell_do_not_flash_in_an_animation(app, tmp_path):
+    from planetary_imager.imaging.ser import SerWriter
+    from planetary_stacker.finish.trial import planet
+    from planetary_stacker.gui.trial import T0
+    truth, rng = planet("jupiter", 40, (100, 112), datetime.fromtimestamp(T0, timezone.utc))[0], np.random.default_rng(3)
+    (tmp_path / "night").mkdir()
+    for k, name in enumerate(("Jup_1_R", "Jup_2_G", "Jup_3_R")):
+        with SerWriter(tmp_path / "night" / f"{name}.ser", 112, 100, "MONO", 8) as ser:
+            for i in range(30):
+                img = truth[..., "RGB".index(name[-1])] + 0.03 + rng.normal(0, 0.01, truth.shape[:2])
+                ser.write(np.clip(img * 255, 0, 255).astype(np.uint8), T0 + 120 * k + 0.5 * i)
+    w = make(app, measure_at_once=False, anim_between=0)
+    try:
+        w.open_paths([str(tmp_path / "night")])
+        s = w.session
+        assert pump(app, 1, lambda: s.current is not None and w.work.idle())
+        some = [s.pieces[k] for k in s.order]
+        for p in some:
+            p.typed |= {"north_deg": 0.0, "mirrored": False}  # (else it is looked for, which takes long)
+        s.animate(some)
+        assert pump(app, 1, lambda: s.film is not None, 120), log(w)
+        assert [r["name"] for r in s.film.of.info["recordings"]] == ["Jup_1_R", "Jup_3_R"] and "only the 2 with R" in log(w)
+        assert all(p.stack.meta.get_value("filter") is None for p in s.pieces.values())  # (their own stacks stay as they are)
+    finally:
+        tools.gone(app, w)
 
 
 def test_derotate_says_why_not_before_anything_is_stacked(app, window):
