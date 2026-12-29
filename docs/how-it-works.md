@@ -328,11 +328,11 @@ finished in the look of the recipe. The network learns how many points each sett
 about many settings, and the best answer counts. There are five networks, taught apart from each other. Where they do not agree,
 the controls stay near the recipe.
 
-On 144 simulated stacks, from 48 recordings that it had never seen, the finished picture went from 70.2 to 73.4 points of 100 on
-average: 49 % got better, 35 % stayed the same, and 16 % got worse, by 8.6 points at most. Mars (8.4), Uranus (5.8) and the Moon
-(5.2) gain most, Saturn 1.8. Jupiter gains almost nothing (0.2): there the recipe is already near the best that these controls can
-do. On the 11 recordings of the test bench the average went from 73.3 to 73.9. So look at the result, and press **Undo** when you
-like the recipe better.
+On 288 simulated stacks, from 96 recordings that it had never seen, the finished picture went from 71.3 to 74.9 points of 100 on
+average: 53 % got better, 34 % stayed the same, and 13 % got worse, by 8.6 points at most. Uranus (9.0), the Moon (6.2) and Mars
+(5.2) gain most, Saturn 3.3. Jupiter gains almost nothing (0.2): there the recipe is already near the best that these controls can
+do. On the 11 recordings of the test bench it made little difference: the average went from 74.4 to 74.6. So look at the result,
+and press **Undo** when you like the recipe better.
 
 It holds back in two cases. Where it expects to win less than one point, the recipe's settings stay. And on a stack that is very
 different from all it has learned from, it goes only a part of the way, or leaves the controls where they are, and says so.
@@ -345,11 +345,11 @@ same measurements and some more: is there detail in the finer and the coarser la
 as an edge does, how large is it beside the blur? It answers with a number from 0 (take it away) to 1 (keep it all), and the
 layer is multiplied by it. So it can only take away. A pattern that is not in the stack cannot appear.
 
-On 200 simulated stacks that it had never seen, the finished picture won 0.35 points of 100 on average against the usual
-remover: better on 96, worse on 41, and never more than 1.3 points worse. Jupiter gains most (0.6), Mars 0.3, Saturn and the
-Moon about 0.2. That is little, because a noise remover cannot bring more: one that knew the truth would win about 1 point on
+On 200 simulated stacks that it had never seen, the finished picture won 0.3 points of 100 on average against the usual
+remover: better on 108, worse on 36, by 1.7 points at most. Jupiter gains most (0.4), the Moon 0.3, Mars 0.2 and Saturn 0.1.
+That is little, because a noise remover cannot bring more: one that knew the truth would win about 1 point on
 average. In a noisy stack you see it most, as less grain between the belts. On the 11 recordings of the test bench it made no
-difference (0.05 points).
+difference (0.1 points less).
 
 The network is small: 14 numbers in, two hidden layers of 12 and 6, one number out. One twice as large in each layer scored
 the same on these stacks and takes three times as long to ask. It is asked for every px of the finest layer, for every second
