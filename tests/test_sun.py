@@ -82,23 +82,6 @@ def test_newtons_rings_go_and_the_sun_stays(sun, period, height, left):
     assert changed < 0.45 * f.std()
 
 
-def test_flat_from_a_drifting_recording(sun):
-    v = _view(350, 350, 900)
-    rng = np.random.default_rng(2)
-    y, x = np.mgrid[0:300, 0:300]
-    flat = 1 + 0.05 * np.sin(x / 40) * np.cos(y / 55)
-    for _ in range(12):  # dust
-        flat -= 0.08 * np.exp(-((x - rng.uniform(0, 300)) ** 2 + (y - rng.uniform(0, 300)) ** 2) / 60)
-    big = draw(sun, v, (700, 700), darkening=0, prominences=0)
-    shifts = np.array([(0, 0), (17, 3), (-12, 21), (30, -14), (-25, -9), (8, 33), (-31, 14), (22, 26), (3, -28), (-9, -35)])
-    frames = [big[200 - dy:500 - dy, 200 - dx:500 - dx] * flat for dx, dy in shifts]
-    own = light.flat_from_frames(frames, shifts, rounds=60)
-    assert own is not None and own.moved_px > 40
-    e = (own.flat / flat)[40:-40, 40:-40]
-    assert e.std() / e.mean() < 0.2 * (flat[40:-40, 40:-40]).std()
-    assert light.flat_from_frames(frames[:1] * 5, np.zeros((5, 2))) is None  # it stood still
-
-
 def test_disk_and_prominences_in_one_picture(whole):
     s = stack_of(whole, tilt=0.05)
     st = prepare(s)
@@ -230,20 +213,8 @@ def test_pores_and_spots_keep_their_shades():
     assert screen[100, 100] < 0.1 and abs(float(np.median(screen)) - 0.70) < 0.02  # dark all the same, the quiet Sun as before
 
 
-def test_one_look_for_a_film_and_nothing_lifted_beside_the_disk_in_white_light(whole):
-    """A picture taken through thin cloud (everything dimmer) gets the same look when it is given the first one's levels."""
-    from planetary_stacker.sun.finish import Look
-    whole = stack_of(whole, tilt=0.05)
-    first = finish_sun(whole, SunSettings(halpha=True))
-    look = Look.from_json(first.info["look"])
-    assert look.white > 1.0 and 0.03 <= look.dark <= 1.0 and look.top > look.noise >= 0.0 and first.info["look"]["quiet"] > 0
-    dim = replace(whole, image=whole.image * 0.7, half_a=whole.half_a * 0.7, half_b=whole.half_b * 0.7,
-                  black=np.asarray(whole.black) * 0.7)
-    same = finish_sun(dim, SunSettings(halpha=True), look=look)
-    assert np.abs(same.image - first.image).mean() < 0.002
-    other = finish_sun(dim, SunSettings(halpha=True), look=Look(white=look.white * 1.5, dark=1.0, top=look.top * 3))
-    assert np.abs(other.image - first.image).mean() > 0.0025  # (the levels given are the ones used)
-    white = finish_sun(whole, SunSettings(halpha=False))
+def test_nothing_is_lifted_beside_the_disk_in_white_light(whole):
+    white = finish_sun(stack_of(whole, tilt=0.05), SunSettings(halpha=False))
     c = white.info["circle"]
     yy, xx = np.mgrid[:white.image.shape[0], :white.image.shape[1]]
     beside = np.hypot(xx - c["cx"], yy - c["cy"]) > 1.06 * c["radius"]

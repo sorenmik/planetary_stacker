@@ -5,14 +5,10 @@ and to the camera (Newton's rings) told apart.
 * `uneven`: what is left over and is not the same all around: slow changes only, so that no real structure can get into it.
 * `rings`: Newton's rings, light and dark stripes from reflections in front of the sensor. They are regular over a large area,
   which nothing on the Sun is: only a pattern of one size and direction that goes on from place to place is taken out.
-* `flat_from_frames`: a real flat, from frames in which the Sun moved over the sensor (Kuhn, Lin and Loranz 1991, "Gain
-  calibrating nonuniform image-array data using only the image data", PASP 103, 1097): what moves is the Sun, what stays is the
-  camera.
 """
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -286,96 +282,3 @@ def rings(flat: np.ndarray, inside: np.ndarray, size: int = 192, least: float = 
     if strength > most or strength < 2e-4:  # (more than that is no reflection)
         return None
     return Rings(np.clip(pattern, -2.5 * most, 2.5 * most), strength, float(np.median(periods)), share)
-
-
-# --- a flat from the recording itself -----------------------------------------------------------------------------------------
-
-
-@dataclass
-class OwnFlat:
-    flat: np.ndarray  # about 1: divide the frames by it
-    moved_px: float  # how far the Sun moved between the frames
-    why: str = ""
-
-
-def flat_from_frames(frames: Sequence[np.ndarray], shifts: np.ndarray, black: float = 0.0, rounds: int = 30,
-                     coarse: int = 1) -> OwnFlat | None:
-    """frames: single frames (or short stacks) as recorded; shifts: (n, 2), where the same place of the Sun is in each frame
-    against the first (dx, dy). None when the Sun stood still: then the camera's pattern cannot be told from the Sun.
-
-    What is seen is (Sun moved by the shift) times (flat). Both are looked for in turn, in logarithms: the Sun as the mean of
-    all frames laid on each other and freed from the flat, the flat as the mean of what every frame has more than the Sun."""
-    sh = np.asarray(shifts, float).reshape(-1, 2)
-    moved = float(np.hypot(*np.ptp(sh, axis=0)))
-    if len(frames) < 3 or moved < 4:
-        return None
-    logs, oks = [], []
-    top = float(np.percentile(np.asarray(frames[0], np.float32), 95)) - black
-    for f in frames:
-        v = np.asarray(f, np.float32) - np.float32(black)
-        if coarse > 1:
-            v = cv2.resize(v, None, fx=1 / coarse, fy=1 / coarse, interpolation=cv2.INTER_AREA)
-        ok = cv2.erode((v > 0.15 * top).astype(np.uint8), np.ones((5, 5), np.uint8), borderValue=1).astype(np.float32)
-        logs.append(np.log(np.maximum(v, 0.05 * top)))
-        oks.append(ok)
-    sh = sh / coarse
-    h, w = logs[0].shape
-    flat = np.zeros((h, w), np.float32)
-
-    def shifted(a, dx, dy):
-        return cv2.warpAffine(a, np.array([[1, 0, dx], [0, 1, dy]], np.float64), (w, h), flags=cv2.INTER_LINEAR,
-                              borderMode=cv2.BORDER_CONSTANT,
-                              borderValue=0)
-    for _ in range(rounds):
-        total, count = np.zeros((h, w), np.float32), np.zeros((h, w), np.float32)
-        for a, ok, (dx, dy) in zip(logs, oks, sh):
-            total += shifted((a - flat) * ok, -dx, -dy)
-            count += shifted(ok, -dx, -dy)
-        sun = np.where(count > 0.5, total / np.maximum(count, 1e-6), 0)
-        seen = (count > 0.5).astype(np.float32)
-        up, dn = np.zeros((h, w), np.float32), np.zeros((h, w), np.float32)
-        for a, ok, (dx, dy) in zip(logs, oks, sh):
-            o = ok * (shifted(seen, dx, dy) > 0.99)
-            up += (a - shifted(sun, dx, dy)) * o
-            dn += o
-        new = np.where(dn > 0.5, up / np.maximum(dn, 1e-6), 0)
-        new -= float(np.mean(new[dn > 0.5])) if (dn > 0.5).any() else 0
-        flat = new
-    flat = np.exp(flat)
-    if coarse > 1:
-        flat = cv2.resize(flat, (np.asarray(frames[0]).shape[1], np.asarray(frames[0]).shape[0]),
-                          interpolation=cv2.INTER_LINEAR)
-    return OwnFlat(flat.astype(np.float32), moved * coarse if coarse > 1 else moved)
-
-
-def flat_from_recording(rec, frames: int = 80, job=None) -> OwnFlat | None:
-    """From a recording of the Sun (io.recording.Recording) that drifted over the sensor. For a camera without colour. None: it
-    did not move enough, or there is nothing to follow."""
-    from ..jobs import Job
-    job = job or Job()
-    if rec.colour or rec.bayer:
-        return None
-    pick = np.unique(np.linspace(0, rec.n - 1, min(frames, rec.n)).astype(int))
-    pics, shifts = [], []
-    first = None
-    k = max(1, max(rec.width, rec.height) // 640)
-    for c, i in enumerate(pick):
-        job.step(0.6 * c / len(pick), "Making a flat from the recording")
-        f = np.asarray(rec.raw(int(i)), np.float32) / rec.full
-        s = cv2.resize(f, None, fx=1 / k, fy=1 / k, interpolation=cv2.INTER_AREA)
-        d = cv2.GaussianBlur(s, (0, 0), 1.2) - cv2.GaussianBlur(s, (0, 0), 12)
-        if first is None:
-            first = d
-            hann = cv2.createHanningWindow((d.shape[1], d.shape[0]), cv2.CV_32F)
-        (dx, dy), _ = cv2.phaseCorrelate(first, d, hann)
-        pics.append(f)
-        shifts.append((dx * k, dy * k))
-    sh = np.array(shifts)
-    sh -= np.median(sh, axis=0)
-    # several frames at nearly the same place are averaged first: less noise, and fewer to go through
-    if float(np.hypot(*np.ptp(sh, axis=0))) < 4:
-        return None
-    job.step(0.6)
-    out = flat_from_frames(pics, sh, rounds=15, coarse=max(1, k // 2))
-    job.step(1.0)
-    return out

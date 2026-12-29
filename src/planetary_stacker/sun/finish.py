@@ -30,7 +30,6 @@ COLOURS = {
     "red": ((0, 0, 0), (0.45, 0.03, 0.01), (0.86, 0.14, 0.05), (1.0, 0.45, 0.22), (1.0, 0.90, 0.78)),
     "yellow": ((0, 0, 0), (0.32, 0.22, 0.05), (0.62, 0.48, 0.17), (0.90, 0.76, 0.42), (1.0, 0.98, 0.86)),
 }
-COLOUR_NAMES = ("auto", "none", *COLOURS)
 EDGE_KEPT = 4.0  # widths of the limb: over so much the disk's own soft edge fades away outside, in H-alpha
 LEAST = 0.25  # of the prominences' slider: up to here the glow around the disk fades out
 LOCAL = 2.0  # px: light beside the disk is judged over so much
@@ -91,27 +90,6 @@ def false_colour(screen: np.ndarray, name: str) -> np.ndarray:
     lo = np.minimum(k.astype(np.int32), 1022)
     f = (k - lo)[..., None].astype(np.float32)
     return np.take(lut, lo, axis=0) * (1 - f) + np.take(lut, lo + 1, axis=0) * f
-
-
-@dataclass
-class Look:
-    """The levels of one finished picture, each against the brightness of the quiet Sun (the median of the disk, its limb
-    evened out), so that they can be given to the other pictures of a film: thin clouds dim the disk and the prominences
-    alike, and left to itself each picture would bring its own brightest place to the same brightness. None: found in the
-    picture itself. `finish_sun` puts the look that a picture got into Picture.info["look"] (as JSON, with "quiet": the
-    quiet Sun's brightness in that stack)."""
-
-    white: float | None = None  # the brightest place of the disk's curve (1.2: a fifth brighter than the quiet Sun)
-    dark: float | None = None  # the dark end of the disk's curve, below the quiet Sun (0.6: at 0.4 of its brightness)
-    top: float | None = None  # the brightest prominences
-    noise: float | None = None  # the noise beside the disk: what is below it stays dark
-
-    def to_json(self) -> dict:
-        return asdict(self)
-
-    @classmethod
-    def from_json(cls, d: dict) -> Look:
-        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
 
 @dataclass
@@ -287,10 +265,9 @@ def _sharpened(stack: Stack, e: Evened, fs: FinishSettings) -> tuple[np.ndarray,
 
 
 def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: FinishSettings | None = None, job: Job | None = None,
-               steps: Steps | None = None, look: Look | None = None) -> Picture:
+               steps: Steps | None = None) -> Picture:
     """A finished picture of the Sun. steps: from `prepare` with the same settings for the light and the sharpening, when only
-    the rest was changed (then it is quick). look: the levels of another picture, for a film (see Look)."""
-    look = look or Look()
+    the rest was changed (then it is quick)."""
     s, fs, job = settings or SunSettings(), finish or FinishSettings(), job or Job()
     halpha = is_sun_halpha(stack.meta) if s.halpha is None else s.halpha
     st = steps or prepare(stack, s, fs, job.part(0.0, 0.85))
@@ -306,8 +283,7 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
         inner = (d < 0.97) & seen
     else:
         disk, d, inner = x, None, seen
-    screen, white, quiet, dark = _disk_curve(disk, inner, s.contrast, halpha, fs, look)
-    got = Look(white / quiet, dark)
+    screen, white = _disk_curve(disk, inner, s.contrast, halpha, fs)
     if s.invert:
         screen = np.where(d < 1.0 if d is not None else True, 0.98 - 0.9 * screen, screen)
     info = {"sun": s.to_json(), "halpha": halpha, "blur_px": st.blur_px, "detail_px": st.detail_px,
@@ -318,9 +294,6 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
     info["uneven"] = float(most / least - 1)
     if st.outside is not None:
         o = st.outside
-        if look.top is not None:
-            o = replace(o, top=look.top * quiet, noise=(look.noise if look.noise is not None else o.noise / quiet) * quiet)
-        got.top, got.noise = o.top / quiet, o.noise / quiet
         # in white light there is nothing to see beside the disk: lifting it would only show the noise
         outside = np.zeros_like(screen)
         if halpha:
@@ -337,7 +310,6 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
         info["prominences_top"] = o.top / max(o.middle, 1e-9)  # against the middle of the disk
         if not halpha and not stack.meta.get_value("filter") and _like_prominences(o, d, c, seen):
             info["notes"] = [IN_HALPHA]
-    info["look"] = {**got.to_json(), "quiet": quiet}
     screen = np.where(seen, np.clip(screen, 0, 1), 0).astype(np.float32)
     colour = s.colour if s.colour != "auto" else ("gold" if halpha else "yellow")
     out = by_rows(lambda v: false_colour(v, colour).astype(np.float32), screen)
@@ -352,10 +324,10 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
     return Picture(out, used, st.detail_px * scale if scale else st.detail_px, {}, None, info)
 
 
-def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bool, fs: FinishSettings,
-                look: Look | None = None) -> tuple[np.ndarray, float, float, float]:
+def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bool,
+                fs: FinishSettings) -> tuple[np.ndarray, float]:
     """The disk on the screen: the quiet Sun at a middle brightness, spots dark, bright areas not burnt out. And the white
-    level, the quiet Sun's brightness and the dark end of the curve (below the quiet Sun, as a part of it)."""
+    level."""
     v = disk[inner]
     v = v[:: max(1, v.size // 400000)]
     quiet = max(float(np.median(v)) if v.size else 0.0, 1e-9)  # (0: a black stack)
@@ -369,10 +341,6 @@ def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bo
     up, dn = max(top / slope, hi / quiet - 1), max(0.03, 1 - lo / quiet)
     if fs.white:
         up = max(0.01, float(fs.white) / quiet - 1)
-    if look is not None and look.white is not None:
-        up = max(0.01, float(look.white) - 1)
-    if look is not None and look.dark is not None:
-        dn = max(0.03, float(look.dark))
 
     def bend(z, room, reach, slope):  # from 0 with the slope wanted to `room` at `reach`
         k = max(1e-3, slope / room - 1 / reach)
@@ -392,7 +360,7 @@ def _disk_curve(disk: np.ndarray, inner: np.ndarray, contrast: float, halpha: bo
             out = np.power(np.clip(out, 0, 1), 2.2 / float(fs.gamma))
         return np.clip(out, 0, 1).astype(np.float32)
 
-    return by_rows(curve, disk), quiet * (1 + up), quiet, dn
+    return by_rows(curve, disk), quiet * (1 + up)
 
 
 def _outside(x: np.ndarray, c: Circle, d: np.ndarray, seen: np.ndarray, plain: np.ndarray, unsure: np.ndarray) -> Outside:
