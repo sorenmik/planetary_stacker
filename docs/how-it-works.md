@@ -160,6 +160,12 @@ First the blur is measured. It is described as the blur of the telescope (from i
 mirror) and the blur of the air. How wide it is can be seen at two places: at the planet's edge, which is sharp in truth, and in
 how fast the detail fades towards the fine sizes.
 
+Thin cloud, haze, dew and dust do something else: they spread a part of the light far around the planet, as a glow. The glow
+is wide and weak, the blur narrow. So the edge is fitted twice, once with the blur alone and once with a glow beside it. How
+much glow there is, is read from the light outside the edge, beyond the reach of the blur. Where there is glow and the fit
+with it is clearly the better one, it counts: the glow is taken out of the picture together with the blur, and the blur stays
+as wide as the edge itself says. In haze the detail is not asked: the glow has made it too weak to tell.
+
 Then each size of detail is made as strong again as the blur made it weak, but only as far as it is real. If half of what is
 there is noise, half is kept. Where the two halves stop agreeing, nothing is made stronger. This is called a Wiener filter. The
 program has nothing to guess: the blur and the noise are both measured.
@@ -367,15 +373,18 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 ### Where it is weaker
 
 * Saturn's faint inner ring (the C ring) is not shown. The gap between the globe and the bright rings is emptied as the sky is,
-  because the light of this ring cannot be told from the blur of the bright one beside it. Pieces of it, or of the brightening
-  that sharpening leaves there, used to stay as a short arc on one side. Now a piece in the gap stays only when it is brighter
-  than 15 % of the globe. Measured, simulated: the gap is 2.5 to 3.5 % of the globe's brightness from the truth.
+  because the light of this ring cannot be told from the blur of the bright one beside it. A piece in the gap stays only when
+  it is brighter than 15 % of the globe. Measured, simulated: the gap is 2.5 to 3.5 % of the globe's brightness from the truth.
 * Saturn's rings have the largest errors of all: 4 to 6 % of the globe's brightness along their edges, against 2 to 3 % on the
   globe. With open rings there is no free piece of the globe's limb to fit a clean disk to, so the edges are only held back,
   not modelled as a planet's limb is. A model of the rings as circles in their known plane was tried and left out (see the
   design).
-* In thick haze the glow around the planet can be taken for blur, up to 40 % too much. The picture is then too sharp: move the
-  slider to **Softer**, or type in the **Blur** of another recording of the same evening.
+* In haze the blur is less sure than in a clear night. The glow around the planet is fitted beside the blur. With a third to a
+  half of the light in the glow, the blur comes out within a quarter of the truth on most simulated stacks, and 40 % off on
+  one in ten. No glow is looked for on a disk that is smaller than ten widths of its blur, on a planet lit from the side
+  (Venus, Mars far from opposition), on Saturn when the glow is less than a fifth of the light, and in a picture without sky.
+  There the glow can still pass for blur. If the picture is too sharp: move the slider to **Softer**, or type in the **Blur**
+  of another recording of the same evening.
 * In poor seeing the bench says that the moons beside the planet are further from the truth: 21 to 25 % against 5 to 9 %. Nearly
   all of that is the way of measuring. A moon's light is right to 1 to 4 % and its place to 0.05 arc seconds in any seeing. Its
   edge is drawn as soft as the planet's limb, which in poor seeing is about as soft as the telescope's own limit. The bench then

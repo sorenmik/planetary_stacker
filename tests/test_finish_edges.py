@@ -101,6 +101,36 @@ def test_haze_around_a_planet_does_not_pass_for_blur(jupiter, part, width, wings
     assert _rise(image, o) < 2.0 and image[trial.inside(o, image.shape, 1.2, 9.0)].max() * 255 < 3.0
 
 
+@pytest.mark.parametrize("part, width, wings",
+                         [(0.35, 40, "gauss"), (0.5, 25, "gauss"), (0.5, 20, "lorentz"), (0.35, 15, "gauss")])
+def test_thick_haze_does_not_pass_for_blur_either(jupiter, part, width, wings):
+    """A third to a half of the light spread wide. The glow was fitted as blur: the blur came out 1.5 to 2.6 times too wide
+    (6.0, 8.6 and 5.9 px for the first three, where it is 4.0), and the picture four to eight times as far from the truth."""
+    truth, o, stack, clear = jupiter
+    f = Finisher(_hazed(stack, part, width, wings))
+    blur = f.prepared()["blurs"][1]
+    assert blur.fwhm(1) == pytest.approx(WINGS.fwhm(), rel=0.15)
+    assert blur.halo == pytest.approx(part, abs=0.12)  # the glow is found, and taken out with the blur
+    assert _error(f, truth) < 1.6 * _error(clear, truth)
+
+
+def test_a_clear_planet_has_no_glow(jupiter):
+    blur = jupiter[3].prepared()["blurs"][1]
+    assert blur.halo == 0 and blur.halo_mix == () and blur.halo_reach == 0
+
+
+def test_a_glow_of_several_widths():
+    """The blur's transfer with a glow: what is not spread stays, and each part of the glow fades at its own size."""
+    k = np.array([0.0, 0.004, 0.02, 0.2], np.float32)
+    one, mixed = Blur(0.0, halo=0.3, halo_px=20.0), Blur(0.0, halo=0.3, halo_px=20.0, halo_mix=((0.5, 20.0), (0.5, 60.0)))
+    gauss = lambda px: np.exp(-2 * (np.pi * px * k) ** 2)  # noqa: E731
+    assert np.allclose(one.otf(k), 0.7 + 0.3 * gauss(20.0), atol=1e-6)
+    assert np.allclose(mixed.otf(k), 0.7 + 0.15 * gauss(20.0) + 0.15 * gauss(60.0), atol=1e-6)
+    assert mixed.halo_reach == 60.0 and one.halo_reach == 20.0 and mixed.otf(k)[-1] == pytest.approx(0.7)
+    # a glow hardly changes how wide the blur is at half its height
+    assert replace(WINGS, halo=0.3, halo_px=40.0).fwhm() == pytest.approx(WINGS.fwhm(), rel=0.02)
+
+
 def test_the_border_with_few_frames_has_no_streaks(jupiter):
     """Haze that drifts through leaves another sky level where only some of the frames lie."""
     truth, o, stack, _ = jupiter

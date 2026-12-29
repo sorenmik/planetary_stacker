@@ -260,8 +260,9 @@ class Finisher:
         if limb is not None:
             blurs = [limb.blur_of(c) for c in range(nc)]
             # a stack aligned in patches can have a limb softer than its inside (no patch sits on the limb): when the detail
-            # inside says clearly less blur than the limb, the inside counts
-            if spec is not None:
+            # inside says clearly less blur than the limb, the inside counts. (Not in haze: the glow takes its part of the
+            # detail's contrast, fewer sizes stand clear of the noise, and from those the detail says far too little blur)
+            if spec is not None and not blurs[mid].halo:
                 have = blurs[mid].fwhm(mid)
                 # (but never by more than a quarter: the detail of a small disk says little, and can say "no blur at all")
                 most = max(1.25 * spec.fwhm(mid), 0.75 * have)

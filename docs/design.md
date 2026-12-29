@@ -343,7 +343,8 @@ The steps of `Finisher`:
    disk and its limb are fitted.
 2. **Take the moons out** that stand free of the planet.
 3. **Measure.** The two halves are compared at each size of detail (Fourier ring correlation, limit 0.143). That gives the power of the real
-   detail and of the noise. The blur comes from the limb, from how fast the detail fades, or from the seeing.
+   detail and of the noise. The blur comes from the limb, from how fast the detail fades, or from the seeing. At the limb a glow of haze is
+   fitted beside the blur (`disk.fit_limb`), so that it does not pass for blur.
 4. **Sharpen** with a Wiener filter: each size is brought back as far as the blur made it weak, and kept by the share of it that is real.
    The fitted disk is taken out before and put back with a clean edge, so no ring can grow there.
 5. **Take out the noise** that is left, layer by layer, colour noise more firmly than brightness noise.

@@ -71,6 +71,8 @@ class Blur:
     source: str = "assumed"  # "limb" | "detail" | "seeing" | "telescope" | "typed in" | "assumed"
     halo: float = 0.0  # so much of the light is spread wide (thin cloud, dew, dust), 0..1
     halo_px: float = 10.0  # over so many px (the sigma of a Gaussian)
+    halo_mix: tuple[tuple[float, float], ...] = ()  # a glow that is no Gaussian, as several of them: (share of `halo`, sigma
+    # in px) of each. Empty: all of it is spread over `halo_px`
 
     def otf(self, k: np.ndarray, channel: int = 0) -> np.ndarray:
         """How much contrast is left at |k| cycles per pixel."""
@@ -81,8 +83,14 @@ class Blur:
         if self.cutoff:
             out = out * aperture_otf(k / self.cutoff[min(channel, len(self.cutoff) - 1)], self.obstruction)
         if self.halo > 0:
-            out = out * ((1 - self.halo) + self.halo * np.exp(-2 * (math.pi * self.halo_px * k) ** 2)).astype(np.float32)
+            wide = sum(share * np.exp(-2 * (math.pi * px * k) ** 2) for share, px in self.halo_mix or ((1.0, self.halo_px),))
+            out = out * ((1 - self.halo) + self.halo * wide).astype(np.float32)
         return out
+
+    @property
+    def halo_reach(self) -> float:
+        """The sigma of the widest part of the halo, px (0 without one)."""
+        return max(px for _, px in self.halo_mix or ((1.0, self.halo_px),)) if self.halo > 0 else 0.0
 
     def with_seeing(self, seeing: float) -> Blur:
         return replace(self, seeing=max(0.0, seeing))
