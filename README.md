@@ -13,7 +13,8 @@ It is the next step after [Planetary Imager](https://github.com/sorenmik/planeta
 time of every frame, the scale, the direction of north, the seeing and the tiles of a mosaic from the imager's files, so there is
 nothing to type in. Recordings of FireCapture, SharpCap and other programs work too (SER, AVI, folders of FITS, TIFF or PNG).
 
-**In development. There is no release yet**, but it [runs from source](#from-source).
+**[⬇ Download](#installation)** for Windows, Linux and Linux on ARM. The first versions are betas: they work, and there is still a lot to
+improve.
 
 **[Installation](#installation)** · **[User guide](docs/user-guide.md)** ·
 **[How it works](docs/how-it-works.md)** · **[Test results](test-results/README.md)** ·
@@ -181,9 +182,23 @@ programs yet.
 
 ## Installation
 
-**There is nothing to download yet.** The first release will be on the
-[releases page](https://github.com/sorenmik/planetary_stacker/releases), for Windows 10 / 11, Linux (x64) and Linux on ARM, to unpack and
-start without Python.
+**[⬇ Download Planetary Stacker](https://github.com/sorenmik/planetary_stacker/releases)**: open the newest release and pick the file for
+your computer under *Assets*. There is nothing to install or build, and you do not need Python.
+
+| Your computer | File | Start it |
+|---|---|---|
+| **Windows** 10 / 11 | `planetary-stacker-<version>-windows-x64.zip` | Right-click the file → *Extract All*, then open `planetary-stacker.exe` in the new folder |
+| **Linux** (x64, Ubuntu 22.04 or newer) | `planetary-stacker-<version>-linux-x64.tar.gz` | `tar -xzf planetary-stacker-*.tar.gz`, then run `./planetary-stacker` in the new folder |
+| **Linux on ARM** (64-bit, Ubuntu 24.04 or newer, Raspberry Pi OS 13 *Trixie*) | `planetary-stacker-<version>-linux-arm64.tar.gz` | The same as Linux above. Not yet tried on a real Raspberry Pi |
+
+* Put the folder wherever you like. Settings are kept elsewhere ([where](#settings-and-privacy)), so a new version finds them, and an old
+  folder can be deleted.
+* Windows may say it *protected your PC*, because the program is not signed: *More info* → *Run anyway*.
+
+**No recordings yet?** Press **Try it with a simulated night** in the window, or run `planetary-stacker try FOLDER`.
+
+Something wrong, missing or confusing? **Report a problem**, at the bottom right of the window, or an
+[issue](https://github.com/sorenmik/planetary_stacker/issues).
 
 ### From source
 
@@ -197,11 +212,6 @@ python -m venv .venv
 pip install -e ".[gui,dev]"
 planetary-stacker             # the window; planetary-stacker --help lists the commands
 ```
-
-**No recordings yet?** Press **Try it with a simulated night** in the window, or run `planetary-stacker try FOLDER`.
-
-Something wrong, missing or confusing? **Report a problem**, at the bottom right of the window, or an
-[issue](https://github.com/sorenmik/planetary_stacker/issues).
 
 ### Settings and privacy
 

@@ -1,7 +1,7 @@
 # Changelog
 
-What is new in each release, newest first. Downloads will be on the
-[releases page](https://github.com/sorenmik/planetary_stacker/releases); there is none yet.
+What is new in each release, newest first. Downloads are on the
+[releases page](https://github.com/sorenmik/planetary_stacker/releases).
 
 Versions are `major.minor.patch` ([semantic versioning](https://semver.org)): a new minor version adds
 features, a new patch version only fixes bugs. Before 1.0.0 settings and file formats may still change
@@ -10,8 +10,12 @@ between minor versions. The program shows its version in the window title, write
 
 ## 0.1.0 — unreleased
 
-The first version, for Windows (x64), Linux (x64) and Linux on ARM64. In development; not yet compared with other programs on the
-same recordings.
+The first version, a beta, for Windows (x64), Linux (x64) and Linux on ARM64. Which file to take and how to start it is under
+[Installation](https://github.com/sorenmik/planetary_stacker#installation). The
+[user guide](https://github.com/sorenmik/planetary_stacker/blob/main/docs/user-guide.md) is in the program too.
+
+It is tested on simulated recordings and on some real ones. It has not been compared with other programs on the same recordings yet, and
+the search for impacts has not met a real one.
 
 **From a recording to a picture**
 
