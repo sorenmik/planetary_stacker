@@ -1,6 +1,8 @@
 """A possible impact in the window: the alert with its animation, the way to its frames, the settings, and the Batch tab."""
 import os
+import shutil
 import threading
+import types
 
 import numpy as np
 import pytest
@@ -183,3 +185,41 @@ def test_frames_beside_the_mark_are_not_called_crossed(app, window):
     assert set(range(15, 27)) <= set(lit) and not set(lit) & set(m.current.measured.crossed)
     wide = np.array([[b[2] - b[0], b[3] - b[1]] for b in lit.values()])
     assert np.allclose(wide, 16)  # (the mark goes with the planet, and keeps its size)
+
+
+def test_an_impact_of_a_folder_that_was_closed_is_told_in_the_log_only(app, window, night, tmp_path, monkeypatch):
+    from planetary_stacker.gui import backend
+    w, s, other, go, film = window, window.session, tmp_path / "another night", threading.Event(), backend.impact_film
+    shutil.copytree(night, other)
+    p = s.current
+    monkeypatch.setattr(backend, "impact_film", lambda *a: go.wait(30) and film(*a))
+    s.measure()
+    assert pump(app, 1, lambda: w._impact is not None)
+    w.open_paths([str(other)])
+    assert pump(app, 1, lambda: s.opened == [str(other)] and s.current is not None)
+    chosen, tab = s.current_key, w.tab
+    go.set()
+    assert pump(app, 1, lambda: f"impact in {p.path.name}: " in w.log.toPlainText()) and ready(app, w)
+    assert "until this program is closed" in w.log.toPlainText() and not w._impact.isVisible()
+
+    # the window that is open already does not lead to a recording of another folder
+    s.measure()
+    assert pump(app, 1, lambda: w._impact.isVisible() and ready(app, w)) and w._impact.work_b.isEnabled()
+    w.open_paths([str(night)])
+    assert pump(app, 1, lambda: s.opened == [str(night)] and ready(app, w)) and not w._impact.work_b.isEnabled()
+    now = s.current_key
+    w.show_impact_frames(chosen)
+    assert s.current_key == now and w.tab is tab
+    w.open_paths([str(other)])
+    assert pump(app, 1, lambda: s.opened == [str(other)] and ready(app, w)) and w._impact.work_b.isEnabled()
+
+
+def test_the_batch_of_a_closed_folder_says_where_the_animation_is(app, window, tmp_path):
+    from planetary_stacker.night.batch import Event
+    from planetary_stacker.night.plan import Piece
+    w, film = window, tmp_path / "2130-impact-213012.webp"
+    p = Piece("picture", "Jupiter 21:30", [types.SimpleNamespace(path=tmp_path / "2130.ser")], tmp_path, "2130", (),
+              files={"impact": film}, impacts=[event()])
+    w.session._night_event(Event("done", "Jupiter 21:30", p))
+    pump(app, 0.1)
+    assert f"in 2130.ser: {film}" in w.log.toPlainText() and w._impact is None

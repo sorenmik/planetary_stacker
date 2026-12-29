@@ -1272,6 +1272,8 @@ class Session(QObject):
         if e.kind != "start":
             for line in str(e).splitlines():
                 self.told.emit(line if e.kind not in ("failed", "left out") else "⚠ " + line)
+            for f in p.flashes if e.kind == "done" and p is not None and one is None else ():  # (another folder is open now)
+                self.told.emit(f"The animation of the possible impact in {p.sources[0].path.name}: {f}")
         self.plan_changed.emit()
 
     # -- saving ------------------------------------------------------------------------------------------

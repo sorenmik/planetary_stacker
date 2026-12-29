@@ -895,6 +895,8 @@ class MainWindow(QMainWindow):
     def show_impact_frames(self, key: str) -> None:
         """The frames around the possible impacts of this recording, on the Quality tab. It is measured first if need be."""
         s = self.session
+        if key not in s.pieces:  # (its folder is not open any more)
+            return
         if s.current_key != key:
             s.show(key)
         self.show_tab(self.quality)

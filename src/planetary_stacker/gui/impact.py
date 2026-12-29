@@ -35,6 +35,7 @@ class ImpactWindow(Viewer):
         self.head.linkActivated.connect(lambda _: self.win.show_help(GUIDE))
         self.layout().insertWidget(0, self.head)
         self.work_b.setText("Show the frames")
+        win.session.night_changed.connect(self._can_show)
 
     def tell(self, p: Piece, events: Sequence[dict], again: bool = False) -> None:
         """Makes the animations that are not there yet, then comes up. again: also when it was told before (the user asks)."""
@@ -48,6 +49,8 @@ class ImpactWindow(Viewer):
             self._scratch = tempfile.TemporaryDirectory(prefix="impact", ignore_cleanup_errors=True)
         s = self.win.session
         path, folder, scratch = p.path, backend.results_folder(p.path, s.settings, s.night), Path(self._scratch.name)
+        if p.key not in s.pieces and p.project is not None:  # (its folder is closed: the night is another one now)
+            folder = p.project.parent
 
         def make(job) -> list[Path]:
             n = len(new)
@@ -55,6 +58,12 @@ class ImpactWindow(Viewer):
                     for k, e in enumerate(new)]
 
         def made(files: list[Path]) -> None:
+            if p.key not in s.pieces:  # (another folder was opened meanwhile: the window would come up over something else)
+                self._told -= {(p.key, e["frame"] // 100) for e in new}  # (it does so when its folder is open again)
+                for f in files:
+                    kept = "" if f.parent == folder else " (until this program is closed)"
+                    self.win.log_line(f"The animation of the possible impact in {path.name}: {f}{kept}")
+                return
             for f, e in zip(files, new):
                 self.of[str(f)] = p.key, e
             items = [(f, "possible impact") for f in self.of]
@@ -76,15 +85,23 @@ class ImpactWindow(Viewer):
 
     def _load(self) -> None:
         super()._load()
-        key, e = self.of[str(self.file())]
+        _, e = self.of[str(self.file())]
         self.setWindowTitle(f"Possible impact · {self.file().name}")
         self.head.setText(
             f"<b>{html.escape(backend.impact_text(e))}.</b><br>It may be an impact, or a satellite that flashed in the sunlight. "
             "The curve below the picture shows how bright the marked place was. "
             f"<a href='guide' style='color:{theme.ORANGE_HI}'>What to do now</a>")
         self.work_b.setText("Show the frames")
-        self.work_b.setEnabled(key in self.win.session.pieces)
-        tip(self.work_b, "Go through the frames around the flash on the Quality tab, with the place marked.")
+        self._can_show()
+
+    def _can_show(self) -> None:
+        """The frames can be looked at while the folder of the recording is open."""
+        if self.at < 0:
+            return
+        there = self.of[str(self.file())][0] in self.win.session.pieces
+        self.work_b.setEnabled(there)
+        tip(self.work_b, "Go through the frames around the flash on the Quality tab, with the place marked." if there else
+            "The folder with this recording is not open any more. Open it again to look at the frames.")
 
     def _film_picture(self, i: int) -> None:
         super()._film_picture(i)

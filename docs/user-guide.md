@@ -754,7 +754,8 @@ When it finds one, a window comes up by itself. It says when it happened and whe
 once at the real speed, then three times slower. Four short lines point at the place, and the curve below the picture shows how
 bright it was. **Show the frames** leads to the frames on the **Quality** tab, with the place marked. The same is said there
 under **Recording details**, in the notes of the picture, in the log and in the night report. When the results are saved, the
-animation is saved beside them. On the **Batch** tab it has a small flash as its icon.
+animation is saved beside them. On the **Batch** tab it has a small flash as its icon. If another folder was opened meanwhile,
+no window comes up: the log says it, and where the animation is.
 
 **It is only a possible impact.** A satellite that flashes in the sunlight while it seems to stand in front of the planet can look
 just the same. What to do now:
