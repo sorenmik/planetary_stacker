@@ -299,9 +299,14 @@ def test_what_cannot_be_turned_is_faded_or_held(night):
         assert [len(m) for m in f.made_from] == [1] * 5
 
 
-def test_sunspots_are_held_still():
+@pytest.mark.parametrize("assumed", [False, True])
+def test_sunspots_are_held_still(assumed):
     from planetary_stacker.sun.trial import make_series
     trial = make_series(count=3, hours=3, size=400, radius=140, field_deg=20)
+    if assumed:  # (nobody told the imager how the field turned: it wrote 0 for all of them)
+        for s in trial.stacks:
+            s.meta.pop("north_deg", None)
+            s.meta.put("north_deg", 0.0, "assumed")
     given = [(s, Picture(s.image, FinishSettings(gamma=1.0))) for s in trial.stacks]
     with make_frames(given, AnimationSettings(between=1)) as f:
         assert f.info["object"] == "sun" and any("held still" in n for n in f.notes)
@@ -411,6 +416,10 @@ def test_north_that_is_not_known_changes_no_other_picture(known):
         x.info["outline"] = {"north_known": i in known, "mirrored_known": i in known}
         if i not in known:
             x.outline = replace(x.outline, pole_deg=(x.outline.pole_deg + 180 * (i % 2)) % 360, mirrored=False)
+    for x in (s[i] for i in known[:1]):  # (typed in, where the imager had only assumed it)
+        del x.info["outline"]
+        x.meta.put("north_from", "assumed", "imager")
+        x.meta.put("north_deg", x.meta.get_value("north_deg"), "typed in")
     with make_frames([plain(x) for x in s], AnimationSettings(between=0, steady=False)) as f:
         got, notes = [sh.view.outline for sh in f._painter.shots], " ".join(f.notes)
     if known:

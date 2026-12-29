@@ -86,8 +86,13 @@ def test_the_picture_says_how_it_is_turned():
     assert (s.pole, s.north, s.mirrored, s.sure) == (None, 12.0, True, True)
     s = backend.sky_of("jupiter", T, m, settings(), typed={"north_deg": 90.0, "mirrored": False})
     assert (s.north, s.mirrored, s.sure) == (90.0, False, True)
-    s = backend.sky_of("jupiter", T, known(north_deg=12.0, north_from="assumed"), settings())
+    m = known(north_from="assumed")
+    m.put("north_deg", 12.0, "assumed")
+    s = backend.sky_of("jupiter", T, m, settings())
     assert s.north == 0.0 and not s.sure and "north up" in s.turned
+    m.put("north_deg", 90.0, "typed in")  # (a saved stack in which it was typed)
+    s = backend.sky_of("jupiter", T, m, settings())
+    assert s.north == 90.0 and s.sure
 
 
 def test_nothing_is_drawn_for_a_time_that_nobody_knows():

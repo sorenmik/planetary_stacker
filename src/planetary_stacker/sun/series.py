@@ -167,7 +167,7 @@ def _by_the_disk(stacks, looks, circles, time, timed, order, ref, out: Series, j
     c0 = circles[ref]
     days = (time - time[ref]) / 86400 if timed else np.zeros(n)
     mirrored = bool(stacks[ref].meta.get_value("mirrored"))
-    north = [s.meta.get_value("north_deg") if s.meta.source("north_deg") not in (None, "assumed") else None for s in stacks]
+    north = [s.meta.known("north_deg") for s in stacks]
     # how far each picture is turned against the steady one: told, or seen on the disk
     turns = np.zeros(n)
     if all(v is not None for v in north):

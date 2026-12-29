@@ -82,6 +82,12 @@ class Meta(dict):
         v = self.get(name)
         return None if v is None else v.source
 
+    def known(self, name: str) -> Any:
+        """The value, or None when there is none or it is only assumed. (Ask this about north, not north_from: that says what the
+        imager knew, and the user may have typed north in since.)"""
+        v = self.get(name)
+        return None if v is None or v.source == "assumed" else v.value
+
     def to_json(self) -> dict:
         return {k: [v.value, v.source] for k, v in self.items()}
 

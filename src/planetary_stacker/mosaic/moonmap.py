@@ -154,9 +154,8 @@ class OnMap:
 def orientation(meta, scale: float) -> tuple[np.ndarray, bool]:
     """(px -> sky arcsec, is it known?) from north_deg and mirrored."""
     from planetary_imager.control.field import manual_px_to_sky
-    deg = meta.get_value("north_deg")
-    known = deg is not None and meta.get_value("north_from") != "assumed"
-    return manual_px_to_sky(float(deg or 0.0), bool(meta.get_value("mirrored", False))) * scale, known
+    px_to_sky = manual_px_to_sky(float(meta.get_value("north_deg", 0.0)), bool(meta.get_value("mirrored", False)))
+    return px_to_sky * scale, meta.known("north_deg") is not None
 
 
 def straighten(tiles, looks: Sequence[Look], placing: Placing, maps, job: Job | None = None) -> OnMap:

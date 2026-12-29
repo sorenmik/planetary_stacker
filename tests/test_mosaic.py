@@ -351,8 +351,9 @@ def test_north_up_is_written_down(moon):
     t = make_trial(moon, 620, 440, turn_deg=0.0)
     tiles = t.tiles[3:6]
     for s in tiles:
-        s.meta.put("north_deg", 90.0, "measured")
-        s.meta.put("mirrored", True, "file")
+        s.meta.put("north_from", "assumed", "imager")  # (nobody had told the imager: then it was typed in)
+        s.meta.put("north_deg", 90.0, "typed in")
+        s.meta.put("mirrored", True, "typed in")
     m = make.join(tiles, None, make.MosaicOptions(on_map=False, workers=4, north_up=True))
     assert m.stack.meta.get_value("mirrored") is False and m.stack.meta.get_value("north_deg") == 0.0
     # north was to the right and east down: the tile's lower right corner is now in the upper left

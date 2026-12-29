@@ -321,6 +321,16 @@ def test_colour_in_blocks():
     assert p.image.shape == (900, 800, 3) and np.isfinite(p.image).all()
 
 
+def test_north_that_was_typed_in_is_known_on_the_map():
+    m = Meta()
+    m.put("north_from", "assumed", "imager")
+    m.put("north_deg", 0.0, "assumed")
+    assert not moonmap.orientation(m, 0.5)[1]
+    m.put("north_deg", 90.0, "typed in")
+    px_to_sky, known = moonmap.orientation(m, 0.5)
+    assert known and np.allclose(px_to_sky @ (1.0, 0.0), (0.0, 0.5))  # (a px to the right is half an arcsec north)
+
+
 def test_north_up_turns_the_map_too(monkeypatch):
     """Names and grid must lie on their craters after the mosaic was turned north up (and mirrored back)."""
     import math

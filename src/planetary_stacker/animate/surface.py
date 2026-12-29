@@ -75,8 +75,7 @@ class _Stacks(Sequence):
         if self.body:
             m.put("object", self.body, "measured")
         for k in ("north_deg", "mirrored"):  # where the Sun's axis lies
-            if self.metas[i].get_value(k) is not None:
-                m.put(k, self.metas[i].get_value(k), "measured")
+            m.put(k, self.metas[i].known(k), "measured")
         return Stack(img, img, img, np.ones(sh.shape, np.float32), time=sh.time, scale=sh.scale, meta=m, surface=True)
 
 

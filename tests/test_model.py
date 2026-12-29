@@ -16,6 +16,15 @@ def test_a_better_source_wins_and_a_worse_one_does_not():
     assert m.get_value("scale") == 0.3 and m.get_value("nothing", 7) == 7
 
 
+def test_what_is_only_assumed_is_not_known():
+    m = Meta()
+    m.put("north_from", "assumed", "imager")
+    m.put("north_deg", 0.0, "assumed")
+    assert m.known("north_deg") is None and m.known("nothing") is None and m.get_value("north_deg") == 0.0
+    m.put("north_deg", 0.0, "typed in")
+    assert m.known("north_deg") == 0.0
+
+
 def test_a_stack_comes_back_as_it_was(tmp_path):
     rng = np.random.default_rng(1)
     a, b = (rng.random((20, 30, 3), np.float32) for _ in range(2))

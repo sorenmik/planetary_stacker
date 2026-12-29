@@ -377,8 +377,8 @@ def _north_up(placing: Placing, tiles, frame, notes: list[str]) -> np.ndarray | 
         north, east = inv @ (0.0, 1.0), inv @ (1.0, 0.0)
     else:
         ref = tiles[placing.ref].meta
-        deg = ref.get_value("north_deg")
-        if deg is None or ref.get_value("north_from") == "assumed":
+        deg = ref.known("north_deg")
+        if deg is None:
             notes.append("Which way is north is not known, so the mosaic lies as the camera saw it.")
             return None
         a = math.radians(deg)

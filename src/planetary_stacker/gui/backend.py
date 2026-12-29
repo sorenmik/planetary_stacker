@@ -895,8 +895,8 @@ def sky_of(object_key: str | None, time: float | None, meta: Meta, settings, out
         m = np.asarray(moon["px_to_sky"], float)
         return Sky(object_key, time, None, round(north_angle_of(m), 1), bool(is_mirrored(m)),
                    "Turned as the picture is: its place was found on the Moon's map.", True, **more)
-    north, mirrored = typed.get("north_deg", g("north_deg")), typed.get("mirrored", g("mirrored"))
-    known = north is not None and ("north_deg" in typed or g("north_from") != "assumed")
+    north, mirrored = typed.get("north_deg", meta.known("north_deg")), typed.get("mirrored", g("mirrored"))
+    known = north is not None
     return Sky(object_key, time, None, float(north) if known else 0.0, bool(mirrored),
                TURNED if known else "Drawn with north up: which way north is on the picture is not known.", known, **more)
 

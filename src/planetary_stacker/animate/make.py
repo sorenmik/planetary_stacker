@@ -475,7 +475,7 @@ def _first_look(item: Item, number: int) -> _First:
     told = st.info.get("outline") or {}
     known = bool(told.get("north_known")) and bool(told.get("mirrored_known"))
     if "north_known" not in told:
-        known = st.meta.get_value("north_deg") is not None and st.meta.get_value("north_from") != "assumed"
+        known = st.meta.known("north_deg") is not None
     planet = st.outline is not None and st.time is not None and body not in (None, *SURFACES)
     view = PlanetView.for_time(body, st.time, st.outline) if planet else None
     who = " · ".join(str(v) for v in (st.meta.get_value("telescope"), st.meta.get_value("camera")) if v)

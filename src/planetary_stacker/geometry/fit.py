@@ -322,11 +322,10 @@ def _from_meta(stack: Stack | None, scale, north_deg, mirrored) -> tuple[float |
             scale = scale / stack.settings.enlarge
         if stack.scale is not None:
             scale = stack.scale
-        # (each by its own source: north_from says what the imager knew, and the user may have typed in one of them since)
-        if north_deg is None and m.source("north_deg") not in (None, "assumed"):
+        if north_deg is None and m.known("north_deg") is not None:
             a, b = m.get_value("north_deg"), m.get_value("north_end_deg")
             north_deg = a if b is None else a + 0.5 * ((b - a + 180.0) % 360.0 - 180.0)  # the middle of the recording
-        if mirrored is None and m.source("mirrored") not in (None, "assumed"):
+        if mirrored is None and m.known("mirrored") is not None:
             mirrored = bool(m.get_value("mirrored"))
     return scale, north_deg, mirrored
 
