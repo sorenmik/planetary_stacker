@@ -192,7 +192,7 @@ def evened(stack: Stack, settings: SunSettings | None = None, job: Job | None = 
     if s.rings:
         job.step(0.35, "Looking for Newton's rings")
         flat = img / np.maximum(base, 1e-6)
-        found = light.rings(flat, inside)
+        found = light.rings(flat, inside, c)
         if found is not None:
             take = 1 / np.clip(1 + found.pattern, 0.7, 1.3)
             img, a, b = img * take, a * take, b * take

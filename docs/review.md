@@ -17,7 +17,7 @@ with a test that fails without it. *Left*: it stays as it is, and the reason is 
 | W: using the window | 28 | 28 |
 | B: batch, command line, release | 25 | 25 |
 | C: measuring and stacking | 17 | 17 |
-| F: sharpening, colour, the Sun | 22 | 21 |
+| F: sharpening, colour, the Sun | 22 | 22 |
 | A: animations and mosaics | 23 | 23 |
 | G: geometry, recordings and files | 16 | 16 |
 | V: the window's code | 24 | 24 |
@@ -110,7 +110,7 @@ with a test that fails without it. *Left*: it stays as it is, and the reason is 
 | F19 | Low | A stack from a newer version of the program with an unknown colour for the Sun cannot be finished | done |
 | F20 | Low | A test points to a document that does not exist | done |
 | F21 | Low | Functions for the Sun that only tests use | done |
-| F22 | Medium | Newton's rings are "found" on simulated Suns that have none | open |
+| F22 | Medium | Newton's rings are "found" on simulated Suns that have none | done |
 
 ## V: the window's code
 

@@ -11,7 +11,7 @@ import pytest
 from planetary_stacker.finish import together
 from planetary_stacker.model import Meta, Picture
 from planetary_stacker.sun import light
-from planetary_stacker.sun.finish import COLOURS, SunSettings, _low, false_colour, finish_sun, is_sun_halpha, prepare
+from planetary_stacker.sun.finish import COLOURS, SunSettings, _low, evened, false_colour, finish_sun, is_sun_halpha, prepare
 from planetary_stacker.sun.limb import find_circle
 from planetary_stacker.sun.rotation import Axis
 from planetary_stacker.sun.trial import SunView, draw, newton, stack_of, surface
@@ -80,6 +80,14 @@ def test_newtons_rings_go_and_the_sun_stays(sun, period, height, left):
     assert 1 - (f * found.pattern[inside]).sum() / (f * f).sum() < left
     changed = (clean * r / (1 + found.pattern) - clean)[inside].std()
     assert changed < 0.45 * f.std()
+
+
+def test_detail_crowded_toward_the_limb_is_not_taken_for_rings():
+    # beside the limb the grain of the surface is narrow in one direction, and the search took it for stripes
+    clean = draw(surface(7, 1400, halpha=False), _view(300, 1100, 800), (600, 640), halpha=False)
+    assert evened(stack_of(clean, halpha=False)).rings is None
+    found = evened(stack_of(clean, halpha=False, rings=(12.0, 0.03))).rings
+    assert found is not None and found.share > 0.8
 
 
 def test_disk_and_prominences_in_one_picture(whole):

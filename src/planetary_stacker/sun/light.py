@@ -4,7 +4,8 @@ and to the camera (Newton's rings) told apart.
 * `profile`: how the brightness falls from the middle to the limb: the usual value on each circle.
 * `uneven`: what is left over and is not the same all around: slow changes only, so that no real structure can get into it.
 * `rings`: Newton's rings, light and dark stripes from reflections in front of the sensor. They are regular over a large area,
-  which nothing on the Sun is: only a pattern of one size and direction that goes on from place to place is taken out.
+  which nothing on the Sun is: only a pattern of one size and direction that goes on from place to place is taken out. Toward
+  the limb the Sun's own detail is seen from the side and crowded in one direction; that is reckoned with.
 """
 from __future__ import annotations
 
@@ -172,9 +173,29 @@ class Rings:
     share: float  # of the disk
 
 
-def rings(flat: np.ndarray, inside: np.ndarray, size: int = 192, least: float = 12.0, most: float = 0.12) -> Rings | None:
-    """flat: the Sun divided by its usual brightness (about 1); inside: where it is the Sun, well inside the limb. None: no
-    regular pattern.
+def _crowded(p: np.ndarray, ky: np.ndarray, kx: np.ndarray, middle: tuple[float, float], circle: Circle) -> np.ndarray | float:
+    """What is usual at each place of a window's spectrum p if the detail has no direction on the Sun itself: there a pattern
+    that is seen from the side is as much wider as it looks narrower. middle: of the window (y, x)."""
+    dy, dx = middle[0] - circle.cy, middle[1] - circle.cx
+    d = math.hypot(dy, dx) / circle.radius
+    if d < 0.4:  # (hardly any difference)
+        return 0.0
+    outward = (ky * dy + kx * dx) / (d * circle.radius)
+    on_sun = np.sqrt(np.maximum(ky**2 + kx**2 - (outward * min(d, 0.95)) ** 2, 0))
+    ring = np.rint(on_sun).astype(int).ravel()
+    order = np.lexsort((p.ravel(), ring))
+    ends = np.searchsorted(ring[order], np.arange(ring.max() + 2))
+    many, v = np.diff(ends), p.ravel()[order]
+    med = np.where(many > 0, (v[np.minimum(ends[:-1] + (many - 1) // 2, len(v) - 1)]
+                              + v[np.minimum(ends[:-1] + many // 2, len(v) - 1)]) / 2 * 1.44, 0)
+    med[0] = 0
+    return np.interp(on_sun, np.arange(len(med)), np.convolve(np.pad(med, 1, mode="edge"), [0.25, 0.5, 0.25], "valid"))
+
+
+def rings(flat: np.ndarray, inside: np.ndarray, circle: Circle | None = None, size: int = 192, least: float = 12.0,
+          most: float = 0.12) -> Rings | None:
+    """flat: the Sun divided by its usual brightness (about 1); inside: where it is the Sun, well inside the limb; circle: the
+    limb, when it is known. None: no regular pattern.
 
     The picture is looked at in overlapping windows. In each the strongest regular stripes are looked for: a peak in the
     spectrum that stands `least` times (power) above what the Sun has at that size of detail in all other directions. They are
@@ -221,7 +242,10 @@ def rings(flat: np.ndarray, inside: np.ndarray, size: int = 192, least: float = 
         med = np.convolve(np.pad(med, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")
         usual = np.interp(kr, np.arange(len(med)), med)
         soft = cv2.blur(p.astype(np.float32), (2, 2))
-        q = np.where(zone, soft / np.maximum(usual, 1e-12), 0)
+        both = usual
+        if circle is not None:
+            both = np.maximum(usual, _crowded(p, ky, kx, (y + size / 2, x + size / 2), circle))
+        q = np.where(zone, soft / np.maximum(both, 1e-12), 0)
         i = np.unravel_index(int(np.argmax(q)), q.shape)
         return (f, usual), np.array([ky[i[0], 0], kx[0, i[1]]]), float(q[i])
 
