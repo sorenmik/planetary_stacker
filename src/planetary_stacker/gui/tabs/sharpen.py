@@ -155,7 +155,8 @@ class SharpenTab(Tab):
         self.trained = check("Trained noise remover",
                              "A small neural network decides how much of each layer is noise, place by place, instead of the "
                              "usual formula. It has learned from simulated planets. It can only take away, never add, and the "
-                             "saved picture says that it was used. Works with Auto.", False,
+                             "saved picture says that it was used. Works with Auto. It is slower: on a very large mosaic it "
+                             "can take minutes.", False,
                              lambda on: self.session.change("Trained noise remover", finish={"trained_noise": on}))
         c.add(self.trained)
 

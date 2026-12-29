@@ -289,7 +289,8 @@ joined without the map.
 * **Layers**: six sizes of **Detail**, the finest first. **Amount** lifts it, **Denoise** takes noise out of it. With
   **Linked** each layer works on what the finer ones have made. **Denoise all** changes all of them together. **Trained
   noise remover** is off. It lets a [small network](how-it-works.md#12-the-two-trained-networks) say how much of each layer is
-  noise. It can only take away, and the saved picture says that it was used.
+  noise. It can only take away, and the saved picture says that it was used. It is slower than the usual way: on a very large
+  mosaic it can take minutes.
 * **Limb and moons**: **Prevent ringing at the limb** keeps the planet's edge clean. Leave it on for planets. **Clean moons
   beside the planet** finishes each moon by itself, as a disk of its known size. It is there when the picture has such a moon.
   The moon's edge is then worked out and not seen, and the picture's notes say so. Switched off, the moons are sharpened like

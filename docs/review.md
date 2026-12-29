@@ -15,7 +15,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W: using the window | 28 | 28 |
 | B: batch, command line, release | 25 | 24 |
 | C: measuring and stacking | 17 | 16 |
-| F: sharpening, colour, the Sun | 22 | 20 |
+| F: sharpening, colour, the Sun | 22 | 21 |
 | A: animations and mosaics | 23 | 23 |
 | G: geometry, recordings and files | 16 | 14 |
 | V: the window's code | 24 | 22 |
@@ -104,7 +104,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F15 | Low | For an object without a recipe of its own, one that was saved for another telescope and camera can be chosen | done |
 | F16 | Low | Leftovers: a class that nothing uses, and a reference to a document that is gone | done |
 | F17 | Low | With the method **Layers only**, Sharpness and Blur can be moved although they change nothing | done |
-| F18 | Low | The trained noise remover does nothing on a very large mosaic, and nobody says so | open |
+| F18 | Low | The trained noise remover does nothing on a very large mosaic, and nobody says so | done |
 | F19 | Low | A stack from a newer version of the program with an unknown colour for the Sun cannot be finished | done |
 | F20 | Low | A test points to a document that does not exist | done |
 | F21 | Low | Functions for the Sun that only tests use | done |

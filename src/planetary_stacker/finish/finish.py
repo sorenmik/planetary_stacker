@@ -570,12 +570,15 @@ class Finisher:
         return parts["x"] + (out - parts["x"]) * parts["sky"]
 
     @staticmethod
-    def _denoised_by_net(parts: dict, sh: dict, bal: np.ndarray, p: dict, amount: float) -> np.ndarray:
-        """The same by the trained remover: another number for how much of a layer stays at each place."""
+    def _denoised_by_net(parts: dict, sh: dict, bal: np.ndarray, p: dict, amount: float, whole: dict | None = None) -> np.ndarray:
+        """The same by the trained remover: another number for how much of a layer stays at each place. whole: see
+        `trained_noise.clean`; it stays in `sh` for the blocks of a large picture."""
+        if whole is None:
+            whole = sh["whole"] = {}
         x, sky, n = parts["x"], parts["sky"], sh["noise"] * bal
         nc = p["nc"]
         out = trained_noise.clean(x, n if sky is None else n * sky, amount, sh["blurs"][min(1, nc - 1)].fwhm(min(1, nc - 1)),
-                                  p["detail"].detail_px, bool(p["surface"]))
+                                  p["detail"].detail_px, bool(p["surface"]), whole=whole)
         return out if sky is None else x + (out - x) * sky
 
     # ------------------------------------------------------------------ all of it

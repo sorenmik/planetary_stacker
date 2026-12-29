@@ -302,6 +302,18 @@ def test_taking_out_noise_does_the_same_in_blocks(halves, auto):
     assert _apart(whole, blocks) < (0.2 if halves else 0.35) * _apart(whole, 0 * whole)
 
 
+@pytest.mark.parametrize("colour", [False, True])
+def test_the_trained_noise_remover_does_the_same_in_blocks(colour):
+    # the usual one did its work there, and nobody said so
+    from planetary_stacker.finish.finish import finish
+    stack = _noisy(moon_picture(1700)[300:800, 700:1200], colour)
+    s = FinishSettings(trained_noise=True, white=0.8)
+    whole, blocks = finish(stack, s), finish_large(stack, s, block=250)
+    usual = finish_large(stack, replace(s, trained_noise=False), block=250)
+    assert blocks.settings.trained_noise and not usual.settings.trained_noise
+    assert _apart(whole.image, blocks.image) < 0.1 * _apart(usual.image, blocks.image)
+
+
 def test_stopped_while_the_large_picture_is_measured(big):
     from planetary_stacker.jobs import Job, Stopped
     seen = []

@@ -47,10 +47,11 @@ def powers(layers: list[np.ndarray]) -> list[np.ndarray]:
 
 
 def describe(layers: list[np.ndarray], power: list[np.ndarray], quiet: list[np.ndarray], level: int, blur_px: float,
-             detail_px: float, bright: np.ndarray | None = None, surface: bool = False) -> np.ndarray:
+             detail_px: float, bright: np.ndarray | None = None, surface: bool = False, whole: float | None = None) -> np.ndarray:
     """What the network is told about each place of one layer (one colour): (height, width, FEATURES), on the smaller grid of
     `step_of`. layers: those of the picture, finest first; power: their local strength (`powers`), quiet: that of the noise's
-    layers. bright: the same number 0 of the brightness, when this is a layer of the colours. surface: a piece of the Moon."""
+    layers. bright: the same number 0 of the brightness, when this is a layer of the colours. surface: a piece of the Moon.
+    whole: the number before the last, when this is only a block of the picture."""
     lay, step = layers[level], step_of(level)
     size = 2.0 ** level
     square = lay * lay
@@ -70,7 +71,8 @@ def describe(layers: list[np.ndarray], power: list[np.ndarray], quiet: list[np.n
     same = np.ones_like(out[0])
     out += [same * math.log(size / max(blur_px, 0.3)), same * math.log(size / max(detail_px, 0.5)), same * level,
             same * (0.0 if bright is None else 1.0), out[0] if bright is None else bright]
-    whole = float(np.mean(out[0][out[0] > 0.7])) if (out[0] > 0.7).any() else 0.7
+    if whole is None:
+        whole = float(np.mean(out[0][out[0] > 0.7])) if (out[0] > 0.7).any() else 0.7
     out += [same * whole, same * float(surface)]
     return np.dstack(out)
 
@@ -110,9 +112,10 @@ def net() -> Net | None:
 
 
 def clean(x: np.ndarray, noise: np.ndarray, amount: float, blur_px: float, detail_px: float, surface: bool = False,
-          use: Net | None = None) -> np.ndarray:
+          use: Net | None = None, whole: dict | None = None) -> np.ndarray:
     """x: the sharpened picture (h, w) or (h, w, 3), linear and balanced; noise: the noise alone, treated in the same way.
-    amount 1: as learned; 0: nothing is taken out; 2: twice (the kept part squared)."""
+    amount 1: as learned; 0: nothing is taken out; 2: twice (the kept part squared). whole: what the network is told about
+    each layer as a whole. An empty one is filled in; given for the blocks of a large picture, it makes them all alike."""
     use = use or net()
     if amount <= 0 or use is None:
         return x
@@ -123,14 +126,16 @@ def clean(x: np.ndarray, noise: np.ndarray, amount: float, blur_px: float, detai
     elif x.ndim == 3:
         parts = [(x[..., 0], noise[..., 0])]
     bright: dict[int, np.ndarray] = {}
+    whole = {} if whole is None else whole
 
-    def one(v: np.ndarray, n: np.ndarray, first: bool) -> np.ndarray:
+    def one(v: np.ndarray, n: np.ndarray, part: int) -> np.ndarray:
         lay, rest = wavelets.split(np.ascontiguousarray(v), LAYERS)
         power, quiet = powers(lay), powers(wavelets.split(np.ascontiguousarray(n), LAYERS)[0])
         out = rest.copy()
         for j in range(LAYERS):
-            f = describe(lay, power, quiet, j, blur_px, detail_px, None if first else bright[j], surface)
-            if first:
+            f = describe(lay, power, quiet, j, blur_px, detail_px, bright[j] if part else None, surface, whole.get((part, j)))
+            whole[part, j] = float(f[0, 0, -2])
+            if not part:
                 bright[j] = f[..., 0]
             keep = use(f)
             if amount != 1:
@@ -139,7 +144,7 @@ def clean(x: np.ndarray, noise: np.ndarray, amount: float, blur_px: float, detai
                 keep = cv2.resize(keep, (v.shape[1], v.shape[0]), interpolation=cv2.INTER_LINEAR)
             out += lay[j] * np.clip(keep, 0, 1)
         return out
-    lum = one(*parts[0], True)
+    lum = one(*parts[0], 0)
     if len(parts) == 1:
         return lum.reshape(x.shape)
-    return np.dstack([lum + v for v in together([partial(one, *v, False) for v in parts[1:]])])
+    return np.dstack([lum + v for v in together([partial(one, *v, k) for k, v in enumerate(parts[1:], 1)])])

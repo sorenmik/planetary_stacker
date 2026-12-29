@@ -260,9 +260,12 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
                                for c in range(nc)])
         else:
             sharp = sharpened(by_filter)
-        parts = one._layers_for_noise({"sharp": sharp, "noise": by_filter(noise), "blurs": blurs}, balance,
-                                      {**p, "has_sky": False, "level": level})
-        found = one._denoised(parts, float(s.denoise))
+        block_sh, block_p = {"sharp": sharp, "noise": by_filter(noise), "blurs": blurs}, {**p, "has_sky": False, "level": level}
+        parts = one._layers_for_noise(block_sh, balance, block_p)
+        if used.trained_noise:
+            found = one._denoised_by_net(parts, block_sh, balance, block_p, float(s.denoise), sh["whole"])
+        else:
+            found = one._denoised(parts, float(s.denoise))
         return found if auto else x + part * (found - by_layers(begin))
 
     shape = (h, w) if nc == 1 else (h, w, nc)
@@ -357,8 +360,7 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
     if s.terminator > 0 and stack.meta.get_value("object") == "moon":
         from .lunar_light import LunarLight, lunar_light
         lunar_light(out, LunarLight(lift=float(s.terminator)), out)
-    used = replace(used, black=float(s.black) if s.black is not None else float(black.mean()), white=white, gamma=gamma,
-                   trained_noise=False)  # (here the usual remover does it)
+    used = replace(used, black=float(s.black) if s.black is not None else float(black.mean()), white=white, gamma=gamma)
     info = {**info, "in_blocks": len(todo), "measured_on": [piece[1].start, piece[0].start, piece[1].stop, piece[0].stop],
             "black": [float(v) for v in black]}
     job.step(1.0)
