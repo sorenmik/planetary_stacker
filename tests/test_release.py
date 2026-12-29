@@ -228,6 +228,17 @@ def test_the_changelogs_text_of_one_version(repo):
     assert _sh(folder, "release_notes 0.2").stdout.strip() == ""
 
 
+def test_the_release_page_gets_no_line_breaks_inside_a_sentence(repo):
+    """GitHub shows every line break of a release's text; the changelog is wrapped."""
+    folder, _ = repo
+    text = ("# Changelog\n\n## 0.3.0 — unreleased\n\nThe third\nversion.\n\n**New**\n\n* **One** that is\n  long.\n* Two\n  - below\n    it\n\n"
+            "1. First\n2. Second\n\n| a | b |\n|---|---|\n| c | d |\n\n```\nas\n  it is\n```\n\n## 0.2.0 — 2027-01-01\n\nOld.\n")
+    (folder / "CHANGELOG.md").write_text(text, encoding="utf-8")
+    assert _sh(folder, "release_notes 0.3.0").stdout.strip("\n") == (
+        "The third version.\n\n**New**\n\n* **One** that is long.\n* Two\n  - below it\n\n1. First\n2. Second\n\n"
+        "| a | b |\n|---|---|\n| c | d |\n\n```\nas\n  it is\n```")
+
+
 def test_a_release_only_as_the_repositorys_owner(repo):
     """The computer's Git may be set to another account."""
     folder, git = repo

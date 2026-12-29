@@ -97,10 +97,18 @@ app_version() {
 }
 
 # The text of a version's section in CHANGELOG.md: release_notes 0.2.0
+# Every paragraph and every point of a list on one line: on the page of a release GitHub breaks a line wherever the text does.
 release_notes() {
     awk -v v="## $1" '{ sub(/\r$/, "") }
         index($0, v) == 1 && (length($0) == length(v) || substr($0, length(v) + 1, 1) == " ") { f = 1; next }
-        f && /^## / { exit } f' "$REPO_ROOT/CHANGELOG.md"
+        f && /^## / { exit } f' "$REPO_ROOT/CHANGELOG.md" |
+    awk 'function out() { if (n) print text; n = 0 }
+        /^[ \t]*```/ { out(); print; code = !code; next }
+        code { print; next }
+        /^[ \t]*$/ { out(); print; next }
+        n && !/^[ \t]*([*+-] |[0-9]+\. |#|\||>)/ { sub(/^[ \t]+/, ""); text = text " " $0; next }
+        { out(); text = $0; n = 1 }
+        END { out() }'
 }
 
 # The GitHub account the repository belongs to: the only one that commits and releases here
