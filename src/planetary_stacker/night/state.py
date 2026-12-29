@@ -19,7 +19,7 @@ from ..files import put
 from ..io import singles
 from ..long import derotated_in, turned
 from ..model import FinishSettings, StackSettings
-from ..pipeline import KEEP
+from ..pipeline import ENDS, KEEP
 from .items import DARK, FLAT
 from .plan import PIECES, WORK, Piece, Plan, recipe_of, stacking_of
 
@@ -204,6 +204,11 @@ class State:
     def _adopt(self, w: dict) -> None:
         """The work was killed after its last file was written and before that was noted here: it is finished."""
         from ..pipeline import read_project_head
+        rec = self.made.get(w.get("key")) or {}
+        for name in w.get("files") or ():  # (written from the stack of an earlier run: they belong to that work)
+            for kind, end in ENDS.items():
+                if name.endswith(end) and rec.get("project") == name.removesuffix(end) + PROJECT and (self.folder / name).exists():
+                    rec["files"][kind] = name
         for f in sorted(self.folder.glob(f"{glob.escape(w['stem'])}*{PROJECT}")) if w.get("key") else ():
             try:
                 head = read_project_head(f)

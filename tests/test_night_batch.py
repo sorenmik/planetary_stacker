@@ -775,6 +775,26 @@ def test_a_stack_that_is_kept_later_belongs_to_its_own_picture(folder, fakes):
                                                         (".png", "_2.png", "_2-stack.tif", "_2.stacker")}
 
 
+def test_ended_before_a_file_from_an_old_stack_was_noted(folder, fakes, monkeypatch):
+    a = record(folder, T0, frames=30)
+    options, out = Options(page=False, make_derotated=False, make_animation=False), folder / "stacked"
+    run(folder, options)
+    state = json.loads((out / FILE).read_text(encoding="utf-8"))
+    [rec] = state["made"].values()
+    seconds = rec["seconds"] = 77.0
+    del rec["files"]["stack"]  # (as if it had not been kept until now)
+    (out / FILE).write_text(json.dumps(state), encoding="utf-8")
+    (out / f"{a.stem}-stack.tif").unlink()
+    os.utime(out / f"{a.stem}.stacker", (time.time() - 3600,) * 2)
+    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+        m.setattr(State, "finish", lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+        run(folder, options)
+    report, _ = run(folder, options)
+    assert len(fakes.stacked) == 1 and not report.made and not list(out.glob("*_2*"))
+    [rec] = State(out).made.values()
+    assert set(rec["files"]) == {"picture", "stack", "project"} and rec["seconds"] == seconds
+
+
 def test_pictures_only_and_one_more_recording(folder, fakes):
     """Only the finished pictures are kept. For the new derotated picture the stacks are needed again, the pictures are not."""
     options = Options(keep="pictures", page=False)
