@@ -634,5 +634,5 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **Moons** | In poor seeing they stay further from the truth than the planet. Close to the limb they are left as they are. Saturn's are not drawn as points |
 | **Filters** | The imager does not write the filter yet. With its recordings it is taken from the file's name. `animate` on the command line does not do that for `.stacker` files, so it can mix filters |
 | **Different scales in one animation** | Detail is compared per pixel, so a recording with larger pixels counts a little too much |
-| **Impacts** | No recording of a real one was tried. The Moon's dark side, where impacts flash too, is not looked at |
+| **Impacts** | No recording of a real one was tried. A satellite that shines up twice on its way is told as two possible impacts. The Moon's dark side, where impacts flash too, is not looked at |
 | **Long recordings** | The size of the pieces was tried on Jupiter only |
