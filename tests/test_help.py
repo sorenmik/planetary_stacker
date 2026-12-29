@@ -232,6 +232,24 @@ def test_links_lead_somewhere(text):
             assert heading in {slug(h) for h in re.findall(r"^#+ (.+)$", target, re.MULTILINE)}, link
 
 
+def test_the_readme_leads_somewhere_and_shows_its_pictures():
+    root = documents.folder().parent
+    if not (root / "README.md").exists():
+        pytest.skip("the documents of an installed program")
+    text = (root / "README.md").read_text(encoding="utf-8")
+    for link in re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text):
+        if re.match(r"https?://", link):
+            continue
+        name, _, heading = link.partition("#")
+        assert not name or (root / name).exists(), link
+        if heading:
+            target = (root / name).read_text(encoding="utf-8") if name else text
+            assert heading in {slug(h) for h in re.findall(r"^#+ (.+)$", target, re.MULTILINE)}, link
+    shown = set(re.findall(r"!\[[^\]]+\]\(docs/readme/([^)]+)\)", text))  # (each with words for those who cannot see it)
+    files = {f.name: f.stat().st_size for f in (root / "docs" / "readme").iterdir()}
+    assert shown == set(files) and sum(files.values()) < 6_000_000
+
+
 @BOTH
 def test_the_contents_are_the_chapters(text):
     chapters = re.findall(r"^## (\d+)\. (.+)$", text, re.MULTILINE)

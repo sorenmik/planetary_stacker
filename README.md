@@ -3,7 +3,7 @@
 **Turns recordings of the planets, the Moon and the Sun into finished pictures and animations**: align, stack, derotate, sharpen,
 animate. For one recording or for a whole night. For Windows and Linux.
 
-![Planetary Stacker with a simulated Jupiter: before and after sharpening, the night on the timeline below](docs/media/window.webp)
+![The window: a line is drawn across Jupiter, from the plain stack to the sharpened picture. The night is on the timeline below](docs/readme/window.webp)
 
 It is the next step after [Planetary Imager](https://github.com/sorenmik/planetary_imager) and looks and works like it. It reads the
 time of every frame, the scale, the direction of north, the seeing and the tiles of a mosaic from the imager's files, so there is
@@ -20,11 +20,14 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
 ## Contents
 
 * [What it does](#what-it-does)
+  * [It finds impacts on Jupiter and Saturn](#it-finds-impacts-on-jupiter-and-saturn)
   * [From a recording to a picture](#from-a-recording-to-a-picture)
   * [Sharpening, as far as the detail is real](#sharpening-as-far-as-the-detail-is-real)
   * [Derotation](#derotation)
   * [Animations](#animations)
-  * [Mosaics of the Moon, and the Sun](#mosaics-of-the-moon-and-the-sun)
+  * [What you are looking at](#what-you-are-looking-at)
+  * [Mosaics of the Moon](#mosaics-of-the-moon)
+  * [The Sun](#the-sun)
   * [A whole night by itself](#a-whole-night-by-itself)
   * [And also](#and-also)
 * [What it never does](#what-it-never-does)
@@ -36,13 +39,37 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
 
 ## What it does
 
+All pictures on this page are made by the program, from **simulated recordings**: there the true planet is known, so the result can be
+checked. Moving pictures play by themselves.
+
+### It finds impacts on Jupiter and Saturn
+
+![The window that comes up after a possible impact: the flash plays inside a mark, first at normal speed and then slower, with a curve of its brightness below](docs/readme/impact.webp)
+
+Now and then something hits Jupiter, and the flash lasts a second or two. It is easy to miss: a stack of the sharpest frames may not show it at
+all. So the program looks for a flash in **every frame** of a planet that it stacks, without being asked.
+
+When there is one, a window comes up with the time, an animation of the flash and a curve of its brightness. **Show the frames** leads to the
+frames themselves, with the place marked:
+
+![The frames around the flash, gone through with a slider. A square marks the place](docs/readme/impact-frames.webp)
+
+It says "possible impact", because a satellite that flashes in the sunlight can look the same. The guide tells how to find out, and
+[whom to tell](docs/user-guide.md#13-a-possible-impact). So far it has been tested on simulated impacts, not on a real one.
+
+More: [user guide](docs/user-guide.md#13-a-possible-impact) ·
+[how it works](docs/how-it-works.md#flashes-of-impacts)
+
 ### From a recording to a picture
 
 ![One frame, the stack, and the finished picture](docs/media/steps.webp)
 
 It finds the sharp frames and lays them on each other, piece by piece, because the air bends each part of the picture differently. It
-works out by itself how many frames to use. A moon beside the planet is followed by itself, and becomes a round disk and not a coloured
-blob.
+works out by itself how many frames to use, and tells how.
+
+![Jupiter with three moons beside it and the shadow of one on its clouds. Every moon is a small round disk](docs/readme/moons.webp)
+
+**Moons** move against the planet while you record. Each is followed by itself in every frame, and becomes a round disk and not a blurred spot.
 
 More: [user guide](docs/user-guide.md#3-from-a-night-to-the-finished-animation) ·
 [how it works](docs/how-it-works.md#2-finding-the-sharp-frames)
@@ -55,7 +82,10 @@ Every stack is made twice, from two halves of the frames. What both halves show 
 and is left alone. No bright or dark ring grows around the planet. You can change the result in four ways:
 
 * **One slider** makes it softer or sharper.
-* **Choose by eye** shows six versions. Click the best one.
+* **Choose by eye** shows six versions. Click the best one:
+
+![Six versions of the same Jupiter beside each other, from the softest to the sharpest. Those that show noise as detail say so](docs/readme/eye.webp)
+
 * **Ask the AI** lets a small network set the controls: sharpness, blur, noise, contrast, colours and brightness. It never touches the picture.
   Whoever sets the same numbers by hand gets the same picture, bit for bit.
 * **By hand** there are deconvolution and six layers, as in RegiStax.
@@ -65,6 +95,10 @@ More: [user guide](docs/user-guide.md#sharpen) ·
 
 ### Derotation
 
+![Three details of the same Jupiter: one recording; ten recordings added up as they are, smeared by the rotation; and the ten derotated, with the finest clouds](docs/readme/derotated.webp)
+
+*Left: one recording. Middle: ten recordings within 20 minutes, added up as they are. Right: the ten derotated first.*
+
 Jupiter turns visibly within two minutes. Several recordings, also through red, green and blue filters, are derotated to one moment and stacked.
 A single recording that is too long is split into pieces automatically, which are derotated too. The program measures whether it helped, and tells you.
 
@@ -73,35 +107,54 @@ More: [user guide](docs/user-guide.md#derotate) ·
 
 ### Animations
 
-A rotating planet, a moving shadow, the Sun: from several recordings, or from a single long one. For the pictures in between the planet is turned, so a
-spot moves and does not fade from one place to the next. As GIF, WebP, APNG or video.
+![Jupiter turns through an hour, with the Great Red Spot and the shadow of Io moving across](docs/readme/jupiter.webp)
+
+A rotating planet, a moving shadow, the Sun: from several recordings, or from a single long one. This hour is ten recordings, one of them lost to
+clouds. For the pictures in between the planet is turned, so a spot moves and does not fade from one place to the next. As GIF, WebP, APNG or video.
 
 More: [user guide](docs/user-guide.md#animate) ·
 [how it works](docs/how-it-works.md#9-animations)
 
-### Mosaics of the Moon, and the Sun
+### What you are looking at
 
-![A mosaic of the simulated Moon](docs/media/mosaic.webp)
+![Ten recordings of Jupiter shown one after the other. At the top right a drawing of the planet turns with them, with its moons and numbers](docs/readme/night.webp)
 
-Tiles are joined from the imager's list or from loose recordings, with the names of the craters if you like. The Sun is finished in white light and in
-H-alpha, with prominences.
+At the top right the planet is drawn as it was at that moment, turned as on your picture: its axis, its moons, the central meridian, and when the
+Great Red Spot is in the middle. Below are all recordings of the night in the order of time, with the seeing above them and what was made of them.
+
+More: [user guide](docs/user-guide.md#the-object-view)
+
+### Mosaics of the Moon
+
+![A mosaic of the simulated Moon, with the names of craters and seas, the lines of latitude and longitude, and a scale](docs/readme/moon.webp)
+
+Tiles are joined from the imager's list or from loose recordings. The program finds the place on a map of the Moon, so it can add names, latitude and
+longitude, and a scale in km.
 
 More: [user guide](docs/user-guide.md#mosaic) ·
 [how it works](docs/how-it-works.md#10-mosaics-of-the-moon)
 
+### The Sun
+
+![The simulated Sun in H-alpha. Left the grey stack, right the finished picture: orange, with prominences at its edge](docs/readme/sun.webp)
+
+In white light and in H-alpha. Uneven light is evened out, and the faint prominences are brought up beside the bright disk.
+
+More: [how it works](docs/how-it-works.md#11-the-sun)
+
 ### A whole night by itself
 
-![The timeline of a simulated night: the seeing, and every recording as a block](docs/media/timeline.webp)
+![The Batch tab with everything that was made of the night. A click on the animation plays it](docs/readme/batch.webp)
 
-Press **Run batch**: every recording is stacked, what belongs together is turned and added up or joined, animations are made, and one page tells about
-the night. Stop at any time: it goes on from there. It can also watch the folder and work while the imager records.
+Press **Run batch**: every recording is stacked, what belongs together is derotated or joined, animations are made, and one page tells about
+the night. Click a result to look at it. Stop at any time: it goes on from there. It can also watch the folder and work while the imager records.
 
 More: [user guide](docs/user-guide.md#batch)
 
 ### And also
 
-* **Impacts**: every frame of a planet is searched for the flash of a body that hits it. When there is one, you are told at once.
 * **Live**: the recording that is being made right now, as a picture that gets better every ten seconds.
+* **The frames one by one**, in time or the sharpest first, to see what was used.
 * **Finished stacks of other programs**, such as AutoStakkert: open them to sharpen, colour and save them.
 * **Every setting can be repeated**: a box for the exact number beside each slider, *Copy the settings*, recipes for each object, undo without limit.
 * **Faster with a graphics card**, when you switch it on: about four times on the laptop where it was measured, with the same picture.
