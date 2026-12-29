@@ -11,7 +11,7 @@ dependencies = [
     "numpy>=1.26",
     "opencv-python-headless>=5.1",  # (outline fonts, WebP and GIF as animations)
     # the SER reader, ephemeris, limb fit, Moon maps, simulator and theme; at a fixed version, so that it cannot change unseen
-    "planetary-imager @ git+https://github.com/sorenmik/planetary_imager@3b3c9ad66a35a75a392fc01bc1a205c696d7697b",
+    "planetary-imager @ git+https://github.com/sorenmik/planetary_imager@3c0e4f768edf33c7279381d20167185a0b8f8413",
 ]
 
 [project.optional-dependencies]
