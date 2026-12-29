@@ -573,6 +573,29 @@ def test_the_derotate_tab_says_where_north_is_known_from(app, window):
         assert (w.derotate.north.box.text(), w.derotate.north.note.text()) == (shown, says) and w.derotate.north.value() is None
 
 
+def test_what_was_made_from_several_leaves_the_memory_when_it_is_saved(app, window, night, tmp_path, monkeypatch):
+    from planetary_stacker.gui import session
+    monkeypatch.setattr(session, "KEPT_BYTES", 0)
+    w, s = window, window.session
+    w.settings.save_at_once = False
+    s.derotate([s.pieces[k] for k in s.order[:2]], None)
+    assert ready(app, w)
+    p, one = s.current, s.order[0]
+    image, notes, title = p.stack.image.copy(), list(p.notes), w.view.title
+    s.show(one)
+    assert ready(app, w) and p.unsaved and p.stack is not None, "it is in no file"
+    s.save(p)
+    assert ready(app, w) and p.project is not None
+    s.show(s.order[1])
+    assert ready(app, w) and p.stack is None and p.after is None and p.look is None
+    # it is read again to be saved elsewhere, and to be shown
+    s.save(p, tmp_path / "elsewhere", keep=("picture",))
+    assert ready(app, w) and list((tmp_path / "elsewhere").glob("*derotated*.png")) and p.stack is None
+    s.show(p.key)
+    assert ready(app, w) and np.allclose(p.stack.image, image, atol=1e-4 * image.max()) and p.after is not None
+    assert w.view.title == title and p.notes == notes and not p.unsaved and not p.old()
+
+
 def test_the_boxes_of_the_mosaic_tab_show_what_they_say(app, window):
     from planetary_stacker.gui.picture import Tile
     w, s = window, window.session

@@ -90,7 +90,8 @@ class Piece:
 
     @property
     def finished_files(self) -> list[Path]:
-        return [Path(p) for p in getattr(self.info, "finished", []) if Path(p).suffix == backend.PROJECT]
+        some = [self.project] if self.info is None and self.project is not None else getattr(self.info, "finished", [])
+        return [Path(p) for p in some if Path(p).suffix == backend.PROJECT]  # (one made from several has its own file)
 
     def old(self) -> bool:
         """The stack was made with other settings than those of now."""
@@ -890,7 +891,8 @@ class Session(QObject):
             p.saved_finish = replace(recipe.finish if recipe is not None else p.finish_settings)
             p.project = path
             p.object = p.object or stack.meta.get_value("object")
-            self.took(p, stack, look, picture, before, after, replace(recipe.stack if recipe is not None else p.stack_settings))
+            self.took(p, stack, look, picture, before, after, replace(recipe.stack if recipe is not None else p.stack_settings),
+                      p.notes if p.info is None else ())  # (one made from several was in the memory before: they are still right)
             self._moved_since(p, finish)
             p.unsaved = _in_no_file(p)  # (changed before it was opened)
             if p is self.current:
