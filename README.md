@@ -3,6 +3,10 @@
 **Turns recordings of the planets, the Moon and the Sun into finished pictures and animations**: align, stack, derotate, sharpen,
 animate. For one recording or for a whole night. For Windows and Linux.
 
+> [!IMPORTANT]
+> **All images on this page are SIMULATED.** The planets, the Moon, the Sun, the moons and the impacts come from recordings that were
+> made by a computer. None of them was taken through a telescope. What you see is what the program made of these recordings.
+
 ![The window: a line is drawn across Jupiter, from the plain stack to the sharpened picture. The night is on the timeline below](docs/readme/window.webp)
 
 It is the next step after [Planetary Imager](https://github.com/sorenmik/planetary_imager) and looks and works like it. It reads the
@@ -39,8 +43,8 @@ nothing to type in. Recordings of FireCapture, SharpCap and other programs work 
 
 ## What it does
 
-All pictures on this page are made by the program, from **simulated recordings**: there the true planet is known, so the result can be
-checked. Moving pictures play by themselves.
+The images are made from simulated recordings because there the true planet is known, so the result can be checked. Moving pictures
+play by themselves.
 
 ### It finds impacts on Jupiter and Saturn
 
