@@ -17,7 +17,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C: measuring and stacking | 15 | 14 |
 | F: sharpening, colour, the Sun | 16 | 16 |
 | A: animations and mosaics | 17 | 17 |
-| G: geometry, recordings and files | 12 | 9 |
+| G: geometry, recordings and files | 12 | 10 |
 | V: the window's code | 19 | 18 |
 
 ## W: using the window
@@ -174,5 +174,5 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | G8 | Low | Some forms of date and time in FireCapture's settings files are not understood, and nothing says so | done |
 | G9 | Low | A SER file whose header names half as many frames as it holds is read as another type of pixels | open |
 | G10 | Low | "Sat 26 Dec" in a name is taken for Saturn and "Sun 27 Dec" for the Sun | done |
-| G11 | Low | When the folder for the results cannot be made, the message is the bare one of the system | open |
+| G11 | Low | When the folder for the results cannot be made, the message is the bare one of the system | done |
 | G12 | Low | Unused code (`geometry/maps.py` and parts of others), a comment about winds that is no longer true, and pictures for WinJUPOS that are listed as written without looking | open |

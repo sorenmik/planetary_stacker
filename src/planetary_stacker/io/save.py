@@ -5,6 +5,7 @@ is written under another name first), and what comes out can be read by other pr
 """
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import math
@@ -96,9 +97,9 @@ def write_new(path: str | Path, write: Callable[[BinaryIO], object], replace: bo
     """Make a file without ever leaving half of one: `write` gets the open file. Returns the name it got in the end.
     replace: an existing file of this name is replaced, in one go."""
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(f".{path.name}.{os.getpid()}-{threading.get_ident()}.part")
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         with open(part, "wb") as f:
             write(f)
             f.flush()
@@ -111,7 +112,8 @@ def write_new(path: str | Path, write: Callable[[BinaryIO], object], replace: bo
         why = f". {full_text(path.parent)}" if is_full(e) else f" in {path.parent}: {e.strerror or e}"
         raise SaveError(f"{path.name} could not be saved{why}") from e
     finally:
-        part.unlink(missing_ok=True)
+        with contextlib.suppress(NotADirectoryError):  # (a file lies where the folder should be)
+            part.unlink(missing_ok=True)
 
 
 def winjupos_name(time: float, object: str, tag: str = "") -> str:  # noqa: A002

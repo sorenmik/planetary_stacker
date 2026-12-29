@@ -148,6 +148,13 @@ def test_what_cannot_be_saved_is_told(tmp_path, name, image):
     assert not os.listdir(tmp_path)
 
 
+def test_a_folder_that_cannot_be_made_is_told(tmp_path):
+    (tmp_path / "stacked").write_text("a file of this name")
+    for folder in (tmp_path / "stacked", tmp_path / "stacked" / "more"):
+        with pytest.raises(SaveError, match="a.png could not be saved in "):
+            save.write_new(folder / "a.png", lambda f: f.write(b"1"))
+
+
 def test_settings(tmp_path):
     d = {"stack": {"percent": 12.5, "patch": None}, "list": (1, 2), "number": np.float32(0.5), "array": np.arange(3),
          "nan": float("nan"), "text": "Müller ″"}
