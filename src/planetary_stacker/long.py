@@ -142,7 +142,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     from .core import impact
     from .core.stacker import fit_in_memory, stack_recording
     from .geometry.derotate import derotate_if_it_helps
-    from .geometry.fit import find_orientation, way_known
+    from .geometry.fit import OTHER_SIZE, find_orientation, way_known
     from .io import singles
     from .pipeline import place
 
@@ -153,7 +153,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
         return None, [f"{said}. It has too few frames to be cut into pieces"]
     one = replace(settings, derotate="off")
     fit_in_memory(rec, one, 1, max(p.n for p in parts))  # (each piece would be refused, and taken for one with clouds)
-    stacks, notes, lost = [], [], 0
+    stacks, notes, sizes, lost = [], [], [], 0
     seen: list[tuple[int, list[dict]]] = []  # possible impacts: (first frame of the piece, what was found in it)
     known = analysis.info.get("impacts") if analysis is not None else None  # (None: not looked for)
     for k, p in enumerate(parts):
@@ -176,6 +176,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
             notes += [n for n in why if n not in notes]
         else:
             stacks.append(st)
+            sizes += [n for n in why if OTHER_SIZE in n]  # (what else is said, all pieces together settle)
     if len(stacks) < 2:
         return None, [f"{said}. Its pieces could not be turned", *notes[:1]]
     job.step(0.92, "Turning the pieces")
@@ -196,7 +197,9 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
              "but adding them up did not help. This is the best of them")
     if lost:
         text += f" ({lost} of them could not be used)"
-    return result, [text, *([helped.sentence] if helped is not None else []), *way]
+    # told once, as one of them measured it, and not when only a few poor pieces say so
+    size = [sizes[len(sizes) // 2]] if 2 * len(sizes) > len(stacks) else []
+    return result, [text, *([helped.sentence] if helped is not None else []), *way, *size]
 
 
 CUT_S = 9.0  # seconds before and after a cut that are looked at once more for impacts

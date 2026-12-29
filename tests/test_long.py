@@ -149,6 +149,15 @@ def test_a_long_recording_is_sharper_in_pieces_than_in_one_go(twenty_minutes, mo
     assert any("switched off" in n for n in why) and "pieces" not in plain.info and plain.singles is None
 
 
+def test_a_wrong_image_scale_is_told_once(twenty_minutes):
+    rec = Part(twenty_minutes, 0, twenty_minutes.n)
+    rec.meta["scale"] = type(rec.meta["scale"])(0.47, "imager")
+    st, notes = stacked(rec)
+    told, = [n for n in notes if "image scale" in n]
+    assert st.info["pieces"] >= 3
+    assert told.startswith("Jupiter is ") and "smaller" in told and "0.4700″ per pixel written" in told
+
+
 def test_a_short_recording_is_stacked_exactly_as_before(monkeypatch):
     monkeypatch.setenv("PLANETARY_STACKER_THREADS", "1")  # (several add up in another order each time: the last digits differ)
     rec = Turning(1.5, 120)

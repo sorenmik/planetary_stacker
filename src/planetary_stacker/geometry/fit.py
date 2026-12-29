@@ -33,6 +33,7 @@ PHASE_SHIFTS = 0.97  # with less of the disk lit than this, its middle is looked
 BANDED = ("jupiter", "saturn")  # belts along the latitudes
 PHASE_TELLS_PX = 0.25  # the dark sliver of the phase must be this wide to say where the Sun is
 SETTLED = "Derotating two stacks of the night tells which it is, or say it on the Derotate tab."
+OTHER_SIZE = "than the image scale from the imager says"  # (long.py knows the sentence by it)
 
 
 @dataclass
@@ -573,8 +574,8 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
                                     f"(found {found_north:.0f}°, written {north_deg % 360:.0f}°). Which is right?")
         if abs(d_r) >= max(0.02, 3 * res.radius_sigma / outline.radius):
             size = "larger" if d_r > 0 else "smaller"
-            notes.append(f"{name} is {abs(d_r) * 100:.1f} % {size} than the image scale from the imager "
-                         f"says ({scale:.4f}″ per pixel written, {found_scale:.4f}″ measured). The measured scale is used.")
+            notes.append(f"{name} is {abs(d_r) * 100:.1f} % {size} {OTHER_SIZE} "
+                         f"({scale:.4f}″ per pixel written, {found_scale:.4f}″ measured). The measured scale is used.")
         res.agrees = bool(ok)
     return res
 
