@@ -194,6 +194,15 @@ def test_gap_too_wide_or_not_wanted(night):
     assert any("turned too far" in n for n in plan.notes)
 
 
+def test_a_picture_beyond_a_jump_has_no_neighbours_to_fit_to(night):
+    rng = np.random.default_rng(4)
+    far, odd = stack_at(T0 + 5 * 3600, rng), stack_at(night[2].time, rng, noise=3.0)  # (the other side of it; only noise)
+    for given, wrong in (([night[0], far], 0), ([night[0], night[1], far], 0), ([night[0], night[1], odd], 1)):
+        with make_frames([plain(s) for s in given], AnimationSettings(between=1)) as f:
+            assert sum("does not fit to its neighbours" in n for n in f.notes) == wrong, f.notes
+            assert any("jumps" in n for n in f.notes) != wrong
+
+
 def test_two_recordings_are_filled_in_only_as_far_as_the_planet_can_be_turned():
     """Also when there is no shorter distance to compare theirs with."""
     speed = 870.5 / 86400

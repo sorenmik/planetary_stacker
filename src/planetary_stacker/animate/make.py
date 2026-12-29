@@ -130,6 +130,7 @@ class Plan:
     parts: list[list[tuple[int, float]]]  # (number of the recording among those used, share); the shares add up to 1
     filled: list[bool]  # its own recording was left out
     notes: list[str]
+    alone: list[int] = field(default_factory=list)  # recordings that jumps cut off from all others
 
 
 def make_plan(used: Sequence[float], left: Sequence[float], s: AnimationSettings, turns: bool, deg_per_s: float = 0.0,
@@ -186,7 +187,8 @@ def make_plan(used: Sequence[float], left: Sequence[float], s: AnimationSettings
         near = _shares(float(t), used[lo:hi], s, several, None if quality is None else quality[lo:hi])
         parts.append([(lo + i, w) for i, w in near])
     filled = [bool(len(left)) and float(np.abs(np.asarray(left) - t).min()) < float(np.abs(used - t).min()) for t in times]
-    return Plan([float(t) for t in times], parts, filled, notes)
+    alone = [a for a, b in zip(sides, sides[1:]) if b - a == 1]
+    return Plan([float(t) for t in times], parts, filled, notes, alone)
 
 
 def _shares(t: float, used: np.ndarray, s: AnimationSettings, several: bool,
@@ -542,8 +544,6 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
         if body == "moon" and s.even_light and s.same_look and not any(f.finished for f in used):
             lights = lights / np.array([sh.gain.mean() for sh in shots])  # (without what the climbing Sun did)
         done.light_before = float(lights.max() / lights.min() - 1)
-        for n in done.failed:
-            notes.append(f"{shots[n].name} does not fit to its neighbours; look at it.")
         if done.light_before > 0.02 and s.even_light:
             notes.append(f"Brightness evened out: {100 * done.light_before:.0f} % between the brightest and the darkest "
                          f"recording before, {100 * done.light_after:.1f} % now.")
@@ -556,6 +556,7 @@ def make_frames(stacks_or_pictures: Iterable, settings: AnimationSettings | None
         speed = abs(shots[0].view.bv.rotation_deg_day) / 86400 if placed else 0.0
         plan = make_plan([sh.time for sh in shots], [f.time for f, _ in left], s, turns, speed, [sh.quality for sh in shots],
                          body in SURFACES)
+        notes += [f"{shots[n].name} does not fit to its neighbours; look at it." for n in done.failed if n not in plan.alone]
         if not timed:
             plan.notes.clear()
         notes += plan.notes
