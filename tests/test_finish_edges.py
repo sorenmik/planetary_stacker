@@ -13,7 +13,7 @@ import pytest
 
 from planetary_stacker.finish import disk, trial
 from planetary_stacker.finish.blur import Blur, from_telescope
-from planetary_stacker.finish.finish import Finisher, _lines_beside
+from planetary_stacker.finish.finish import Finisher, _away, _lines_beside, _sky_kept
 from planetary_stacker.finish.which import finisher_for
 from planetary_stacker.jobs import Job, Stopped
 from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
@@ -377,3 +377,21 @@ def test_dark_ground_in_haze_is_not_taken_for_sky():
     stack = Stack((a + b) / 2, a, b, whole, black=0.02, surface=True)
     made = Finisher(stack).finish(FinishSettings(method="none", denoise=0.0))
     assert abs(float(made.settings.black) - 0.05) < 0.003
+
+
+def test_a_faint_arc_in_the_gap_beside_saturn_is_no_part_of_it():
+    y, x = np.mgrid[0:200, 0:300].astype(np.float32)
+    x, y = x - 150, y - 100
+    ring = np.hypot(x, y / 0.45)
+    saturn = (np.hypot(x, y) < 45) | ((ring > 85) & (ring < 125))
+    beyond = _away(saturn)[..., None] - 0.5
+    noise = np.random.default_rng(1).normal(0, 0.002, saturn.shape).astype(np.float32)
+    arc = (ring > 77) & (ring < 82) & (x < 0) & (np.abs(y) < 15)  # a piece of the faint inner ring, on one side only
+    corner = (x > 35) & (y < -20) & ~saturn & (ring < 85)  # ... and real light where globe and ring meet
+    assert arc.any() and corner.any()
+    kept = _sky_kept(noise + 0.1 * arc + 0.3 * corner, noise, 1.0, 4.0, beyond)[..., 0]
+    assert kept[arc].max() < 0.7 and kept[arc & (beyond[..., 0] > 3)].max() < 0.05
+    assert kept[cv2.erode(corner.astype(np.uint8), np.ones((3, 3))) > 0].min() > 0.95
+    # a gap full of light is none: there the outline is wrong, and nothing is thrown away
+    gap = ~saturn & (ring < 85)
+    assert _sky_kept(noise + 0.1 * gap, noise, 1.0, 4.0, beyond)[..., 0][gap & (beyond[..., 0] > 3)].min() > 0.95

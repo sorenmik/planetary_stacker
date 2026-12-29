@@ -447,7 +447,7 @@ Sharpening makes a false ring where the bright planet meets the black sky.
 * The program needs the outline for it. If the planet is cut off by the picture's edge, or very small, the outline may not be
   found.
 * A blur that is typed in too wide makes a ring too when that box is off. Press **AUTO** beside **Blur**.
-* On Saturn small marks can stay in the gap between the globe and the rings. That is a [known
+* The gap between Saturn's globe and rings is emptied, and with it the faint inner ring. That is a [known
   limit](how-it-works.md#14-known-limits).
 * A thin bright line at the edge of Mars comes from the telescope itself. Sharpening makes it stronger.
 

@@ -53,6 +53,7 @@ LAYER_SIZES = (1, 2, 4, 8, 16, 32)  # px: the detail each of the six layers hold
 # Saturn's globe looks 0.90 to 0.93 as high as wide. An outline flatter than this is that of the rings as well
 GLOBE = 0.85
 MARGIN = 2.0  # blurs: how far inside a fitted limb the halves are compared (nearer, its misfit is taken for detail)
+FAINT_IN_GAP = 0.15  # of the object's brightness: fainter pieces in a gap that the object encloses are no part of it
 SKY_LEAST = 2e-3  # of the object's brightness: what is fainter in the sky far from the object is taken for sky
 
 
@@ -999,6 +1000,12 @@ def _sky_kept(lum: np.ndarray, noise: np.ndarray, level: float, blur_px: float,
         apart = np.bincount(labels.ravel(), weights=(beyond.min(axis=2) > 2.0 * width).ravel()) > 0
         apart[0] = False
         bright = apart[labels]
+        in_gap = bright & _gaps(beyond.min(axis=2), bright, max(3.0, 2.5 * blur_px))
+        if in_gap.any():
+            _, labels = cv2.connectedComponents(in_gap.astype(np.uint8), connectivity=8)
+            peak = np.zeros(labels.max() + 1, np.float32)
+            np.maximum.at(peak, labels[in_gap], soft[in_gap])
+            bright &= ~in_gap | (peak > FAINT_IN_GAP * level)[labels]
     away = _away(bright)  # px from the object, 0 inside it
     t = np.clip((away - 0.5) / 2.0, 0, 1)
     beside = (t * t * (3 - 2 * t))[..., None]
@@ -1021,6 +1028,21 @@ def _sky_kept(lum: np.ndarray, noise: np.ndarray, level: float, blur_px: float,
     sure = sure * np.clip((cv2.dilate(soft, np.ones((5, 5), np.uint8)) - least) / least, 0, 1)
     far = np.clip((away - reach) / max(reach / 2, 1.0), 0, 1)
     return (1.0 - beside * (1.0 - sure * far)[..., None]).astype(np.float32)
+
+
+def _gaps(beyond: np.ndarray, bright: np.ndarray, reach: float) -> np.ndarray:
+    """The gaps that the object encloses, as Saturn's globe and rings do (True there): sky that does not reach the picture's
+    edge, goes further than `reach` px from the object and is nearly empty. A faint piece in one is no part of the object: the
+    faint inner ring, and what sharpening leaves beside the bright one, would stay as a short arc on one side. It has to stand
+    out as things in the open sky do. beyond: px outside the object; bright: what counts as object so far."""
+    # (a crack of a px or two, where globe and ring meet, does not open a gap: so not from the very edge on)
+    count, sky = cv2.connectedComponents((beyond > 1.5).astype(np.uint8), connectivity=4)
+    size = np.maximum(np.bincount(sky.ravel(), minlength=count), 1)
+    gap = np.bincount(sky.ravel(), weights=bright.ravel(), minlength=count) < 0.25 * size
+    gap &= np.bincount(sky.ravel(), weights=(beyond > reach).ravel(), minlength=count) > 0
+    gap[np.concatenate([sky[0], sky[-1], sky[:, 0], sky[:, -1]])] = False
+    gap[0] = False
+    return (cv2.dilate(gap[sky].astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & (beyond > 0)
 
 
 def _six(layers: list | None) -> list[tuple[float, float]]:
