@@ -243,6 +243,8 @@ class Imager(threading.Thread):
         self.names, self.trouble = [], None
         self.go_on = threading.Event()  # for the second recording
         self.before_name = 0.0  # seconds between the end of the writing and the renaming
+        self.last_ends = threading.Event()  # the last recording goes on until then
+        self.last_ends.set()
         self.pictures = frames(40)
 
     def run(self) -> None:
@@ -255,6 +257,8 @@ class Imager(threading.Thread):
                 for i in range(self.n * (1 + 2 * k)):
                     w.write(self.pictures[i % 40], time.time())
                     time.sleep(1 / self.fps)
+                if k == self.recordings - 1:
+                    self.last_ends.wait(30)
                 if self.abort:
                     w.abort()
                     continue
@@ -277,7 +281,13 @@ def folder(tmp_path):
 
 def follow(where, imager=None, until=None, **more) -> list[L.LivePicture]:
     """live() until `until(picture)`; what it showed."""
-    job, got, me = Job(), [], threading.get_ident()
+    got, me = [], threading.get_ident()
+
+    def looked(*_) -> None:  # (not before: on a busy computer the recording could be over before the first look)
+        if imager is not None and imager.ident is None:
+            imager.start()
+
+    job = Job(looked)
 
     def show(e: L.LivePicture) -> None:
         assert threading.get_ident() == me
@@ -287,8 +297,6 @@ def follow(where, imager=None, until=None, **more) -> list[L.LivePicture]:
 
     end = threading.Timer(40, job.stop)
     end.start()
-    if imager is not None:
-        imager.start()
     try:
         L.live(where, job, show, every=0.15, picture_every=0.3, **more)
     except Stopped:
@@ -304,10 +312,13 @@ def test_two_recordings_one_after_the_other(folder):
     before = cv2.getNumThreads()
     im = Imager(folder, 2)
     im.before_name = 0.8  # (the file is whole then, but has not got its name)
+    im.last_ends.clear()
 
     def until(e) -> bool:
         if e.ended:
             im.go_on.set()
+        elif e.image is not None:  # (a slow computer needs its time for the first one)
+            im.last_ends.set()
         return e.ended and e.number == 2
 
     got = follow(folder.parents[1], im, until)
