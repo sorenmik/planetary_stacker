@@ -325,4 +325,4 @@ def test_the_written_scale_counts_when_the_picture_does_not_tell():
     assert abs(_errors(told, o)[1]) < 5.0 and abs(_errors(told, o)[1]) <= abs(_errors(alone, o)[1])
     sharp, o = _case("jupiter", 60.0, 33.0, False, 1.5)
     wrong = find_outline(sharp, "jupiter", T0, scale=1.1 * ARCSEC["jupiter"] / 60.0, north_deg=33.0, mirrored=False)
-    assert abs(_errors(wrong, o)[1]) < 0.5 and "The measured scale is used" in " ".join(wrong.notes)
+    assert abs(_errors(wrong, o)[1]) < 0.5 and "outline and derotation go by the measured size" in " ".join(wrong.notes)

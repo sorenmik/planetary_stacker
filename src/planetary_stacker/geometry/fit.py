@@ -575,7 +575,8 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
         if abs(d_r) >= max(0.02, 3 * res.radius_sigma / outline.radius):
             size = "larger" if d_r > 0 else "smaller"
             notes.append(f"{name} is {abs(d_r) * 100:.1f} % {size} {OTHER_SIZE} "
-                         f"({scale:.4f}″ per pixel written, {found_scale:.4f}″ measured). The measured scale is used.")
+                         f"({scale:.4f}″ per pixel written, {found_scale:.4f}″ measured). The planet's outline and derotation go by "
+                         "the measured size, sharpening and the detail in arcseconds by the written scale.")
         res.agrees = bool(ok)
     return res
 
