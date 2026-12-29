@@ -15,10 +15,10 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | W: using the window | 27 | 27 |
 | B: batch, command line, release | 22 | 17 |
 | C: measuring and stacking | 15 | 15 |
-| F: sharpening, colour, the Sun | 16 | 16 |
-| A: animations and mosaics | 17 | 17 |
+| F: sharpening, colour, the Sun | 22 | 16 |
+| A: animations and mosaics | 18 | 17 |
 | G: geometry, recordings and files | 13 | 12 |
-| V: the window's code | 19 | 18 |
+| V: the window's code | 22 | 18 |
 
 ## W: using the window
 
@@ -99,6 +99,12 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F14 | Low | "The recipe is deleted" is written also when it could not be deleted | done |
 | F15 | Low | For an object without a recipe of its own, one that was saved for another telescope and camera can be chosen | done |
 | F16 | Low | Leftovers: a class that nothing uses, and a reference to a document that is gone | done |
+| F17 | Low | With the method **Layers only**, Sharpness and Blur can be moved although they change nothing | open |
+| F18 | Low | The trained noise remover does nothing on a very large mosaic, and nobody says so | open |
+| F19 | Low | A stack from a newer version of the program with an unknown colour for the Sun cannot be finished | open |
+| F20 | Low | A test points to a document that does not exist | open |
+| F21 | Low | Functions for the Sun that only tests use | open |
+| F22 | Medium | Newton's rings are "found" on simulated Suns that have none | open |
 
 ## V: the window's code
 
@@ -123,6 +129,9 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | V17 | Low | Large pictures are worked on in the window's own thread: the window can stand still for seconds | done |
 | V18 | Low | The Object view can report an error of the program when the time of a picture is not known | done |
 | V19 | Low | A damaged settings file can keep the program from starting | done |
+| V20 | Medium | The window about a possible impact can come up for a folder that was closed meanwhile, and "Show the frames" then shows another recording | open |
+| V21 | Low | The popup for the finished pictures and the window about an impact can stop each other from opening | open |
+| V22 | Low | Derotated pictures and mosaics made in the window stay in the memory until the program is closed | open |
 
 ## A: animations and mosaics
 
@@ -145,6 +154,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | A15 | Low | On the command line a long recording is cut into four times as many pieces as the design says | done |
 | A16 | Low | The file beside a saved animation can name an old length | done |
 | A17 | Low | Tiles with square brackets in their name are stacked again every time | done |
+| A18 | Low | Recordings in colour and in mono are all stacked before the animation of them is refused | open |
 
 ## C: measuring and stacking
 
