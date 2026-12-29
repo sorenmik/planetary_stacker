@@ -18,7 +18,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F: sharpening, colour, the Sun | 22 | 19 |
 | A: animations and mosaics | 23 | 23 |
 | G: geometry, recordings and files | 16 | 14 |
-| V: the window's code | 24 | 20 |
+| V: the window's code | 24 | 21 |
 
 ## W: using the window
 
@@ -136,7 +136,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | V20 | Medium | The window about a possible impact can come up for a folder that was closed meanwhile, and "Show the frames" then shows another recording | done |
 | V21 | Low | The popup for the finished pictures and the window about an impact can stop each other from opening | done |
 | V22 | Low | Derotated pictures and mosaics made in the window stay in the memory until the program is closed | open |
-| V23 | Low | After a time was typed in, the title of a single frame still shows the file's time | open |
+| V23 | Low | After a time was typed in, the title of a single frame still shows the file's time | done |
 | V24 | Medium | Recordings through red, green and blue filters that only the file names tell apart flash in an animation made in the window | open |
 
 ## A: animations and mosaics

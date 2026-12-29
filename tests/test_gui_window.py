@@ -841,6 +841,21 @@ def test_frames_can_be_looked_at_one_by_one(app, window):
     assert w.frame is None and ready(app, w)
 
 
+def test_a_single_frame_has_the_time_that_was_typed_in(app, window):
+    w, s = window, window.session
+    w.show_tab(w.quality)
+    w.show_frame(None)
+    assert pump(app, 1, lambda: w._frame_picture is not None)
+    before = w.frames.text.text()
+    w.set_time([s.current], "2026-12-26 21:00:30")  # (not measured: only the file says when its frames were made)
+    assert ready(app, w) and "21:00:" not in before and " · 21:00:" in w.frames.text.text()
+    s.measure()
+    assert pump(app, 1, lambda: s.current.measured is not None) and ready(app, w)
+    w.set_time([s.current], "2026-12-26 20:00:30")
+    w.step_frame(1)
+    assert ready(app, w) and " · 20:00:" in w.frames.text.text()
+
+
 def test_the_slider_through_the_frames_is_there_by_itself(app, window, monkeypatch):
     w, s, bar = window, window.session, window.frames
     n = s.current.info.frames

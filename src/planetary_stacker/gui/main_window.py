@@ -93,7 +93,8 @@ class MainWindow(QMainWindow):
         self._in_order: tuple | None = None  # (what was measured, the order, the frames' numbers in it)
         self._frame_picture: np.ndarray | None = None
         self._frame_stretch = None
-        self._rec: tuple[str, object] | None = None  # (key, the open recording), only touched by the preview thread
+        # ((key, the time typed in), the open recording), only touched by the preview thread
+        self._rec: tuple[tuple[str, float | None], object] | None = None
         self._result_of = ""  # the recording whose picture is shown as soon as it is stacked
         self._failed = ""  # why the last work failed: in the line until something else is done
         self.patch = -1  # the alignment patch that was clicked
@@ -760,6 +761,8 @@ class MainWindow(QMainWindow):
         self.session.set_time(pieces, t)
         said = f"{datetime.fromtimestamp(t, timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
         self.log_line(f"{pieces[0].title}: recorded at {said}, as you say")
+        if self.frame is not None:  # (its time stands on the slider)
+            self._want_frame(self.frame)
         self.redraw()
 
     def _delete_recipe(self, name: str) -> None:
@@ -1382,12 +1385,14 @@ class MainWindow(QMainWindow):
         self.frame = i
         self.singles.leave(redraw=False)
         self._show_frame_bar()
-        key, path, stretch = p.key, p.path, self._frame_stretch
+        key, path, stretch, mid = p.key, p.path, self._frame_stretch, p.typed.get("mid")
 
         def run(_job):
-            if self._rec is None or self._rec[0] != key:
+            if self._rec is None or self._rec[0] != (key, mid):
                 self._close_recording()
-                self._rec = (key, backend.open_file(path))
+                self._rec = ((key, mid), backend.open_file(path))
+                if mid is not None:  # (its frames move with it, as when they are measured)
+                    backend.part("pipeline", "Opening a recording").tell(self._rec[1], {"mid": (mid, "typed in")})
             rec = self._rec[1]
             img, used = backend.frame_picture(rec, i, stretch)
             t = float(rec.times[i]) if rec.times is not None and i < len(rec.times) else None
