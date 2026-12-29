@@ -36,6 +36,7 @@ LEAST = 0.015  # of the disk's brightness: fainter is not looked at, however qui
 ALONE = 1.5  # times what stands out anywhere else on the disk at the same moment: the seeing changes many places at once
 SHORTEST_S, LONGEST_S = 0.2, 8.0  # at half of its height
 FEWEST = 4  # frames at half of its height
+GAP_S = 0.5  # a longer step from one frame to the next is a gap: what happened in it is not known
 MOST = 5  # in one recording; when there are more, something else is wrong with it
 MOST_FRAMES = 600  # that are looked at closer
 LARGEST = 0.16  # of the diameter: a larger spot is no flash (the blur is some 0.02 to 0.06)
@@ -135,6 +136,16 @@ def _running(a: np.ndarray, k: int) -> np.ndarray:
     return ((c[hi] - c[lo]) / (hi - lo).reshape(-1, *[1] * (a.ndim - 1))).astype(np.float32)
 
 
+def _gaps(at: np.ndarray, each: float) -> np.ndarray:
+    """Which steps between these times are gaps. each: the usual step, s (that of a slow camera is no gap)."""
+    return np.diff(at) > max(GAP_S, 3 * each)
+
+
+def _lasted(at: np.ndarray, each: float) -> float:
+    """From the first of these times to the last, s: a gap counts as one usual step, for nobody saw what was there."""
+    return float(np.where(_gaps(at, each), each, np.diff(at)).sum())
+
+
 def points(maps: np.ndarray) -> np.ndarray:
     """What each cell gained against its usual light, less what the ring around it gained: (m, g, g)."""
     d = maps - np.median(maps, axis=0)
@@ -201,7 +212,8 @@ def _curve(curve: np.ndarray, at: np.ndarray, i: int) -> dict | None:
         b += 1
     if a == 0 or b == len(curve) - 1:  # it was there from the start, or until the end: not known what it is
         return None
-    seconds = float(at[b] - at[a]) + float(np.median(np.diff(at)))
+    each = float(np.median(np.diff(at)))
+    seconds = _lasted(at[a:b + 1], each) + each
     # back to where it was, on both sides
     reach = max(1.5 * seconds, 1.0)
     before, after = curve[(at < at[a] - 0.7 * seconds) & (at > at[a] - 0.7 * seconds - reach)], \
@@ -282,7 +294,9 @@ def look_closer(src, event: dict, watch: Watch, x: np.ndarray, y: np.ndarray, go
     curve = on_planet[:, inside].mean(1) - on_planet[:, ring].mean(1)
     curve = curve - float(np.median(curve[far]))
     each = max(float(np.median(np.diff(u))), 1e-3)
-    soft = _running(curve, max(1, int(round(max(0.08, 0.25 * sec) / each))))  # (the seeing makes it flicker)
+    many = max(1, int(round(max(0.08, 0.25 * sec) / each)))  # (the seeing makes it flicker)
+    parts = np.split(curve, np.flatnonzero(_gaps(u, each)) + 1)  # (so that no light gets across a gap)
+    soft = np.concatenate([_running(p, many) for p in parts])
     k = int(np.argmax(np.where(np.abs(u - t) <= sec, soft, -np.inf)))
     peak = float(soft[k])
     if peak < 5 * float(_spread(soft[far])) or peak <= 0:
@@ -292,7 +306,7 @@ def look_closer(src, event: dict, watch: Watch, x: np.ndarray, y: np.ndarray, go
         a -= 1
     while b < len(u) - 1 and soft[b + 1] > 0.5 * peak:
         b += 1
-    seconds = float(u[b] - u[a])
+    seconds = _lasted(u[a:b + 1], each)
     if b - a + 1 < FEWEST or not SHORTEST_S <= seconds <= LONGEST_S:
         return None
     # does it stay where it is? A satellite, a bird or an insect moves on
@@ -304,7 +318,7 @@ def look_closer(src, event: dict, watch: Watch, x: np.ndarray, y: np.ndarray, go
         places.append(np.unravel_index(int(np.argmax(g)), g.shape))
     if math.hypot(places[0][0] - places[1][0], places[0][1] - places[1][1]) > max(1.2 * size, 3.0):
         return None
-    bright = float(on_planet[max(0, k - 1):k + 2].mean(0)[inside].mean() - on_planet[far].mean(0)[inside].mean())
+    bright = float(on_planet[max(a, k - 1):min(b, k + 1) + 1].mean(0)[inside].mean() - on_planet[far].mean(0)[inside].mean())
     mx, my = (float(v) - half for v in middle)
     return {"frame": int(use[k]), "first": int(use[a]), "last": int(use[b]), "time": float(u[k]), "seconds": round(seconds, 2),
             "x": round(px + mx, 2), "y": round(py + my, 2),

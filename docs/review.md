@@ -14,7 +14,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 |---|---|---|
 | W: using the window | 28 | 28 |
 | B: batch, command line, release | 25 | 23 |
-| C: measuring and stacking | 17 | 15 |
+| C: measuring and stacking | 17 | 16 |
 | F: sharpening, colour, the Sun | 22 | 18 |
 | A: animations and mosaics | 23 | 22 |
 | G: geometry, recordings and files | 16 | 14 |
@@ -187,7 +187,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C14 | Low | An empty `.stacker` file raises an error that is not caught | done |
 | C15 | Low | A function that only a test uses | done |
 | C16 | Low | For a long recording nobody says that the planet's size does not fit the image scale | open |
-| C17 | Low | A gap in the times of the frames right after a flash is counted as a part of the flash | open |
+| C17 | Low | A gap in the times of the frames right after a flash is counted as a part of the flash | done |
 
 ## G: geometry, recordings and files
 

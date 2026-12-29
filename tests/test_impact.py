@@ -66,6 +66,17 @@ def test_a_flash_is_found_with_its_time_its_place_and_its_length(hit):
     assert "Possible impact at 2023-11-14 22:13:2" in impact.told(e) and "Frames" in impact.told(e)
 
 
+def test_a_gap_beside_a_flash_is_no_part_of_it(hit):
+    rec, a = hit
+    whole, = a.info["impacts"]
+    late = rec.times + np.where(np.arange(rec.n) < 184, 0.0, 3.0)  # (the camera paused while it faded)
+    left = np.r_[0:110, 175:rec.n]  # (and here until it was brightest)
+    for some in (Memory(rec.frames, times=late), Memory(rec.frames[left], times=rec.times[left])):
+        e, = analyse(some).info["impacts"]
+        assert 0.4 < e["seconds"] <= whole["seconds"] and abs(e["peak"] - whole["peak"]) < 0.05
+        assert e["last"] < 184 and some.times[e["last"]] - some.times[e["first"]] < 1.0
+
+
 def test_nothing_is_found_where_nothing_happened():
     assert analyse(recording(seed=5)).info["impacts"] == []
 
