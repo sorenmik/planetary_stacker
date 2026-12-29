@@ -168,6 +168,11 @@ as wide as the edge itself says. In haze the detail is not asked: the glow has m
 leaves in the sky further out (a glow can reach further than the edge can tell) is taken out as well: the middle brightness at
 each distance from the planet, so that a moon stays.
 
+Measured on eight simulated recordings, from the recording to the finished picture, in points of 100: with half of the light in
+the glow Jupiter went from 13 to 63 and Mars from 46 to 77. With a fifth to a third of it, two of five recordings stayed the
+same and three lost 1 to 3 points, although the blur is nearer to the truth. With a tenth nothing much changed. No real
+recording in thick haze has been tried yet.
+
 Then each size of detail is made as strong again as the blur made it weak, but only as far as it is real. If half of what is
 there is noise, half is kept. Where the two halves stop agreeing, nothing is made stronger. This is called a Wiener filter. The
 program has nothing to guess: the blur and the noise are both measured.
