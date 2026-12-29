@@ -58,7 +58,8 @@ def surface(seed: int = 1, height: int = 900, halpha: bool = True) -> np.ndarray
             px = cx + 60 + np.cumsum(np.cos(a + 0.3 * np.sin(np.arange(n) / 11)))
             py = cy + 30 + np.cumsum(np.sin(a + 0.3 * np.sin(np.arange(n) / 11)))
             line = np.zeros((h, w), np.float32)
-            cv2.polylines(line, [np.column_stack([px % w, np.clip(py, 0, h - 1)]).astype(np.int32)], False, 1.0, 3)
+            for turn in (-w, 0, w):  # (what goes over one edge of the map comes in at the other)
+                cv2.polylines(line, [np.column_stack([px + turn, np.clip(py, 0, h - 1)]).astype(np.int32)], False, 1.0, 3)
             out *= 1 - 0.3 * np.minimum(1, 2 * cv2.GaussianBlur(line, (0, 0), 1.2))
     return np.clip(out, 0.1, 2.2)
 

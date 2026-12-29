@@ -24,6 +24,12 @@ def sun() -> np.ndarray:
     return surface(3)
 
 
+def test_no_filament_of_the_simulated_sun_goes_straight_around_it():
+    for seed in range(1, 9):
+        sun = surface(seed, 300)
+        assert (sun < 0.85).mean(axis=1).max() < 0.5, "a dark line along the whole map"
+
+
 def _view(cx=350.3, cy=344.8, radius=280.0) -> SunView:
     return SunView(cx, cy, radius, Axis(15, 4))
 
