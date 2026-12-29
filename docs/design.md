@@ -635,9 +635,10 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **The graphics card elsewhere** | Tried on one AMD chip. NVIDIA, Intel, Linux and the Raspberry Pi are open. So is measuring the frames on the card |
 | **Row and column noise** | Not found in the recording itself, so stripes need a flat |
 | **Enlarging** | Never chosen by itself. The *Stack* tab only tells when it is worth a try |
-| **Blur in thick haze** | Up to 40 % too wide |
-| **Saturn** | Small marks stay between the globe and the rings |
-| **Moons** | In poor seeing they stay further from the truth than the planet. Close to the limb they are left as they are. Saturn's are not drawn as points |
+| **Blur in haze** | With a third to a half of the light in the glow it comes out within a quarter of the truth on most simulated stacks, and 40 % off on one in ten. The goal was a tenth. On small disks and on planets lit from the side no glow is looked for |
+| **The trained noise remover** | On a large mosaic in colour it takes 1.8 times as long as the usual one. It wins a third of a point, of one point that is there to win |
+| **Saturn** | Its faint inner ring is often missing, and the edges of the rings have the largest errors. A model of the rings would need the blur's wings to a few per cent (section 15) |
+| **Moons** | Close to the limb they are left as they are. Saturn's are not drawn as points. The bench blurs a moon once more before it compares, and counts the recipe's stronger colours as an error: its number for moons says too little |
 | **Filters** | The imager does not write the filter yet. With its recordings it is taken from the file's name |
 | **Impacts** | No recording of a real one was tried. A satellite that shines up twice on its way is told as two possible impacts, and a light that comes or goes in the middle of the disk can be told as one. The Moon's dark side, where impacts flash too, is not looked at |
 | **Long recordings** | The size of the pieces was tried on Jupiter only |

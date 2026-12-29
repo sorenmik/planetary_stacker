@@ -380,9 +380,10 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 
 ### Where it is weaker
 
-* Saturn's faint inner ring (the C ring) is not shown. The gap between the globe and the bright rings is emptied as the sky is,
-  because the light of this ring cannot be told from the blur of the bright one beside it. A piece in the gap stays only when
-  it is brighter than 15 % of the globe. Measured, simulated: the gap is 2.5 to 3.5 % of the globe's brightness from the truth.
+* Saturn's faint inner ring (the C ring) is often missing. Its light is hard to tell from the blur of the bright ring beside it.
+  When it stands out in a good part of the gap between the globe and the bright rings, it stays. When only pieces of it do, the
+  gap is emptied as the sky is, and only what is brighter than 15 % of the globe stays. Measured, simulated: the gap is then 2.5
+  to 3.5 % of the globe's brightness from the truth.
 * Saturn's rings have the largest errors of all: 4 to 6 % of the globe's brightness along their edges, against 2 to 3 % on the
   globe. With open rings there is no free piece of the globe's limb to fit a clean disk to, so the edges are only held back,
   not modelled as a planet's limb is. A model of the rings as circles in their known plane was tried and left out (see the
