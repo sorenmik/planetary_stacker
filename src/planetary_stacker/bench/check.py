@@ -19,7 +19,6 @@ import numpy as np
 
 from ..jobs import Job
 from . import recipes
-from .run import Changes
 from .score import Truth, halves, score
 
 CASES = ("jupiter-good", "jupiter-poor", "jupiter-beside", "saturn", "moon-surface")

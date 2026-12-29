@@ -33,7 +33,7 @@ from ..model import FinishSettings, Picture, Stack
 from . import colour as colour_
 from . import detail as detail_
 from . import disk, light, moons as moons_, smear as smear_, trained_noise, wavelets
-from .blur import Blur, freq_grid, from_frames, from_spectrum, from_telescope, nelder_mead
+from .blur import Blur, freq_grid, from_frames, from_spectrum, from_telescope
 from .together import irfft2, rfft2
 from .together import together as _together
 

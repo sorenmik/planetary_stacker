@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ..jobs import Job
 from .scenes import Moon, Planet, Sun
-from .seeing import LAYERS, Layer, Telescope
+from .seeing import Layer, Telescope
 from .simulate import VERSION, Flash, Sensor, Shot, make_recording
 
 OUT = Path(__file__).resolve().parents[3] / "out" / "bench"

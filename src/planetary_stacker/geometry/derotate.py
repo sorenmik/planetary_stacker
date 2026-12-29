@@ -23,7 +23,7 @@ import numpy as np
 
 from ..jobs import Job
 from ..model import Meta, Stack
-from .limb import FLOOR, LimbModel, fit_limb_model, flatten, luminance, shading
+from .limb import FLOOR, LimbModel, fit_limb_model, flatten, luminance
 from .planet import PlanetView
 from .winds import Rotation
 

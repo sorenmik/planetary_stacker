@@ -18,7 +18,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | F: sharpening, colour, the Sun | 22 | 20 |
 | A: animations and mosaics | 23 | 23 |
 | G: geometry, recordings and files | 16 | 14 |
-| V: the window's code | 24 | 21 |
+| V: the window's code | 24 | 22 |
 
 ## W: using the window
 
@@ -128,7 +128,7 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | V12 | Medium | Saving automatically ignores the picture formats that are ticked | done |
 | V13 | Low | **North** and **Mirrored** jump back after typing when a derotated picture is in view | done |
 | V14 | Low | The Save tab says "Saved" after the picture has been changed, and two of its boxes can show an old state | done |
-| V15 | Low | Recordings of different objects are all stacked before the animation is refused | open |
+| V15 | Low | Recordings of different objects are all stacked before the animation is refused | done |
 | V16 | Low | Names with a colon or a question mark give an unclear error, or an empty file | done |
 | V17 | Low | Large pictures are worked on in the window's own thread: the window can stand still for seconds | done |
 | V18 | Low | The Object view can report an error of the program when the time of a picture is not known | done |

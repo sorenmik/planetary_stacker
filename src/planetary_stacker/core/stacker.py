@@ -17,7 +17,7 @@ import numpy as np
 
 from ..io.recording import Recording
 from ..jobs import Job
-from ..model import Outline, Stack, StackSettings
+from ..model import Stack, StackSettings
 from . import align, gpu
 from .agree import band_powers, best_of, likeness
 from .analyse import Analysis, analyse
