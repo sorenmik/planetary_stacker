@@ -13,12 +13,12 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | Part | Findings | Done |
 |---|---|---|
 | W: using the window | 27 | 27 |
-| B: batch, command line, release | 22 | 17 |
-| C: measuring and stacking | 15 | 15 |
+| B: batch, command line, release | 25 | 17 |
+| C: measuring and stacking | 17 | 15 |
 | F: sharpening, colour, the Sun | 22 | 16 |
-| A: animations and mosaics | 18 | 18 |
-| G: geometry, recordings and files | 13 | 12 |
-| V: the window's code | 22 | 18 |
+| A: animations and mosaics | 23 | 18 |
+| G: geometry, recordings and files | 16 | 12 |
+| V: the window's code | 24 | 18 |
 
 ## W: using the window
 
@@ -78,6 +78,9 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | B20 | Low | When the program is ended just before it notes what it has made, the next batch writes some of the files a second time under another name | open |
 | B21 | Low | `stack stacked/` takes the finished pictures in a results folder for the frames of one recording | open |
 | B22 | Low | When only the picture was missing, the time that the stacking took is replaced by the few seconds of writing it | open |
+| B23 | Low | One test of the batch fails about one time in ten, depending on the clock | open |
+| B24 | Low | A test allows 20 s for reading a long night, which a busy computer does not keep | open |
+| B25 | Medium | Live takes a very small planet in a large frame for a surface (as C1) | open |
 
 ## F: sharpening, colour, the Sun
 
@@ -132,6 +135,8 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | V20 | Medium | The window about a possible impact can come up for a folder that was closed meanwhile, and "Show the frames" then shows another recording | open |
 | V21 | Low | The popup for the finished pictures and the window about an impact can stop each other from opening | open |
 | V22 | Low | Derotated pictures and mosaics made in the window stay in the memory until the program is closed | open |
+| V23 | Low | After a time was typed in, the title of a single frame still shows the file's time | open |
+| V24 | Medium | Recordings through red, green and blue filters that only the file names tell apart flash in an animation made in the window | open |
 
 ## A: animations and mosaics
 
@@ -155,6 +160,11 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | A16 | Low | The file beside a saved animation can name an old length | done |
 | A17 | Low | Tiles with square brackets in their name are stacked again every time | done |
 | A18 | Low | Recordings in colour and in mono are all stacked before the animation of them is refused | done |
+| A19 | Medium | North that was typed in counts as not known in animations, mosaics and on the Moon's map when the imager had only assumed one | open |
+| A20 | Low | A recording at a much finer scale than the others is left out of an animation as "in very bad seeing" | open |
+| A21 | Low | Two recordings with the same time are told to have no times | open |
+| A22 | Low | "Does not fit to its neighbours" is said also of pictures beyond a jump | open |
+| A23 | Low | A test that cannot fail, and a function that only a test uses | open |
 
 ## C: measuring and stacking
 
@@ -175,6 +185,8 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | C13 | Low | The noise of a very small disk is not a number | done |
 | C14 | Low | An empty `.stacker` file raises an error that is not caught | done |
 | C15 | Low | A function that only a test uses | done |
+| C16 | Low | For a long recording nobody says that the planet's size does not fit the image scale | open |
+| C17 | Low | A gap in the times of the frames right after a flash is counted as a part of the flash | open |
 
 ## G: geometry, recordings and files
 
@@ -188,8 +200,11 @@ misleading. *Low*: the rest. Every finding is put right in its own commit, which
 | G6 | Medium | A recording with "dark" anywhere in its name is used as a dark frame: "Moon-dark-side.ser" spoils "Moon-limb.ser" | done |
 | G7 | Low | When an equatorial mount flips during a recording, the jump of north by 180° is read as an even turn | done |
 | G8 | Low | Some forms of date and time in FireCapture's settings files are not understood, and nothing says so | done |
-| G9 | Low | A SER file whose header names half as many frames as it holds is read as another type of pixels | open |
+| G9 | Low | A SER file whose header names half as many frames as it holds is read as another type of pixels | left: it looks exactly like a header with a wrong type of pixels, which is more common and is put right; a note says that something is odd |
 | G10 | Low | "Sat 26 Dec" in a name is taken for Saturn and "Sun 27 Dec" for the Sun | done |
 | G11 | Low | When the folder for the results cannot be made, the message is the bare one of the system | done |
 | G12 | Low | Unused code (`geometry/maps.py` and parts of others), a comment about winds that is no longer true, and pictures for WinJUPOS that are listed as written without looking | done |
 | G13 | Low | The pixel size of five cameras is not known (ZWO ASI220MM, QHY5III200M, Player One Neptune 664C, Mars 662M and Apollo-M MAX), so the image scale cannot be worked out from the focal length | done |
+| G14 | Low | A north that the imager had only assumed is told as "from the imager" | open |
+| G15 | Low | Saturn's size is found up to 1 % too small when the rings are nearly closed, and differs from stack to stack | open |
+| G16 | Medium | Which way the planet turns is not found on a much enlarged picture | open |

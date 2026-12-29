@@ -221,7 +221,7 @@ def test_the_animate_tab_is_grey_when_there_is_nothing_to_animate(app, window, m
     shutil.copy(next(master.glob("*.ser")), tmp_path / "Jupiter" / "one.ser")
     w.open_paths([str(tmp_path / "Jupiter")])
     assert ready(app, w) and len(w.session.order) == 1
-    assert sum(usable()) == 1 and tab.frames.isEnabled() and "at least two recordings" in tab.what.text()
+    assert sum(usable()) == 1 and tab.needed.isEnabled() and "at least two recordings" in tab.what.text()
 
 
 def test_a_folder_opens_on_the_night_that_has_a_time(app, night):
