@@ -4,11 +4,13 @@ Made in the night of 28 to 29 December 2026. This page lists what was found, and
 
 **How it was done.** The program was used in a real window as a new user would, with recordings of Jupiter, Saturn and the Sun
 from other programs, damaged files, an empty folder, four window sizes and night mode. A script looked at every tab for texts that
-are cut off, controls without a tooltip and things that cover each other. Six reviewers read the code, each a part of it, and
-proved what they could with small scripts. The parts for tests on simulated planets (`bench/`) were not reviewed.
+are cut off, controls without a tooltip and things that cover each other. Six reviewers (AI agents) read the code, each a part of
+it, and proved what they could with small scripts. What they came across while they put things right was added to the lists and
+put right too. The parts for tests on simulated planets (`bench/`) were not reviewed.
 
 **How to read it.** *High*: a wrong picture, lost work or a crash in ordinary use. *Medium*: the same in unusual use, or clearly
-misleading. *Low*: the rest. Every finding is put right in its own commit, which names it (`git log --grep "Review W1:"`).
+misleading. *Low*: the rest. *Done*: put right in its own commit, which names it (`git log --grep "Review W1:"`), nearly always
+with a test that fails without it. *Left*: it stays as it is, and the reason is given.
 
 | Part | Findings | Done |
 |---|---|---|
