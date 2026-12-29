@@ -13,7 +13,7 @@ import pytest
 os.environ.setdefault("PLANETARY_STACKER_THREADS", "4")
 
 from planetary_stacker.core import align, stacker  # noqa: E402
-from planetary_stacker.core.agree import band_powers, detail_score, likeness, ring_correlation  # noqa: E402
+from planetary_stacker.core.agree import band_powers, best_of, likeness, ring_correlation  # noqa: E402
 from planetary_stacker.core.analyse import Analysis, analyse  # noqa: E402
 from planetary_stacker.core.frames import Source  # noqa: E402
 from planetary_stacker.core.stacker import halves, stack_percentages, stack_recording  # noqa: E402
@@ -511,8 +511,12 @@ def test_ring_correlation():
     freq, frc, count = ring_correlation(a, b)
     assert frc[freq < 0.1].min() > 0.95 and abs(frc[freq > 0.4].mean()) < 0.2 and count.sum() > 4000
     noise_a, noise_b = rng.standard_normal((128, 128)), rng.standard_normal((128, 128))
-    assert detail_score(noise_a, noise_b) < 0.03 and detail_score(signal, signal) > 0.99
-    assert detail_score(a, b) > detail_score(a + 0.3 * noise_a, b + 0.3 * noise_b)
+
+    def score(a, b) -> float:
+        return best_of([band_powers(a, b)])[1][0]
+
+    assert score(noise_a, noise_b) < 0.03 and score(signal, signal) > 0.99
+    assert score(a, b) > score(a + 0.3 * noise_a, b + 0.3 * noise_b)
 
 
 def test_agreement_is_not_fooled_by_a_smooth_bright_shape():
@@ -550,7 +554,6 @@ def test_a_disk_without_detail_gets_no_detail():
 
 
 def test_the_share_of_frames_is_chosen_where_blur_starts_to_cost_more_than_noise():
-    from planetary_stacker.core.agree import best_of
     from planetary_stacker.core.analyse import suggest_percent
 
     count = np.full(6, 500)

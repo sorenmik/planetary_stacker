@@ -109,28 +109,17 @@ def band_powers(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None = None, sc
     return np.array(signal), np.array(noise), np.array(count)
 
 
-def detail_score(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None = None, scale: float = 1.0,
-                 finest: float = 3.0) -> float:
-    """One number, 0..1, for how much real detail the sum of two half stacks holds: how like the truth it is expected to be
-    (correlation squared), averaged over the sizes of detail from the finest the telescope shows to eight times that. Each
-    step of size counts the same, as the eye sees it. Higher is better; 0 for pure noise.
-
-    The sum of the halves has the halves' signal and half the noise of one. scale: how much the pictures are enlarged against
-    the recording. finest: wavelength / aperture, in pixels of the recording (a full wave)."""
-    signal, noise, count = band_powers(a, b, mask, scale, finest)
-    return float(np.mean(likeness(signal, noise, count)))
-
-
 def likeness(signal: np.ndarray, noise: np.ndarray, count: np.ndarray, lost: np.ndarray | float = 0.0) -> np.ndarray:
-    """For each size of detail: the share of what the sum of the two halves shows that is true. lost: power of detail that
-    is not there any more (blurred away), counted like noise."""
+    """For each size of detail: the share of what the sum of the two halves shows that is true (the sum has the halves' signal
+    and half the noise of one). lost: power of detail that is not there any more (blurred away), counted like noise."""
     # so little comes about by chance
     s = np.where(signal / (signal + noise) < CHANCE / np.sqrt(count), 0.0, np.maximum(signal, 0))
     return s / (s + 0.5 * noise + lost)
 
 
 def best_of(powers: list[tuple[np.ndarray, np.ndarray, np.ndarray]]) -> tuple[int, list[float]]:
-    """Which of several stacks of the same recording (of different shares of the frames) to keep, and each one's score.
+    """Which of several stacks of the same recording (of different shares of the frames) to keep, and each one's score, 0..1:
+    the likeness, averaged over the sizes of detail. Each step of size counts the same, as the eye sees it.
 
     More frames take away noise and add blur. The detail a stack has lost against the sharpest of them counts as an error,
     like its noise: (height of the sharpest - own height) squared. The stack with the least of both wins."""
@@ -138,12 +127,3 @@ def best_of(powers: list[tuple[np.ndarray, np.ndarray, np.ndarray]]) -> tuple[in
     top = np.sqrt(signal.max(axis=0))
     scores = [float(np.mean(likeness(p[0], p[1], p[2], (top - np.sqrt(sg)) ** 2))) for p, sg in zip(powers, signal)]
     return int(np.argmax(scores)), scores
-
-
-def limit(freq: np.ndarray, frc: np.ndarray, level: float = 0.5) -> float:
-    """The finest detail the halves agree on: the period in pixels where the agreement first falls below `level`."""
-    smooth = np.convolve(frc, np.ones(3) / 3, mode="same")
-    below = np.nonzero(smooth[1:] < level)[0]
-    if len(below) == 0:
-        return float(1 / freq[-1])
-    return float(1 / freq[below[0] + 1])
