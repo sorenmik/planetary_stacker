@@ -462,8 +462,10 @@ def _describe(rec: Recording, side) -> None:
         said.side, said.side_source = side.when, side.source
         said.fps = side.fps or said.fps
         said.clock_error_s, said.corrected = meta.get_value("clock_error_s"), meta.get_value("time_correction_s") is not None
-        if rec.times is None and side.utc is not None and len(side.utc) >= rec.n:
-            rec.times = side.utc[:rec.n].copy()  # (a full disk: the imager's frame log has the times the video lost)
+        # (a full disk or a crash: the imager's frame log has the times the video lost)
+        if rec.times is None and side.utc is not None and (len(side.utc) >= rec.n or "end" not in side.when):
+            rec.times, note = times.continued(side.utc, rec.n)
+            rec.notes += [note] if note else []
     found = times.settle(rec.times, rec.n, said)
     rec.times, own = found.times, found.source
     if found.times is not None and side is not None and side.program == "imager" and own == "file":

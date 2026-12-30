@@ -212,7 +212,8 @@ gives a step of the work its share of the whole.
 `open_recording(path)` chooses the reader and returns a `Recording`: frames by number, their times, a `Meta` and notes for the user.
 
 * **SER** of every kind: 8 and 16 bit, mono, all Bayer patterns, colour, larger than the memory, cut off by a crash. The header is
-  often wrong, so byte order and real bit depth are found from the pixels of a few frames.
+  often wrong, so byte order and real bit depth are found from the pixels of a few frames. After a crash the frames' times come from the
+  imager's frame log. It is written every second, so the last second is continued in the step of the others (`times.continued`).
 * **AVI** without compression has a reader of our own. OpenCV's crashes on some of these files and believes wrong frame counts.
   HuffYUV, FFV1 and MJPEG go through OpenCV, whole and at once.
 * **Single pictures**: a folder of FITS, TIFF or PNG files is one recording. So is a FITS cube.

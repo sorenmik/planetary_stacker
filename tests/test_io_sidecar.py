@@ -165,6 +165,23 @@ def test_a_recording_that_was_broken_off(tmp_path):
     assert r.n == 6 and r.log["roi_x"][5] == 110 and np.allclose(r.times, [T0 + 0.02 * i for i in range(6)], atol=1e-3)
 
 
+def test_the_last_second_is_missing_in_the_frame_log(tmp_path):
+    p = write_ser(tmp_path / ".recording-1730182868.ser.part", np.zeros((200, 8, 8), np.uint8), 8, n=150)
+    true = T0 + 0.02 * np.arange(200)
+    true[60:] += 3  # (a pause does not make the step longer)
+    rows = [f"{i + 1},{datetime.fromtimestamp(t, timezone.utc).isoformat(timespec='milliseconds')},{t - T0:.4f},0.01,4,4,100" for i, t in enumerate(true)]
+    log, early = tmp_path / ".recording-1730182868.csv.part", tmp_path / ".recording-1730182868.ser.txt"
+    log.write_text("\n".join(["frame,utc,t_s,sharpness,x,y,level", *rows[:150], rows[150][:9]]))
+    early.write_text("Camera=ZWO ASI585MC\nTarget=Jupiter\nExposure_ms=5\nSoftware=Planetary Imager 0.2.0\nUnfinished=True\n")
+    r = open_recording(p)
+    assert r.n == 200 and np.allclose(r.times, true, atol=2e-3) and r.meta.source("mid") == "imager"
+    assert any("the last 50 of 200 frames are worked out" in x for x in r.notes)
+    assert not any("no frame times" in x for x in r.notes)
+    log.write_text("\n".join(["frame,utc,t_s,sharpness,x,y,level", *rows[:5]]))  # (too few to show how fast they came)
+    r = open_recording(p)
+    assert len(r.times) == 200 and any("no frame times" in x for x in r.notes)
+
+
 def test_strange_text_does_no_harm(tmp_path):
     for text in ("", "hello\nworld", "=\n=\n==", "[x]\n", "Camera=\nExposure_ms=\nMid_UTC=\nROI=a,b\nNorthFrom=\nSequence=x",
                  "\0\0\0", "FireCapture v2\nDate=x\nStart=y",

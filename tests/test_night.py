@@ -375,7 +375,25 @@ def test_a_recording_that_was_broken_off(tmp_path):
     assert n.now == [part] and not n.recordings  # (written a moment ago: perhaps it is being recorded)
     os.utime(part, (time.time() - 600,) * 2)
     [i] = scan_folder(tmp_path).recordings
-    assert i.usable and i.frames in (249, 250) and "broken off" in i.problems[0]
+    assert i.usable and i.frames in (249, 250) and "broken off" in i.problems[0] and "Not known: its exposure" in i.problems[0]
+
+
+def test_a_broken_off_recording_with_its_settings_and_times(tmp_path):
+    p = record(tmp_path, T0, seconds=100.0, frames=401)
+    raw = bytearray(p.read_bytes()[:178 + 401 * 24 * 32])
+    raw[38:42] = struct.pack("<i", 393)
+    part = tmp_path / ".recording-123.ser.part"
+    part.write_bytes(raw)
+    part.with_suffix(".txt").write_text("Camera=ZWO ASI462MC\nTarget=Jupiter\nExposure_ms=5\nGain=250\n"
+                                        "Software=Planetary Imager 0.2.0\nUnfinished=True\n")
+    lines = p.with_suffix(".csv").read_text().splitlines(keepends=True)
+    (tmp_path / ".recording-123.csv.part").write_text("".join(lines[:394]) + lines[394][:20])
+    for f in (p, p.with_suffix(".txt"), p.with_suffix(".csv")):
+        f.unlink()
+    os.utime(part, (time.time() - 600,) * 2)
+    [i] = scan_folder(tmp_path).recordings
+    assert i.frames == 401 and i.start == pytest.approx(T0, abs=0.01) and i.end == pytest.approx(T0 + 100, abs=0.05)
+    assert "broken off" in i.problems[0] and "Not known" not in i.problems[0] and i.meta.get_value("gain") == 250
 
 
 def test_the_imagers_second_name_for_a_growing_file(tmp_path):

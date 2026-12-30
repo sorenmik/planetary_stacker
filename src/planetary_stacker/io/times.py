@@ -22,6 +22,7 @@ LATEST = datetime(2100, 1, 1, tzinfo=timezone.utc).timestamp()
 GAP_S = 1.0  # a pause this long is told
 LOST = 0.05  # ... or shorter ones that take this share of the recording together
 ALONE_S = 60.0  # one frame at the very beginning or end, this far from the others and further than they reach, has a wrong time
+FEW_LOGGED = 10  # a frame log with fewer times than this does not show how fast the frames came
 NAME_OFF_S = 60.0  # a name may differ this much from the frames' middle (a piece cut out of a longer recording)
 
 
@@ -220,6 +221,23 @@ def check(times: np.ndarray, said: Said) -> tuple[np.ndarray | None, list[str]]:
             notes.append(f"The frame times in the file are local time: turned into UTC ({_long(shift)} "
                          f"{'later' if shift > 0 else 'earlier'})")
     return t, notes
+
+
+def continued(logged: np.ndarray, n: int) -> tuple[np.ndarray | None, str | None]:
+    """The n frames' times from a frame log that may lack the last ones, and what to say about it. The log is written every second:
+    after a crash the last second is missing. Those frames follow in the step of the others, pauses not counted."""
+    t = np.array(logged[:n], dtype=float)
+    if len(t) == n:
+        return t, None
+    known = np.flatnonzero(np.isfinite(t))
+    if len(known) < FEW_LOGGED:
+        return None, None
+    step = np.diff(t[known]) / np.diff(known)
+    usual = step[step <= 4 * max(float(np.median(step)), 1e-3)]  # (whole milliseconds: two frames may have the same time)
+    last, missing = int(known[-1]), n - 1 - int(known[-1])
+    t = np.concatenate([t[:last + 1], t[last] + float(usual.mean()) * np.arange(1, missing + 1)])
+    return t, (f"The frame log ends before the recording does: the times of the last {missing:,} of {n:,} frames are worked out "
+               f"from the others")
 
 
 def _against_name(t: np.ndarray, name: NameTime | None) -> list[str]:

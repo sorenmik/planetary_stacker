@@ -105,6 +105,9 @@ the recording: rest the pointer on it to read what.
 Click a block to see the recording. Drag over several, or hold Ctrl and click, to choose them for derotation or an animation.
 Long breaks are folded together.
 
+If Planetary Imager or the computer stopped while it recorded, the recording is still in the list, marked with a problem, and
+it can be stacked. Planetary Imager offers to finish it the next time you start it. Then the recording gets its proper name.
+
 What was made of several recordings has its own thin row below the blocks, **Results**: a bar from the first to the last
 recording that went into a derotated picture, a mosaic, a colour picture from filters or an animation. Rest the pointer on a
 bar to read which recordings it was made of. Click it to see the picture, to change it on the **Sharpen** and **Colour** tabs

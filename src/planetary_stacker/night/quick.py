@@ -106,6 +106,8 @@ def _open(path: Path) -> reader.Recording:
             break
     if side is None and _is_log(files_of(path)[-1]):  # (the imager's .txt was lost)
         side = sidecar.SideFiles(program="imager", source="imager")
+    if side is not None and is_part(path):  # (nobody wrote down when it ended, and its frames have no times of their own)
+        side.utc = sidecar.read_frame_log(files_of(path)[-1])[1]
     try:
         rec = _Headers(path, side.meta.get_value("camera") if side else None)
     except OSError as e:
@@ -140,8 +142,10 @@ def _facts(item: Item, rec: reader.Recording, found: list[Problem]) -> None:
         else:
             found.append(Problem(note, kind))
     if is_part(item.path):
-        found.insert(0, Problem(f"The recording was broken off before it was finished; {item.frames:,} frames can still be "
-                                f"read", OTHER))
+        lost = [what for key, what in (("exposure_ms", "exposure"), ("gain", "gain"), ("start", "frame times"))
+                if key not in rec.meta]
+        found.insert(0, Problem(f"The recording was broken off before it was finished; {item.frames:,} frames can still be read"
+                                + (f". Not known: its {', '.join(lost)}" if lost else ""), OTHER))
     dropped = m("dropped")
     if dropped and dropped > 0.02 * (item.frames + dropped):
         found.append(Problem(f"{dropped:,} frames were lost while recording ({100 * dropped / (item.frames + dropped):.0f} %): "

@@ -19,6 +19,8 @@ between minor versions. The program shows its version in the window title, write
 - **The Moon after a jump of the mount**: the place with the most frames becomes the picture. Before, nearly all frames were left out.
 - **The notes tell when fewer than half of the frames could be used**, and why.
 - **No more false "Clouds"** when the planet was not in the picture for a while.
+- **A recording that was broken off by a crash** keeps the times of its frames, also when those of the last second are missing. The
+  night's list says what is not known about it. Planetary Imager 0.2.0 saves the settings and the times while it records.
 
 ## 0.1.0 — 2026-12-29
 
