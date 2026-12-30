@@ -1,6 +1,9 @@
 # Working rules: not for the repository yet, they are cleaned up first
 /CLAUDE.md
 
+# Working list, not for the repository
+/docs/imager-connection-todo.md
+
 # Recordings of other people, to test with. Only on this computer: never commit or upload them
 /training_data/
 
