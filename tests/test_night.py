@@ -164,6 +164,15 @@ def test_recordings_of_another_program_with_even_steps(tmp_path):
     assert len(s.items) == 7 and s.interval_s == pytest.approx(61.5, abs=1) and s.id == "" and s.items[0].object == "jupiter"
 
 
+def test_record_pressed_again_and_again(tmp_path):
+    """The imager calls each of them "1 of 1", and each has a start of its own."""
+    for k in range(5):
+        t = T0 + 240 * k + (k % 2)
+        record(tmp_path, t, 60, Sequence="1/1", SequenceStart_UTC=iso(t))
+    [s] = scan_folder(tmp_path).sequences
+    assert len(s.items) == 5 and s.interval_s == pytest.approx(240, abs=2) and not s.id
+
+
 def test_uneven_recordings_are_no_sequence(tmp_path):
     for s in (0, 100, 420, 530, 1100, 1190):
         record(tmp_path, T0 + s, 60)

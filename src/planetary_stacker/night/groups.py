@@ -93,7 +93,7 @@ def sequences(items: list[Item], cut: list[Capture] = ()) -> list[Sequence]:
     parts = {id(i) for c in cut for i in c.items}
     for i in by_time(items):
         sid = i.meta.get_value("sequence")
-        if sid:
+        if sid and i.meta.get_value("sequence_count") != 1:  # ("1 of 1": Record was pressed for each of them)
             told.setdefault(str(sid), []).append(i)
         elif i.start is not None and id(i) not in parts:
             rest.append(i)

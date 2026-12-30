@@ -20,6 +20,7 @@ between minor versions. The program shows its version in the window title, write
   the derotated picture. Now it counts how many good frames are left.
 - **The Moon after a jump of the mount**: the place with the most frames becomes the picture. Before, nearly all frames were left out.
 - **The notes tell when fewer than half of the frames could be used**, and why.
+- **Recordings started by hand at even steps** count as a sequence, also when Planetary Imager made them.
 - **No more false "Clouds"** when the planet was not in the picture for a while.
 - **The filter** that Planetary Imager 0.2.0 writes down is used to put R, G and B together. A flat that was taken through another
   filter than the recording is left out.
