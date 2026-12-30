@@ -109,7 +109,7 @@ def test_a_simulated_date_may_be_in_the_future(tmp_path):
     p = write_ser(tmp_path / "a.ser", to8(scene()), 8, times=[later + 0.02 * i for i in range(6)])
     assert any("in the future" in x for x in open_recording(p).notes)
     p.with_suffix(".txt").write_text("Camera=ZWO ASI178MC (sim)\nObject=jupiter\nSimulatedDate=yes\n"
-                                     f"TimeCorrection_s={later - T0:+.3f}\nSoftware=Planetary Imager 0.2.0\n", encoding="utf-8")
+                                     f"TimeCorrection_s={later - T0:+.3f}\nSoftware=Planetary Imager 0.1.1\n", encoding="utf-8")
     r = open_recording(p)
     assert r.times[0] == pytest.approx(later, abs=1e-3) and not any("future" in x or "clock" in x for x in r.notes)
 
@@ -182,7 +182,7 @@ def test_the_last_second_is_missing_in_the_frame_log(tmp_path):
     rows = [f"{i + 1},{datetime.fromtimestamp(t, timezone.utc).isoformat(timespec='milliseconds')},{t - T0:.4f},0.01,4,4,100" for i, t in enumerate(true)]
     log, early = tmp_path / ".recording-1730182868.csv.part", tmp_path / ".recording-1730182868.ser.txt"
     log.write_text("\n".join(["frame,utc,t_s,sharpness,x,y,level", *rows[:150], rows[150][:9]]))
-    early.write_text("Camera=ZWO ASI585MC\nTarget=Jupiter\nExposure_ms=5\nSoftware=Planetary Imager 0.2.0\nUnfinished=True\n")
+    early.write_text("Camera=ZWO ASI585MC\nTarget=Jupiter\nExposure_ms=5\nSoftware=Planetary Imager 0.1.1\nUnfinished=True\n")
     r = open_recording(p)
     assert r.n == 200 and np.allclose(r.times, true, atol=2e-3) and r.meta.source("mid") == "imager"
     assert any("the last 50 of 200 frames are worked out" in x for x in r.notes)

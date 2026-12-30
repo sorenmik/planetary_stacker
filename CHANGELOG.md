@@ -4,18 +4,18 @@ What is new in each release, newest first. Downloads are on the
 [releases page](https://github.com/sorenmik/planetary_stacker/releases).
 
 Versions are `major.minor.patch` ([semantic versioning](https://semver.org)): a new minor version adds
-features, a new patch version only fixes bugs. Before 1.0.0 settings and file formats may still change
+features, a new patch version fixes bugs and adds small things. Before 1.0.0 settings and file formats may still change
 between minor versions. The program shows its version in the window title, writes it into the files it saves, and
 (if allowed in the settings) tells you when a newer one is out.
 
-## 0.2.0 — unreleased
+## 0.1.1 — unreleased
 
 - **A meridian flip during a recording** no longer smears the picture. The frames from before and after it were added up, upright
   and upside down. Now the longer part is used, and the notes say when the telescope turned over. A long recording that is stacked
   in pieces loses nothing: the pieces after the flip are turned round.
 - **A planet that is cut off by the edge all the time** gives a picture of the part that was recorded. Before, there was none, even if
   only the tips of Saturn's rings were missing. The night's list says for how much of a recording the planet was cut off.
-- **A planet that is only just cut off**, and Saturn's rings, are noticed in recordings of Planetary Imager 0.2.0, which writes down in
+- **A planet that is only just cut off**, and Saturn's rings, are noticed in recordings of Planetary Imager 0.1.1, which writes down in
   which frames it saw that.
 - **A short problem no longer costs a whole recording.** Clouds for a while, or a planet that left the picture, kept a recording out of
   the derotated picture. Now it counts how many good frames are left.
@@ -28,11 +28,11 @@ between minor versions. The program shows its version in the window title, write
 - **Focus lost during a recording** is told in the night's list, with the moment when it happened.
 - **A planet that is white in a recording** is called over-exposed in the night's list. Before, that was said only after stacking, as
   the frame log has the mean of the planet with the sky around it.
-- **The filter** that Planetary Imager 0.2.0 writes down is used to put R, G and B together. A flat that was taken through another
+- **The filter** that Planetary Imager 0.1.1 writes down is used to put R, G and B together. A flat that was taken through another
   filter than the recording is left out.
 - **A recording that was broken off by a crash** keeps the times of its frames, also when those of the last second are missing. The
-  night's list says what is not known about it. Planetary Imager 0.2.0 saves the settings and the times while it records.
-- **Recordings of Planetary Imager's simulator** at another date have that date in 0.2.0. One in the future is no longer taken for a
+  night's list says what is not known about it. Planetary Imager 0.1.1 saves the settings and the times while it records.
+- **Recordings of Planetary Imager's simulator** at another date have that date in 0.1.1. One in the future is no longer taken for a
   wrong clock.
 
 ## 0.1.0 — 2026-12-29

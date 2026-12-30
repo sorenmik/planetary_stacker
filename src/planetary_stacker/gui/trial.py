@@ -60,7 +60,7 @@ def small_night(folder: Path, recordings: int = 5, frames: int = 80, step_s: flo
             "Telescope": "C11", "Aperture_mm": 280,
             "ImageScale_arcsec_px": f"{scale:.4f}", "NorthFrom": "mount", "NorthAtStart_deg": 0.0,
             "NorthAtEnd_deg": 0.0, "Mirrored": "False", "Seeing_arcsec": f"{seeing(k):.2f}",
-            "Software": "Planetary Imager 0.2.0"})
+            "Software": "Planetary Imager 0.1.1"})
         out.append(path)
     return out
 
@@ -98,7 +98,7 @@ def small_mosaic(folder: Path, size: int = 900, tile: tuple[int, int] = (420, 32
             "End_UTC": iso(t + 20), "Exposure_ms": 4.0, "Gain": 100, "Sensor": "mono", "Bayer": "-", "Telescope": "C11",
             "Aperture_mm": 280,
             "ImageScale_arcsec_px": scale, **north, "MosaicTile": f"{true.index + 1}/{len(trial.hints['tiles'])}",
-            "Software": "Planetary Imager 0.2.0"})
+            "Software": "Planetary Imager 0.1.1"})
         trial.hints["tiles"][true.index]["file"] = str(path)  # (a tile recorded again: the later one)
         out.append(path)
     name = f"mosaic-{datetime.fromtimestamp(T0 - 9030, timezone.utc):%Y%m%d-%H%M%S}-tiles.json"

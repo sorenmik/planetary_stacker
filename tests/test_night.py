@@ -59,7 +59,7 @@ def record(folder: Path, t: float, seconds: float = 120.0, frames: int = 400, ta
                  "Dropped": 0, "Start_UTC": iso(t), "Mid_UTC": iso(t + seconds / 2), "End_UTC": iso(t + seconds),
                  "Exposure_ms": 5.0,
                  "Gain": 250, "Sensor": "mono" if bayer == "MONO" else "colour", "Bayer": bayer if bayer != "MONO" else "-",
-                 "Telescope": "C11", "Software": "Planetary Imager 0.2.0", **more}
+                 "Telescope": "C11", "Software": "Planetary Imager 0.1.1", **more}
         write_sidecar(path.with_suffix(".txt"), {k: v for k, v in lines.items() if v is not None})
     return path
 
@@ -446,7 +446,7 @@ def test_a_broken_off_recording_with_its_settings_and_times(tmp_path):
     part = tmp_path / ".recording-123.ser.part"
     part.write_bytes(raw)
     part.with_suffix(".txt").write_text("Camera=ZWO ASI462MC\nTarget=Jupiter\nExposure_ms=5\nGain=250\n"
-                                        "Software=Planetary Imager 0.2.0\nUnfinished=True\n")
+                                        "Software=Planetary Imager 0.1.1\nUnfinished=True\n")
     lines = p.with_suffix(".csv").read_text().splitlines(keepends=True)
     (tmp_path / ".recording-123.csv.part").write_text("".join(lines[:394]) + lines[394][:20])
     for f in (p, p.with_suffix(".txt"), p.with_suffix(".csv")):

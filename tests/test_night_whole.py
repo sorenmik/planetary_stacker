@@ -47,7 +47,7 @@ def film(path, clean: np.ndarray, t: float, frames: int, seed: int, **lines) -> 
     write_sidecar(path.with_suffix(".txt"), {
         "Camera": "ZWO ASI290MM", "Frames": frames, "Dropped": 0, "Start_UTC": iso(t), "Mid_UTC": iso((t + end) / 2),
         "End_UTC": iso(end), "Exposure_ms": 5.0, "Gain": 100, "Sensor": "mono", "Bayer": "-",
-        "Software": "Planetary Imager 0.2.0", **lines})
+        "Software": "Planetary Imager 0.1.1", **lines})
 
 
 @lru_cache(1)
