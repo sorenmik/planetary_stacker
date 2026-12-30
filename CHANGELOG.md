@@ -8,7 +8,7 @@ features, a new patch version fixes bugs and adds small things. Before 1.0.0 set
 between minor versions. The program shows its version in the window title, writes it into the files it saves, and
 (if allowed in the settings) tells you when a newer one is out.
 
-## 0.1.1 — unreleased
+## 0.1.1 — 2026-12-30
 
 - **A meridian flip during a recording** no longer smears the picture. The frames from before and after it were added up, upright
   and upside down. Now the longer part is used, and the notes say when the telescope turned over. A long recording that is stacked
