@@ -462,6 +462,7 @@ def _describe(rec: Recording, side) -> None:
         said.side, said.side_source = side.when, side.source
         said.fps = side.fps or said.fps
         said.clock_error_s, said.corrected = meta.get_value("clock_error_s"), meta.get_value("time_correction_s") is not None
+        said.simulated = bool(meta.get_value("simulated_date"))
         # (a full disk or a crash: the imager's frame log has the times the video lost)
         if rec.times is None and side.utc is not None and (len(side.utc) >= rec.n or "end" not in side.when):
             rec.times, note = times.continued(side.utc, rec.n)

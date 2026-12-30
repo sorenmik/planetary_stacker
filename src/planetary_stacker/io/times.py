@@ -51,6 +51,7 @@ class Said:
     side_source: str = "capture program"
     clock_error_s: float | None = None  # the computer's clock minus the true time
     corrected: bool = False  # ... the recording program has taken it out already
+    simulated: bool = False  # recorded with the imager's simulator, at a date that the user has set
 
 
 @dataclass
@@ -320,6 +321,7 @@ def settle(found: np.ndarray | None, n: int, said: Said) -> Settled:
             if abs(error) >= 0.5:
                 out.notes.append(f"The computer's clock was {_long(error)} {'fast' if error > 0 else 'slow'} when this was "
                                  f"recorded: the times are corrected by that")
-    if out.times is not None and out.times[-1] > (datetime.now(timezone.utc) + timedelta(days=2)).timestamp():
+    soon = (datetime.now(timezone.utc) + timedelta(days=2)).timestamp()
+    if out.times is not None and out.times[-1] > soon and not said.simulated:
         out.notes.append(f"The times are in the future ({_clock(float(out.times[-1]))}): the computer's clock was wrong")
     return out

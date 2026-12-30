@@ -104,6 +104,16 @@ def test_everything_the_imager_wrote(tmp_path):
     assert all(len(v) == 6 for v in r.log.values())
 
 
+def test_a_simulated_date_may_be_in_the_future(tmp_path):
+    later = T0 + 40 * 365.25 * 86400
+    p = write_ser(tmp_path / "a.ser", to8(scene()), 8, times=[later + 0.02 * i for i in range(6)])
+    assert any("in the future" in x for x in open_recording(p).notes)
+    p.with_suffix(".txt").write_text("Camera=ZWO ASI178MC (sim)\nObject=jupiter\nSimulatedDate=yes\n"
+                                     f"TimeCorrection_s={later - T0:+.3f}\nSoftware=Planetary Imager 0.2.0\n", encoding="utf-8")
+    r = open_recording(p)
+    assert r.times[0] == pytest.approx(later, abs=1e-3) and not any("future" in x or "clock" in x for x in r.notes)
+
+
 def test_times_the_imager_corrected_are_left_alone(tmp_path):
     r = open_recording(recording(tmp_path, txt=IMAGER + "TimeCorrection_s=-5.361\n"))
     assert np.allclose(r.times, [T0 + 0.02 * i for i in range(6)], atol=1e-4) and not any("clock" in x for x in r.notes)

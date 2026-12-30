@@ -31,6 +31,8 @@ between minor versions. The program shows its version in the window title, write
   filter than the recording is left out.
 - **A recording that was broken off by a crash** keeps the times of its frames, also when those of the last second are missing. The
   night's list says what is not known about it. Planetary Imager 0.2.0 saves the settings and the times while it records.
+- **Recordings of Planetary Imager's simulator** at another date have that date in 0.2.0. One in the future is no longer taken for a
+  wrong clock.
 
 ## 0.1.0 — 2026-12-29
 

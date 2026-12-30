@@ -37,7 +37,6 @@ for _name in ("connect", "connect_ex", "sendto"):
 socket.getaddrinfo = _offline
 
 import planetary_imager.config as config  # noqa: E402
-import planetary_imager.hardware.sim.camera as sim_camera  # noqa: E402
 from planetary_imager.control.field import is_mirrored, north_angle_of  # noqa: E402
 from planetary_imager.gui import main_window  # noqa: E402
 from planetary_imager.hardware.cameras import registry  # noqa: E402
@@ -61,18 +60,6 @@ def wait(seconds: float, until=None) -> None:
         time.sleep(0.005)
     if until is not None:
         raise SystemExit(f"{CASE}: waited {seconds:.0f} s in vain")
-
-
-class Clock:
-    """The computer's clock as the simulated camera sees it, set forward or back."""
-
-    ahead = 0.0
-
-    def __getattr__(self, name):
-        return getattr(time, name)
-
-    def time(self) -> float:
-        return time.time() + Clock.ahead
 
 
 class Window:
@@ -118,7 +105,8 @@ class Window:
             return time.time() - began > 1 and not self.w.ctx.sequencer.active and not self.w.ctx.engine.recording
 
         wait(60 + 2 * repeat * seconds, over)
-        return true | {"after": began + Clock.ahead, "before": time.time() + Clock.ahead}
+        ahead = self.sky.time_offset.total_seconds()  # (the simulated date)
+        return true | {"after": began + ahead, "before": time.time() + ahead}
 
 
 def whole() -> dict:
@@ -147,11 +135,10 @@ def flip() -> dict:
 def night() -> dict:
     """Mono recordings through R, G and B on both sides of 0:00 UTC. R and G are picked as the filter, B is in the target's name."""
     win = Window("Simulator ASI462MM")
-    sim_camera.time = Clock()
     glass, out, midnight = win.w.simulator.filter, {}, datetime(2026, 12, 31, tzinfo=timezone.utc)
     for name, minutes in (("R", -3), ("G", -1), ("B", 1)):
-        Clock.ahead = (midnight + timedelta(minutes=minutes) - datetime.now(timezone.utc)).total_seconds()
-        win.sky.time_offset, win.sky._scene = timedelta(seconds=Clock.ahead), None
+        win.w.simulator._sim_when = midnight + timedelta(minutes=minutes)  # (the date box has no seconds)
+        win.w.simulator._apply_time()
         glass.setCurrentIndex(glass.findData(name))
         assert win.w.capture.filter_name() == name
         if name == "B":

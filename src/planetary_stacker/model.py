@@ -54,7 +54,7 @@ class Meta(dict):
     mount         "eq" | "altaz"
     seeing, seeing_best        arcsec FWHM at 500 nm
     start, mid, end            UTC seconds
-    clock_error_s, time_correction_s
+    clock_error_s, time_correction_s; simulated_date: True when the imager's simulator showed another date than today
     kind          "light" | "flat" | "dark"; made_for: file name
     sequence      an id shared by the recordings of one sequence; sequence_index, sequence_count, sequence_interval_s
     segment, segment_length_s

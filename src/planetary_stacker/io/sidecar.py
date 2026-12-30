@@ -196,6 +196,8 @@ def _imager(v: dict[str, str]) -> SideFiles:
                       ("scale", "ImageScale_arcsec_px"), ("seeing", "Seeing_arcsec"), ("seeing_best", "SeeingBest_arcsec"),
                       ("sequence_interval_s", "SequenceInterval_s"), ("segment_length_s", "SegmentLength_s")):
         put(name, _positive(v.get(key)))
+    if v.get("SimulatedDate") == "yes":
+        put("simulated_date", True)
     for name, key in (("temperature_c", "Temperature_C"), ("clock_error_s", "ClockError_s"),
                       ("time_correction_s", "TimeCorrection_s"),
                       ("lookback_s", "LookBack_s"), ("stack_snr", "StackSNR")):
