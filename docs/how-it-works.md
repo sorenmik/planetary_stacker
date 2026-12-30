@@ -37,7 +37,8 @@ does. How far it can be undone depends on the noise. That is sharpening.
 
 Every frame is measured: how much fine detail it shows in each part of the picture, and how bright it is. Frames that are empty,
 double, torn, cut off or clouded are left out. When the telescope turned over to the other side of the pier meanwhile (a meridian
-flip), the picture is upside down from then on. The program sees that, uses the longer part, and says so. It does the same when
+flip), the picture is upside down from then on. The program sees that, uses the longer part, and says so. When a long recording is
+stacked in pieces, the pieces after the flip are turned round instead. The program also uses the longer part when
 the brightness jumps to another steady level: then the exposure or the gain was changed. Clouds are never that even.
 
 If the planet is cut off by the edge of the picture in nearly every frame, those frames are stacked after all. The picture then

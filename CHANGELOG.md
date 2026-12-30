@@ -11,7 +11,8 @@ between minor versions. The program shows its version in the window title, write
 ## 0.2.0 — unreleased
 
 - **A meridian flip during a recording** no longer smears the picture. The frames from before and after it were added up, upright
-  and upside down. Now the longer part is used, and the notes say when the telescope turned over.
+  and upside down. Now the longer part is used, and the notes say when the telescope turned over. A long recording that is stacked
+  in pieces loses nothing: the pieces after the flip are turned round.
 - **A planet that is cut off by the edge all the time** gives a picture of the part that was recorded. Before, there was none, even if
   only the tips of Saturn's rings were missing. The night's list says for how much of a recording the planet was cut off.
 - **A planet that is only just cut off**, and Saturn's rings, are noticed in recordings of Planetary Imager 0.2.0, which writes down in

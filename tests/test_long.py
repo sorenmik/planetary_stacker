@@ -149,6 +149,38 @@ def test_a_long_recording_is_sharper_in_pieces_than_in_one_go(twenty_minutes, mo
     assert any("switched off" in n for n in why) and "pieces" not in plain.info and plain.singles is None
 
 
+class Over(Turning):
+    """The telescope goes to the other side of the pier on the way: the picture is upside down from then on."""
+
+    def __init__(self, at: int) -> None:
+        super().__init__(20, 500)
+        self.at = at
+
+    def raw(self, i: int) -> np.ndarray:
+        a = super().raw(i)
+        return a[::-1, ::-1].copy() if i >= self.at else a
+
+
+@pytest.mark.parametrize("at, told", [(300, False), (170, False), (300, True)])
+def test_the_telescope_turned_over_during_a_long_recording(at, told):
+    """Within a piece the frames tell, and the smaller part is left out; from piece to piece the stacks do."""
+    rec = Over(at)
+    if told:
+        rec.meta.put("turned_over_s", float(rec.times[at] - rec.times[0]), "imager")
+    st, notes = stacked(rec)
+    upside = at < 250  # (the picture is laid like the piece in the middle)
+    if upside:
+        o = st.outline
+        o = replace(o, cx=SHAPE[1] - 1 - o.cx, cy=SHAPE[0] - 1 - o.cy, pole_deg=(o.pole_deg + 180) % 360)
+        st = replace(st, image=st.image[::-1, ::-1], outline=o)
+    assert kept(st) > 0.9 and abs(st.outline.pole_deg - OUTLINE.pole_deg) < 3 and st.outline.mirrored == OUTLINE.mirrored
+    assert any("Turning helped" in n for n in notes)
+    if not told:
+        minutes = {300: "about 12 min", 170: "6 min 4"}[at]  # (48 s; it is found to within a few frames)
+        assert any(f"(meridian flip) {minutes}" in n and "The pieces after that were" in n for n in notes)
+        assert st.meta.known("north_deg") is None and rec.meta.known("north_deg") == 20.0
+
+
 def test_a_wrong_image_scale_is_told_once(twenty_minutes):
     rec = Part(twenty_minutes, 0, twenty_minutes.n)
     rec.meta["scale"] = type(rec.meta["scale"])(0.47, "imager")

@@ -529,7 +529,8 @@ def _told_flip(rec: Recording) -> int | None:
 
 def _flip_note(rec: Recording, over: turned.Turned) -> str:
     from planetary_imager.bodies.info import fmt_duration
-    when = f" {fmt_duration(float(rec.times[over.frame] - rec.times[0]))} into the recording" if rec.times is not None else ""
+    whole = getattr(rec, "whole", rec)  # (this can be a piece of it)
+    when = f" {fmt_duration(float(rec.times[over.frame] - whole.times[0]))} into the recording" if rec.times is not None else ""
     n = int(over.bad.sum())
     return (f"The telescope turned over to the other side of the pier (meridian flip){when}: the {n} "
             f"frame{'s' if n > 1 else ''} {'after' if over.kept == 'before' else 'before'} that {'are' if n > 1 else 'is'} "
@@ -778,7 +779,8 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
             "tear_limit": round(tear_limit, 3), "noise_to_detail": round(band_noise, 4),
             "crossed_frames": int(crossed.reshape(n, -1).any(1).sum())}
     if over is not None:
-        info["turned_over"] = {"frame": over.frame, "kept": over.kept}
+        info["turned_over"] = {"frame": over.frame, "kept": over.kept,
+                               "time": None if rec.times is None else float(rec.times[over.frame])}
         info["notes"] = [_flip_note(rec, over)]
     if mine is not None and (other := shown & ~mine).any():
         info["notes"] = [*info.get("notes", []), _exposure_note(brightness, shown & mine, other)]

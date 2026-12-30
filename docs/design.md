@@ -290,6 +290,12 @@ real, every stretch was more like the one before as it is, by 0.03 or more in co
 each, all but those in the last 5 % were found (one of 8 % in a small Saturn was not), to within some 5 good frames. The part with fewer good
 frames is left out, and north is that of the part that is kept. When the frames do not tell (a planet without detail) the imager's
 `TurnedOver_s` counts. A long recording is stacked in pieces, and those after the flip are turned back like the others.
+When nobody wrote the flip down, the pieces' stacks are compared in the same way, and both halves have to say so. In seven
+series, two of them real, the next stack was more like the one before as it is by 0.08 or more. Two real recordings without a
+sure time were alike neither way: then nothing is turned.
+
+**A changed exposure** is a jump between two levels that are both steady to a few per cent. On 13 real recordings the brightness of
+a planet spreads by 1 % at most, and clouds are never that even. The part with more frames is used, unless it is white.
 
 **Impacts.** During the same pass `core/impact.py` keeps a small picture of every frame of a planet and looks for a round flash that comes and goes at
 one place of it ([how](how-it-works.md#flashes-of-impacts)). What it finds is in `info["impacts"]` of the analysis and of the stack: frames, time,

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from ..model import Stack
 from .frames import Source, each_frame
 
 GROUPS, EACH = 10, 6  # stretches of the recording, and how many frames of each are looked at
@@ -29,25 +30,31 @@ class Turned:
     bad: np.ndarray  # (n,) bool: the frames of the other part
 
 
+def _small(lum: np.ndarray, x: float, y: float, step: float) -> np.ndarray:
+    """The planet around its middle, with `step` px in one."""
+    if step > 1.5:
+        lum = cv2.GaussianBlur(lum, (0, 0), 0.4 * step)
+    m = np.array([[step, 0, x - step * HALF], [0, step, y - step * HALF]], np.float32)
+    return cv2.warpAffine(lum, m, (2 * HALF + 1, 2 * HALF + 1), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                          borderMode=cv2.BORDER_REPLICATE)
+
+
+def _detail(p: np.ndarray) -> np.ndarray:
+    return cv2.GaussianBlur(p, (0, 0), 1.0) - cv2.GaussianBlur(p, (0, 0), 5.0)
+
+
 class _Pictures:
-    def __init__(self, src: Source, x: np.ndarray, y: np.ndarray, radius: float) -> None:
+    def __init__(self, src: Source | None, x: np.ndarray, y: np.ndarray, radius: float) -> None:
         self.src, self.x, self.y, self.step = src, x, y, max(1.0, radius / DISK)
         v, u = np.mgrid[-HALF:HALF + 1, -HALF:HALF + 1]
         self.on = np.hypot(u, v) <= INNER * min(radius, DISK)
 
     def _one(self, i: int) -> np.ndarray:
-        s = self.step
-        lum = self.src.luma(self.src.frame(int(i)))
-        if s > 1.5:
-            lum = cv2.GaussianBlur(lum, (0, 0), 0.4 * s)
-        m = np.array([[s, 0, self.x[i] - s * HALF], [0, s, self.y[i] - s * HALF]], np.float32)
-        return cv2.warpAffine(lum, m, (2 * HALF + 1, 2 * HALF + 1), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
-                              borderMode=cv2.BORDER_REPLICATE)
+        return _small(self.src.luma(self.src.frame(int(i))), self.x[i], self.y[i], self.step)
 
     def of(self, frames: np.ndarray) -> np.ndarray:
         """These frames added up around the planet's middle, small, and only the detail in them."""
-        p = np.sum(list(each_frame([int(i) for i in frames], self._one)), axis=0, dtype=np.float32)
-        return cv2.GaussianBlur(p, (0, 0), 1.0) - cv2.GaussianBlur(p, (0, 0), 5.0)
+        return _detail(np.sum(list(each_frame([int(i) for i in frames], self._one)), axis=0, dtype=np.float32))
 
     def alike(self, a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
         """The correlation of two such pictures: b as it is, and turned by 180°."""
@@ -62,6 +69,22 @@ class _Pictures:
                 v = v - v.mean()
                 best = max(best, float(u @ v) / (float(u @ u) * float(v @ v) + 1e-30) ** 0.5)
         return best
+
+
+def of_stacks(stacks: list[Stack]) -> list[bool]:
+    """Which of these stacks of one long recording are upside down against the first. They are in the order of their times and
+    have an outline. Both halves of a stack have to say so."""
+    out, last = [], None
+    for s in stacks:
+        o = s.outline.scaled(1 / (s.settings.enlarge or 1.0))
+        p, now = _Pictures(None, None, None, o.radius), []
+        for a in (s.half_a, s.half_b) if s.has_halves else (s.image, s.image):
+            a = np.asarray(a if a.ndim == 2 else a.mean(axis=2), np.float32)
+            now.append(_detail(_small(a, s.outline.cx, s.outline.cy, p.step * (s.settings.enlarge or 1.0))))
+        flipped = last is not None and all(_way(p.alike(a, b)) < 0 for a, b in zip(last, now))
+        out.append(flipped != (out[-1] if out else False))
+        last = now
+    return out
 
 
 def _way(alike: tuple[float, float]) -> int:

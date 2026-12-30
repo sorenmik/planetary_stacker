@@ -25,7 +25,7 @@ import numpy as np
 from .io.parts import Part
 from .io.recording import Recording
 from .jobs import Job
-from .model import Meta, Outline, Stack, StackSettings
+from .model import Meta, Outline, Stack, StackSettings, Value
 
 log = logging.getLogger(__name__)
 
@@ -140,6 +140,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     """The recording stacked in `count` pieces, which are turned to its middle and added up. (None, why) when they cannot be
     turned: then it has to be stacked in one go. analysis: when all its frames were measured before, for the impacts in it."""
     from .core import impact
+    from .core import turned as turned_over
     from .core.stacker import fit_in_memory, stack_recording
     from .geometry.derotate import derotate_if_it_helps
     from .geometry.fit import find_orientation, size_note, take_scale, way_known
@@ -179,10 +180,12 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     if len(stacks) < 2:
         return None, [f"{said}. Its pieces could not be turned", *notes[:1]]
     job.step(0.92, "Turning the pieces")
-    way = []
-    if not way_known(stacks):
-        found = find_orientation(stacks)
-        way = [found.sentence]
+    way, over = [], turned_over.of_stacks(stacks) if rec.meta.get_value("turned_over_s") is None else []
+    if any(over):
+        way = [_lay(stacks, over, rec)]
+    if any(over) or not way_known(stacks):
+        found = find_orientation(stacks, laid=any(over))
+        way.append(found.sentence)
     # one image scale for all of them: the measured one when most pieces say so, and not when only a few poor ones do
     other = [st.info["outline"]["scale"] for st in stacks if st.info["outline"].get("other_size")]
     measured = float(np.median(other)) if 2 * len(other) > len(stacks) else None
@@ -192,6 +195,8 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     result, helped = derotate_if_it_helps(stacks, job=job.part(0.93, 1.0))
     singles.keep(result, stacks)
     _tell_all(result, rec, settings, stacks, len(parts))
+    if any(over):
+        _doubt_north(result.meta)
     take_scale(result, None if typed else measured)
     if known is not None or impact.LOOK:  # (no entry: not looked for)
         # (the frames may have been measured before the recording's time was corrected)
@@ -208,6 +213,35 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
         written = rec.meta.get_value("scale") / (result.settings.enlarge or 1.0)
         size = [size_note(rec.meta.get_value("object"), written, measured, typed)]
     return result, [text, *([helped.sentence] if helped is not None else []), *way, *size]
+
+
+def _doubt_north(meta: Meta) -> None:
+    """Where north was is written for one side of the flip, and nobody knows for which."""
+    for name in ("north_deg", "north_end_deg"):
+        if (v := meta.get(name)) is not None and v.source != "typed in":
+            meta[name] = Value(v.value, "assumed")
+
+
+def _lay(stacks: list[Stack], over: list[bool], rec: Recording) -> str:
+    """The telescope turned over, and only the pictures tell: the pole of the pieces that are upside down (`over`) goes to the
+    other end of the axis. Returns what the user should know."""
+    from planetary_imager.bodies.info import fmt_duration
+
+    from .pipeline import place
+    pole = None
+    for s, now in zip(stacks, over):
+        _doubt_north(s.meta)
+        place(s)
+        p = s.outline.pole_deg - (180.0 if now else 0.0)
+        if pole is not None and abs((p - pole + 180.0) % 360.0 - 180.0) > 90:  # (one picture often does not tell the ends apart)
+            p += 180.0
+        pole = p % 360.0
+        s.outline = replace(s.outline, pole_deg=(pole + (180.0 if now else 0.0)) % 360.0)
+    first = next(k for k, now in enumerate(over) if now)
+    at = next((s.info["turned_over"]["time"] for s in stacks[first - 1:first + 1] if "turned_over" in s.info), None)
+    when = fmt_duration(float((at or (stacks[first - 1].last + stacks[first].first) / 2) - rec.times[0]))
+    return (f"The telescope turned over to the other side of the pier (meridian flip) {'' if at else 'about '}{when} into the "
+            "recording. The pieces after that were upside down, and were turned round")
 
 
 CUT_S = 9.0  # seconds before and after a cut that are looked at once more for impacts
@@ -258,6 +292,7 @@ def _tell_all(result: Stack, rec: Recording, settings: StackSettings, stacks: li
     info = result.info
     info["derotated"] = True
     info["pieces"] = count
+    info.pop("turned_over", None)  # (that of one piece)
     info["frames_good"] = sum(int(s.info.get("frames_good", 0)) for s in stacks)
     left_out: dict[str, int] = {}
     for s in stacks:

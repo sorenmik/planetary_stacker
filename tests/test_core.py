@@ -320,7 +320,9 @@ def test_a_flip_that_only_the_capture_program_knows_of():
     assert "turned_over" not in analyse(rec).info
     rec.meta.put("turned_over_s", 0.79, "imager")
     a = analyse(rec)
-    assert a.info["turned_over"] == {"frame": 40, "kept": "before"} and a.good[:40].all() and not a.good[40:].any()
+    over = a.info["turned_over"]
+    assert (over["frame"], over["kept"], round(over["time"] - 1.7e9, 3)) == (40, "before", 0.8)
+    assert a.good[:40].all() and not a.good[40:].any()
 
 
 def test_halves_take_turns_in_stretches_of_time():
