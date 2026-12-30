@@ -94,6 +94,8 @@ class Window:
         s.repeat.setValue(repeat)
         s.interval.setValue(0)
         wait(1.0)
+        self.w.capture.ae_once.click()  # (the one at the start may have ended before the telescope was in focus: a white planet)
+        wait(60, lambda: not self.w.capture._ae_once)
         true, began = {}, time.time()
         s.start()
 
