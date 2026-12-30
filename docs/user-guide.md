@@ -227,7 +227,8 @@ A planet turns while you record it. Here several recordings are derotated to one
 and nothing is smeared. Choose the recordings on the timeline first.
 
 * **Recordings**: **Weight by sharpness and noise** lets better recordings count more. **Leave out clouds and very
-  poor seeing** drops recordings with a problem, and those with a seeing of more than 1.6 times the usual one.
+  poor seeing** drops recordings that are over-exposed or out of focus, and those with a seeing of more than 1.6 times the
+  usual one. Clouds, or a planet that left the picture for a while, only count when fewer than 100 good frames are left.
 * **Derotate to**: **Time (UTC)** is the moment the picture will show. **AUTO** takes the middle of the recordings.
   **Central meridian** tells the longitude in the middle of the disk then.
 * **Disk and orientation**: **Outline** is the disk as it was found. **North** and **Mirrored** come from Planetary Imager.

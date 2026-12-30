@@ -55,10 +55,11 @@ class Curve:
     median: float  # of the sharpness
     best: float  # the sharpness that one frame in ten reaches
     bright: float  # the level that one frame in ten reaches
-    dim_share: float  # 0..1: how much of the recording had less than 70 % of that (clouds)
+    dim_share: float  # 0..1: how much of the recording had less than 70 % of that (clouds), of the frames with a planet
     lost_share: float  # 0..1: how much of it was without a planet in the picture
     # the planet's middle (x, y in px) in some 600 of the frames, NaN where none was seen. None: the Moon, the Sun
     places: np.ndarray | None = field(default=None, repr=False)
+    dark: np.ndarray | None = field(default=None, repr=False)  # which of these frames are so dim
 
 
 @dataclass(eq=False)
@@ -80,6 +81,7 @@ class Item:
     kind: str = LIGHT
     filter: str | None = None
     seeing: float | None = None  # arcsec
+    clear: float = 1.0  # 0..1: how much of it shows the whole planet and no clouds, as far as the frame log tells (judge.look)
     height: float | None = None  # degrees above the horizon in the middle of the recording; None: the site is not known
     curve: Curve | None = None
     # from a few frames (judge.peek), only where neither the seeing nor the curve is known; to compare only

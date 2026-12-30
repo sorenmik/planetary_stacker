@@ -42,8 +42,8 @@ class DerotateTab(Tab):
         self.weigh = check("Weight by sharpness and noise",
                            "Each recording counts as much as its sharpness and its noise deserve.", True)
         self.leave = check("Leave out clouds and very poor seeing",
-                           "Recordings with clouds or another problem, and those with much worse seeing than the others, are "
-                           "not used.", True, lambda _on: self.refresh())
+                           "Recordings with a problem in all frames, with fewer than 100 frames without clouds, or with much worse "
+                           "seeing than the others are not used.", True, lambda _on: self.refresh())
         c.add(self.weigh)
         c.add(self.leave)
         self.limit = note()
@@ -154,11 +154,9 @@ class DerotateTab(Tab):
         some = [p for p in self._pieces() if p.time is not None]
         if not self.leave.isChecked() or len(some) < 2:
             return some, []
-        bad = {p.key for p in some if backend.serious(p.info) or p.error}
-        seeing = sorted(p.info.seeing for p in some if p.info is not None and p.info.seeing and p.key not in bad)
-        if len(seeing) > 2:
-            most = 1.6 * seeing[len(seeing) // 2]
-            bad |= {p.key for p in some if p.info is not None and (p.info.seeing or 0) > most}
+        from ...night.judge import worth_adding
+        good = {id(i) for i in worth_adding([p.info for p in some if p.info is not None and not p.error])}
+        bad = {p.key for p in some if p.error or p.info is not None and id(p.info) not in good}
         return [p for p in some if p.key not in bad], [p for p in some if p.key in bad]
 
     def _span(self) -> tuple[float, float] | None:

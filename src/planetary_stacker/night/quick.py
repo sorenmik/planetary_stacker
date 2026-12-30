@@ -183,24 +183,27 @@ def _curve(item: Item, found: list[Problem]) -> Curve | None:
     elif item.start is not None and item.end is not None:
         t = np.linspace(item.start, item.end, len(rows))
     sharp, level = col["sharpness"], col.get("level", np.full(len(rows), np.nan))
-    lit = level[np.isfinite(level)]
-    bright = float(np.percentile(lit, 90)) if len(lit) else 0.0
-    dim = float((lit < DIM * bright).mean()) if bright > 0 else 0.0
     x, y = col.get("x"), col.get("y")
-    lost, places = 0.0, None
+    lost, places, seen = 0.0, None, np.isfinite(level)
     if x is not None and y is not None:
         there = np.isfinite(x) & np.isfinite(y)
         if there.any():  # (never any: the Moon, the Sun, or no planet was looked for)
             lost = float(1 - there[np.isfinite(sharp)].mean())
             places = np.where(there[:, None], np.stack([x, y], 1), np.nan)
+            seen &= there  # (without a planet the level is that of the empty sky: dark, but no clouds)
+    bright = float(np.percentile(level[seen], 90)) if seen.any() else 0.0
+    dark = seen & (level < DIM * bright)
+    dim = float(dark[seen].mean()) if seen.any() else 0.0
     good = sharp[np.isfinite(sharp)]
     parts = [p for p in np.array_split(np.arange(len(rows)), min(POINTS, len(rows))) if len(p)]
     c = Curve([float(np.mean(t[p])) for p in parts], [_mid(sharp[p]) for p in parts], [_mid(level[p]) for p in parts],
-              float(np.median(good)), float(np.percentile(good, 90)), bright, dim, lost, places)
+              float(np.median(good)), float(np.percentile(good, 90)), bright, dim, lost, places, dark)
     if dim > 0.1:
-        found.append(Problem(f"Clouds: {100 * dim:.0f} % of the recording is much darker than the rest", CLOUDS))
+        what = "Clouds" if places is not None or item.object not in ("moon", "sun") else (
+            f"Clouds, or the {item.object.capitalize()} left the picture")
+        found.append(Problem(f"{what}: {100 * dim:.0f} % of the recording is much darker than the rest", CLOUDS))
     if lost > 0.1:
-        found.append(Problem(f"The planet was out of the picture for {100 * lost:.0f} % of the recording", CUT))
+        found.append(Problem(f"The planet was not in the picture, or not seen, for {100 * lost:.0f} % of the recording", CUT))
     return c
 
 

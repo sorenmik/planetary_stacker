@@ -477,6 +477,11 @@ the prominences, false colour. In a series the surface is turned back so that sp
 | Do | `batch.py`, `state.py` | The plan carried out |
 | Tell | `report.py` | One `.html` page without scripts, folder names or anything from the internet |
 
+Clouds for a while, or a planet that left the picture, do not keep a recording out of the derotated picture: the stack leaves those frames out
+anyway. It counts how many good ones are left, by the `.csv`. Measured on the 20-minute Jupiter: three whole recordings and one of which only the
+first frames were used. The score of the stack went from 72.5 to 72.3 and from 74.0 to 74.6 with 300 frames, to 72.6 and 74.3 with 100, and stayed the
+same with 30, as each counts by its sharpness and noise. The limit is 100. With all its 1,200 frames it was 74.5.
+
 What is made without asking: recordings of one planet that are close in time are added up (Jupiter 20 minutes, Saturn 30, Mars 40). An animation
 is made from two recordings of a planet on, from ten of anything else, and from one recording of ten minutes or more.
 

@@ -290,6 +290,30 @@ def test_problems_are_named(tmp_path):
     assert kinds(again.recordings[7]) == {CLOUDS}
 
 
+def test_a_short_problem_does_not_throw_a_recording_out(tmp_path):
+    """The frames with the problem are left out of its stack anyway: what counts is how many are left."""
+    more = {"ImageScale_arcsec_px": 4.0}  # (Jupiter: radius some 5 px)
+    good = [record(tmp_path, T0 + 240 * k, **more) for k in range(3)]
+    gone, sky = (None, None), lambda at: 30.0 if at > 0.7 else 100.0  # (an empty picture is dark, and that is no cloud)
+    left = record(tmp_path, T0 + 720, level=sky, xy=lambda at: gone if at > 0.7 else (16.0, 12.0), **more)
+    cut = record(tmp_path, T0 + 960, xy=lambda at: (2.0, 12.0) if at < 0.5 else (16.0, 12.0), **more)
+    passing = record(tmp_path, T0 + 1200, level=sky, **more)
+    mostly = record(tmp_path, T0 + 1440, xy=lambda at: (2.0, 12.0) if at < 0.8 else (16.0, 12.0), **more)
+    hazy = record(tmp_path, T0 + 1680, level=40.0, **more)
+    n = scan_folder(tmp_path)
+    of = {i.path: i for i in n.recordings}
+    assert [kinds(of[p]) for p in (left, cut, passing, mostly, hazy)] == [{CUT}, {CUT}, {CLOUDS}, {CUT}, {CLOUDS}]
+    assert [round(of[p].clear, 1) for p in (*good, left, cut, passing, mostly, hazy)] == [1, 1, 1, 0.7, 0.5, 0.7, 0.2, 0]
+    assert {i.path for i in judge.worth_adding(n.recordings)} == {*good, left, cut, passing}
+
+
+def test_the_moon_may_have_left_the_picture(tmp_path):
+    """The imager writes no place for the Moon: a dark spell may be clouds, or the sky beside it."""
+    p = record(tmp_path, T0, target="Moon", xy=(None, None), level=lambda at: 30.0 if at > 0.6 else 100.0)
+    i = read_and_judge(tmp_path, p)
+    assert i.problems[0].startswith("Clouds, or the Moon left the picture: 40 %") and round(i.clear, 1) == 0.6
+
+
 def test_bad_seeing_is_not_called_out_of_focus(tmp_path):
     for k in range(5):
         record(tmp_path, T0 + 240 * k, sharp=0.003 if k == 2 else 0.01, Seeing_arcsec=2.4 if k == 2 else 1.2)

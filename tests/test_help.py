@@ -169,8 +169,7 @@ def test_the_numbers_are_those_of_the_code():
     assert f"about {tryit.SIZE_MB} MB" in text
     assert "Jupiter ten times" in text and tryit.JUPITERS == 10
     assert f"The usual limit is {LIMIT}" in how
-    derotate = (GUI / "tabs" / "derotate.py").read_text(encoding="utf-8")
-    assert "more than 1.6 times" in text and "1.6 * seeing" in derotate
+    assert f"more than {judge.MUCH_WORSE} times" in text and f"fewer than {judge.LEFT} good frames" in text
 
 
 def test_what_the_documents_say_has_no_effect_has_none():

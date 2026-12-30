@@ -12,11 +12,13 @@ from statistics import median
 import numpy as np
 
 from ..model import Picture, Stack
-from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, SERIOUS, SMEARED, Item, Night, Problem, plural
+from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, SMEARED, Curve, Item, Night, Problem, plural
 
 NEAR_S = 45 * 60.0  # recordings this near in time are compared
 FEWEST = {"moon": 50, "sun": 50}  # frames
 FEWEST_PLANET = 300
+SPOILT = (BROKEN, OVER, FOCUS)  # all frames of such a recording have the problem
+LEFT = 100  # usable frames: with fewer, a recording with clouds or a planet that left the picture is not added up
 MUCH_WORSE = 1.6  # times the usual seeing of the group: not added up
 RINGS = 2.27  # Saturn's rings: the outer edge, in radii of the globe
 WHITE = 0.97  # of full scale: a pixel of the stack this bright was at the end of the scale in most frames
@@ -52,7 +54,9 @@ def _alone(i: Item, sizes: dict) -> list[Problem]:
         out.append(Problem(f"Too dark: the planet reaches only {100 * c.bright / full:.1f} % of the brightness the camera can "
                            f"record. "
                            "More gain or a longer exposure would have given less noise", DIM))
-    share, sides = _cut(i, sizes)
+    over, sides = _cut(i, sizes)
+    share = float(over.mean()) if len(over) else 0.0
+    i.clear = _clear(c, over)
     if share > 0.1 and not i.has(CUT):
         often = "all the time" if share > 0.98 else f"for {100 * share:.0f} % of the recording"
         out.append(Problem(f"The planet was cut off at the {' and '.join(sides)} edge{'s' if len(sides) > 1 else ''} of the "
@@ -60,16 +64,30 @@ def _alone(i: Item, sizes: dict) -> list[Problem]:
     return out
 
 
-def _cut(i: Item, sizes: dict) -> tuple[float, list[str]]:
-    """In what share of the frames that show the planet it reaches over the picture's edge (0..1), and at which edges."""
+def _clear(c: Curve, over: np.ndarray) -> float:
+    """How much of the recording can be used: the planet is seen, whole and not behind clouds."""
+    if c.dark is None or not len(c.dark):
+        return 1.0
+    good = ~c.dark
+    if c.places is not None:
+        there = np.isfinite(c.places[:, 0])
+        good &= there
+        if len(over):
+            good[there] &= ~over
+    return float(good.mean())
+
+
+def _cut(i: Item, sizes: dict) -> tuple[np.ndarray, list[str]]:
+    """In which of the logged frames that show the planet it reaches over the picture's edge, and at which edges. Nothing: it is
+    not known how large it is, or where."""
     far = _reach_px(i, sizes)
     if far is None or i.shape is None or i.curve is None or i.curve.places is None:
-        return 0.0, []
+        return np.zeros(0, bool), []
     x, y = i.curve.places[np.isfinite(i.curve.places[:, 0])].T
     h, w = i.shape
     over = np.stack([x - far[0] < 0, x + far[0] > w - 1, y - far[1] < 0, y + far[1] > h - 1])
-    each, share = over.mean(1), float(over.any(0).mean())
-    return share, [s for s, v in zip(("left", "right", "top", "bottom"), each) if v and v >= min(0.1, each.max())]
+    each = over.mean(1)
+    return over.any(0), [s for s, v in zip(("left", "right", "top", "bottom"), each) if v and v >= min(0.1, each.max())]
 
 
 def _reach_px(i: Item, sizes: dict) -> tuple[float, float] | None:
@@ -110,6 +128,7 @@ def _against(i: Item, same: list[Item]) -> list[Problem]:
         return []
     bright = median(o.curve.bright for o in near)
     if bright > 0 and c.bright < 0.6 * bright:
+        i.clear = 0.0
         return [Problem(f"Clouds or haze: only {100 * c.bright / bright:.0f} % as bright as the recordings before and after",
                         CLOUDS)]
     sharp = median(o.curve.median for o in near)
@@ -123,9 +142,12 @@ def _against(i: Item, same: list[Item]) -> list[Problem]:
 
 
 def worth_adding(items: Sequence[Item]) -> list[Item]:
-    """Those of some recordings that are turned and added up: not the ones with clouds or another serious problem, nor those
-    with much worse seeing than the others. The rule of the Derotate tab ("Leave out clouds and very poor seeing")."""
-    good = [i for i in items if not any(p.kind in SERIOUS for p in i.problems)]
+    """Those of some recordings that are turned and added up: not the ones that are broken, over-exposed or out of focus, nor
+    those with much worse seeing than the others. One with clouds, or with a planet that left the picture for a while, is good
+    enough as long as enough of its frames are: the others are left out of its stack. The rule of the Derotate tab ("Leave out
+    clouds and very poor seeing")."""
+    good = [i for i in items if not any(p.kind in SPOILT for p in i.problems)
+            and (i.frames * i.clear >= LEFT or not (i.has(CLOUDS) or i.has(CUT)))]
     seeing = sorted(i.seeing for i in good if i.seeing)
     if len(seeing) > 2:
         most = MUCH_WORSE * seeing[len(seeing) // 2]
