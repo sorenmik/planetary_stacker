@@ -2,7 +2,7 @@
 camera has turned by 180° with it. Added up with the others they give a smeared picture.
 
 Most files do not tell, so it is seen in the frames: the recording is divided into stretches, and the best frames of each are
-compared with those of the stretch before, as they are and turned by 180°. Measured on 28 recordings without a flip, 11 of them
+compared with those of the stretch before, as they are and turned by 180°. Measured on 27 recordings without a flip, 10 of them
 real ones: every stretch was more like the one before as it is (correlation 0.90 to 1.00) than turned (0.06 to 0.95, always at
 least 0.03 less). Across a flip it is the other way round."""
 from __future__ import annotations

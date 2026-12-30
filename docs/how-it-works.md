@@ -39,8 +39,8 @@ Every frame is measured: how much fine detail it shows in each part of the pictu
 double, torn, cut off or clouded are left out. When the telescope turned over to the other side of the pier meanwhile (a meridian
 flip), the picture is upside down from then on. The program sees that, uses the longer part, and says so.
 
-If the planet is cut off by the edge of the picture in nearly every frame, those frames are stacked after all. The picture then shows
-the part that was recorded. It gets no clean edge and cannot be derotated, because both need the whole outline.
+If the planet is cut off by the edge of the picture in nearly every frame, those frames are stacked after all. The picture then
+shows the part that was recorded. It gets no clean edge and cannot be derotated, because both need the whole outline.
 
 Few frames give a sharp and noisy stack, many give a smooth and soft one. The best number differs from one recording to the
 next. With **Auto** the program makes several stacks and keeps the best one.

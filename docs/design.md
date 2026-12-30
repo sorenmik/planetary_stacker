@@ -277,7 +277,7 @@ clean edge, no position, no derotation, and the notes say so. Jupiter in a windo
 (median). Whole frames win early because few are enough: 5 of them already agree with the full stack to 0.98 (bright simulated planets).
 
 **A meridian flip** turns the camera by 180° while it records. `core/turned.py` divides the good frames into ten stretches and
-compares the best frames of each with those of the stretch before, as they are and turned. On 28 recordings without a flip, 11 of them
+compares the best frames of each with those of the stretch before, as they are and turned. On 27 recordings without a flip, 10 of them
 real, every stretch was more like the one before as it is, by 0.03 or more in correlation. With flips put into nine of them at ten places
 each, all but those in the last 5 % were found (one of 8 % in a small Saturn was not), to within some 5 good frames. The part with fewer good
 frames is left out, and north is that of the part that is kept. When the frames do not tell (a planet without detail) the imager's
