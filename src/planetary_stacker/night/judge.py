@@ -12,7 +12,7 @@ from statistics import median
 import numpy as np
 
 from ..model import Picture, Stack
-from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, SMEARED, Curve, Item, Night, Problem, plural
+from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, SMEARED, WHITE, Curve, Item, Night, Problem, plural
 
 NEAR_S = 45 * 60.0  # recordings this near in time are compared
 FEWEST = {"moon": 50, "sun": 50}  # frames
@@ -21,7 +21,6 @@ SPOILT = (BROKEN, OVER, FOCUS)  # all frames of such a recording have the proble
 LEFT = 100  # usable frames: with fewer, a recording with clouds or a planet that left the picture is not added up
 MUCH_WORSE = 1.6  # times the usual seeing of the group: not added up
 RINGS = 2.27  # Saturn's rings: the outer edge, in radii of the globe
-WHITE = 0.97  # of full scale: a pixel of the stack this bright was at the end of the scale in most frames
 
 
 # --- before stacking ----------------------------------------------------------------------------------------------------------
@@ -48,9 +47,7 @@ def _alone(i: Item, sizes: dict) -> list[Problem]:
     if c is None:
         return out
     full = 65535.0 if i.bits > 8 else 255.0
-    if c.bright > 0.85 * full:
-        out.append(Problem("Over-exposed: most of the picture is white, and there is no detail in white", OVER))
-    elif 0 < c.bright < 0.02 * full:
+    if 0 < c.bright < 0.02 * full:
         out.append(Problem(f"Too dark: the planet reaches only {100 * c.bright / full:.1f} % of the brightness the camera can "
                            f"record. "
                            "More gain or a longer exposure would have given less noise", DIM))

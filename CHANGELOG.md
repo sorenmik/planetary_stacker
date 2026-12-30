@@ -22,6 +22,8 @@ between minor versions. The program shows its version in the window title, write
 - **The notes tell when fewer than half of the frames could be used**, and why.
 - **Recordings started by hand at even steps** count as a sequence, also when Planetary Imager made them.
 - **No more false "Clouds"** when the planet was not in the picture for a while.
+- **A planet that is white in a recording** is called over-exposed in the night's list. Before, that was said only after stacking, as
+  the frame log has the mean of the planet with the sky around it.
 - **The filter** that Planetary Imager 0.2.0 writes down is used to put R, G and B together. A flat that was taken through another
   filter than the recording is left out.
 - **A recording that was broken off by a crash** keeps the times of its frames, also when those of the last second are missing. The

@@ -16,11 +16,13 @@ import numpy as np
 from ..io import recording as reader
 from ..io import sidecar
 from ..io.names import filter_in, object_of
-from .items import BROKEN, CLOUDS, CUT, DROPPED, LIGHT, OTHER, TIMES, Curve, Item, Problem
+from .items import BROKEN, CLOUDS, CUT, DROPPED, LIGHT, OTHER, OVER, TIMES, WHITE, Curve, Item, Problem
 
 ROWS = 600  # so many lines of a frame log are looked at, evenly spread
 POINTS = 60  # so many points has the curve made from them
 DIM = 0.7  # less light than this share of the brightest frames': something is in front of the planet
+MAYBE_WHITE = 0.25  # of full scale: with less light than this in the box around the planet, not much of it can be white
+MUCH_WHITE = 0.1  # of the disk
 PART = ".ser.part"  # the imager's file while it records: .recording-….ser.part
 # (... and .recording-….ser_1.part beside a file that was left behind from the same second)
 _PART = re.compile(r"\.ser(_\d+)?\.part$", re.IGNORECASE)
@@ -206,9 +208,30 @@ def _curve(item: Item, found: list[Problem]) -> Curve | None:
         what = "Clouds" if places is not None or item.object not in ("moon", "sun") else (
             f"Clouds, or the {item.object.capitalize()} left the picture")
         found.append(Problem(f"{what}: {100 * dim:.0f} % of the recording is much darker than the rest", CLOUDS))
+    if bright > MAYBE_WHITE * (65535.0 if item.bits > 8 else 255.0):
+        bright_frames = col["frame"][seen & ~dark]
+        white = _white(item.path, bright_frames[np.linspace(0, len(bright_frames) - 1, 5).astype(int)])
+        if white > MUCH_WHITE:
+            what = "surface" if item.object in ("moon", "sun") else "disk"
+            found.append(Problem(f"{100 * white:.0f} % of the {what} is over-exposed. There is no detail in the white part", OVER))
     if lost > 0.1:
         found.append(Problem(f"The planet was not in the picture, or not seen, for {100 * lost:.0f} % of the recording", CUT))
     return c
+
+
+def _white(path: Path, frames: np.ndarray) -> float:
+    """How much of what is lit in some frames is at the end of the scale. The log has only the mean of a box with sky in it."""
+    lit = white = 0
+    try:
+        with reader.open_recording(path) as rec:
+            for k in frames:
+                img = np.asarray(rec.raw(min(int(k), rec.n) - 1))
+                img = img.max(axis=2) if img.ndim == 3 else img
+                lit += int((img > 0.2 * rec.full).sum())
+                white += int((img >= WHITE * rec.full).sum())
+    except (OSError, ValueError, reader.RecordingError):  # (stacking it will tell what is wrong with it)
+        return 0.0
+    return white / max(1, lit)
 
 
 def _mid(a: np.ndarray) -> float:

@@ -25,6 +25,7 @@ TIMES = "times"
 SMEARED = "smeared"
 OTHER = "other"
 
+WHITE = 0.97  # of full scale: a pixel this bright was at the end of the scale, or in most frames of a stack
 NO_TIME = "Without a time"  # the name of the "night" of recordings whose time nobody knows
 
 SERIOUS = (BROKEN, CLOUDS, OVER, CUT, FOCUS)  # shown in red; the others are worth knowing

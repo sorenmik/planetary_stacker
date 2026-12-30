@@ -33,14 +33,14 @@ def iso(t: float) -> str:
 def record(folder: Path, t: float, seconds: float = 120.0, frames: int = 400, target: str = "Jupiter", tag: str = "",
            bayer: str = "RGGB",
            size: tuple[int, int] = (24, 32), sharp=0.01, level=100.0, name: str = "", txt: bool = True, log: bool = True,
-           xy=(16.0, 12.0),
+           xy=(16.0, 12.0), disk: int = 120,
            **more) -> Path:
     """One recording as the imager leaves it: .ser with frame times, .csv and .txt. more: further lines of the .txt."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{name or winjupos_stem(target, t + seconds / 2, tag)}.ser"
     times = np.linspace(t, t + seconds, frames)
     frame = np.full(size, 60, np.uint8)
-    frame[8:16, 10:22] = 120
+    frame[8:16, 10:22] = disk
     rows = FrameLog(path.with_suffix(".csv")) if log else None
     with SerWriter(path, size[1], size[0], bayer, 8, instrument="ZWO ASI462MC" if bayer != "MONO" else "ZWO ASI290MM",
                    telescope="C11") as w:
@@ -281,7 +281,7 @@ def test_problems_are_named(tmp_path):
     passing = record(tmp_path, T0 + 1440, level=lambda at: 30.0 if at > 0.7 else 100.0)
     hazy = record(tmp_path, T0 + 1680, level=40.0)
     blurred = record(tmp_path, T0 + 1920, sharp=0.003)
-    white = record(tmp_path, T0 + 2160, level=250.0, Exposure_ms=50)
+    white = record(tmp_path, T0 + 2160, level=140.0, disk=255, Exposure_ms=50)
     gone = record(tmp_path, T0 + 2400, xy=lambda at: (None, None) if at > 0.8 else (16.0, 12.0))
     few = record(tmp_path, T0 + 2640, frames=40)
     slow = record(tmp_path, T0 + 2880, Dropped=300)
@@ -291,12 +291,24 @@ def test_problems_are_named(tmp_path):
     assert [kinds(of[p]) for p in (passing, hazy, blurred, white, gone, few, slow)] == [{CLOUDS}, {CLOUDS}, {FOCUS}, {OVER},
                                                                                         {CUT}, {FEW}, {DROPPED}]
     assert "30 % of the recording" in of[passing].problems[0] and "40 % as bright" in of[hazy].problems[0]
+    assert "of the disk is over-exposed" in of[white].problems[0]
     order = judge.rank(n.recordings)
     assert set(order[:7]) == {of[p] for p in [*good, slow]} and order[-1] is of[blurred]
     # the comparison is made anew each time, not added up
     again = scan_folder(tmp_path, previous=n)
     assert [i.problems for i in again.recordings] == [i.problems for i in n.recordings]
     assert kinds(again.recordings[7]) == {CLOUDS}
+
+
+def test_white_is_seen_where_the_planet_is(tmp_path):
+    """The log only has the mean of a box with sky in it: the pixels tell. A frame without the planet has none that are lit."""
+    gone = record(tmp_path, T0, level=lambda at: 140.0 if at > 0.7 else 5.0, disk=255,
+                  xy=lambda at: (16.0, 12.0) if at > 0.7 else (None, None))
+    bright = record(tmp_path, T0 + 240, level=140.0, disk=240)
+    moon = record(tmp_path, T0 + 480, level=140.0, disk=255, target="Moon", xy=(None, None))
+    of = {i.path: i for i in scan_folder(tmp_path).recordings}
+    assert kinds(of[gone]) == {CUT, OVER} and not of[bright].problems
+    assert "of the surface is over-exposed" in of[moon].problems[0]
 
 
 def test_a_short_problem_does_not_throw_a_recording_out(tmp_path):
