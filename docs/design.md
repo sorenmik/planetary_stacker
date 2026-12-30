@@ -263,13 +263,20 @@ flowchart LR
     S1 & S2 --> C["several shares of the frames:<br/>keep the best"] --> M["moons beside<br/>the planet"] --> O["outline, north, scale"]
 ```
 
-`analyse` reads every frame once: where the object is, how sharp it is place by place, the noise. Empty, double, torn, clouded and
-cut-off frames are left out, and so are the cells of a frame that a satellite or a bird flew through. A rare jump of the air is taken for one too: in a real
+`analyse` reads every frame once: where the object is, how sharp it is place by place, the noise. Empty, double, torn, clouded,
+cut-off and upside-down frames are left out, and so are the cells of a frame that a satellite or a bird flew through. A rare jump of the air is taken for one too: in a real
 Jupiter 5 of 107,965 frames were marked, and nothing flew through any of them.
 
 How bright the object is decides what is planet and what is sky (`frames.bright_level`): the level that 0.5 % of the picture reaches. A planet that
 covers less than that would be lost in the sky's noise, so there it is a part of what 50 px of the recording reach. Simulated planets are found down to
 a radius of 5 px in a frame of 640 × 480; from 0.8 % of the frame on, and in nine real recordings, the stack stays the same. Live tells it the same way.
+
+**A meridian flip** turns the camera by 180° while it records. `core/turned.py` divides the good frames into ten stretches and
+compares the best frames of each with those of the stretch before, as they are and turned. On 28 recordings without a flip, 11 of them
+real, every stretch was more like the one before as it is, by 0.03 or more in correlation. With flips put into nine of them at ten places
+each, all but those in the last 5 % were found (one of 8 % in a small Saturn was not), to within some 5 good frames. The part with fewer good
+frames is left out, and north is that of the part that is kept. When the frames do not tell (a planet without detail) the imager's
+`TurnedOver_s` counts. A long recording is stacked in pieces, and those after the flip are turned back like the others.
 
 **Impacts.** During the same pass `core/impact.py` keeps a small picture of every frame of a planet and looks for a round flash that comes and goes at
 one place of it ([how](how-it-works.md#flashes-of-impacts)). What it finds is in `info["impacts"]` of the analysis and of the stack: frames, time,

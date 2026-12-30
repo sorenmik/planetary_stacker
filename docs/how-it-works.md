@@ -36,7 +36,8 @@ does. How far it can be undone depends on the noise. That is sharpening.
 ## 2. Finding the sharp frames
 
 Every frame is measured: how much fine detail it shows in each part of the picture, and how bright it is. Frames that are empty,
-double, torn, cut off or clouded are left out.
+double, torn, cut off or clouded are left out. When the telescope turned over to the other side of the pier meanwhile (a meridian
+flip), the picture is upside down from then on. The program sees that, uses the longer part, and says so.
 
 Few frames give a sharp and noisy stack, many give a smooth and soft one. The best number differs from one recording to the
 next. With **Auto** the program makes several stacks and keeps the best one.

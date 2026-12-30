@@ -15,7 +15,7 @@ from ..files import put
 from ..io.recording import Recording
 from ..jobs import Job
 from ..model import Outline, StackSettings
-from . import align, impact
+from . import align, impact, turned
 from .frames import Source, bright_level, each_frame
 
 SMALL = 160  # the long side of the small picture used to find the planet
@@ -38,7 +38,8 @@ class Analysis:
     x: np.ndarray  # the planet's centre in the frame; for a surface: how far the picture has moved
     y: np.ndarray
     good: np.ndarray  # bool
-    why: list[str]  # "" for a good frame, else "planet cut off", "torn", "empty", "double", "clouds", "out of the picture"
+    why: list[str]  # "" for a good frame, else "planet cut off", "torn", "empty", "double", "clouds", "out of the picture",
+    # "upside down"
     surface: bool
     x0: float
     y0: float
@@ -475,6 +476,23 @@ def _outline(ref: np.ndarray, background: float) -> Outline | None:
     return Outline((cx + 0.5) * small_f - 0.5, (cy + 0.5) * small_f - 0.5, float(major * small_f), float(minor / major), pole)
 
 
+def _told_flip(rec: Recording) -> int | None:
+    """The first frame after the meridian flip that the capture program wrote down."""
+    after = rec.meta.get_value("turned_over_s")
+    if after is None or rec.times is None:
+        return None
+    return int(np.searchsorted(rec.times, rec.times[0] + after))
+
+
+def _flip_note(rec: Recording, over: turned.Turned) -> str:
+    from planetary_imager.bodies.info import fmt_duration
+    when = f" {fmt_duration(float(rec.times[over.frame] - rec.times[0]))} into the recording" if rec.times is not None else ""
+    n = int(over.bad.sum())
+    return (f"The telescope turned over to the other side of the pier (meridian flip){when}: the {n} "
+            f"frame{'s' if n > 1 else ''} {'after' if over.kept == 'before' else 'before'} that {'are' if n > 1 else 'is'} "
+            "upside down against the others, and left out")
+
+
 def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | None = None, calibration=None) -> Analysis:
     """Look at every frame once. Quick: a few milliseconds a frame."""
     settings, job = settings or StackSettings(), job or Job()
@@ -571,6 +589,14 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
         elif tear[i] > tear_limit:
             why[i] = "torn"
     good = np.array([t == "" for t in why])
+    over = None
+    if not surface and sizes:
+        over = turned.find(src, x, y, good, energy / np.maximum(brightness, 1e-6) ** 2, 0.5 * float(np.median(sizes)),
+                           _told_flip(rec))
+    if over is not None:
+        for i in np.nonzero(over.bad)[0]:
+            why[i] = "upside down"
+        good &= ~over.bad
     if surface and good.any():
         x0, y0 = float(round(np.median(x[good]))), float(round(np.median(y[good])))
         measure.x0, measure.y0 = x0, y0  # the cells were measured around (0, 0): moved below
@@ -626,13 +652,16 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
             "reference_frames": int(len(use)), "left_out": {t: why.count(t) for t in sorted(set(why)) if t},
             "tear_limit": round(tear_limit, 3), "noise_to_detail": round(band_noise, 4),
             "crossed_frames": int(crossed.reshape(n, -1).any(1).sum())}
+    if over is not None:
+        info["turned_over"] = {"frame": over.frame, "kept": over.kept}
+        info["notes"] = [_flip_note(rec, over)]
     if impacts is not None:  # (no entry: not looked for)
         info["impacts"] = impacts if rec.times is not None else [{**e, "time": None} for e in impacts]
     if len(others) > 0.1 * n:
         dx, dy = float(np.median([o[0] for o in others])), float(np.median([o[1] for o in others]))
         which = ("left" if dx > 0 else "right") if abs(dx) >= abs(dy) else ("upper" if dy > 0 else "lower")
         info["two_objects"] = which
-        info["notes"] = [f"Two objects of about the same size: the {which} one was followed"]
+        info["notes"] = [*info.get("notes", []), f"Two objects of about the same size: the {which} one was followed"]
     job.step(1.0)
     return Analysis(n=n, width=w, height=h, quality=quality, brightness=brightness, x=x, y=y, good=good, why=why,
                     surface=bool(surface), x0=x0, y0=y0, outline=outline, patch=patch, patches=patches,

@@ -48,6 +48,8 @@ class Meta(dict):
     pixel_um, binning, focal_mm, aperture_mm, obstruction (0..1, of the diameter)
     exposure_ms, gain, offset, temperature_c
     north_deg, north_end_deg   where celestial north is, at the first and at the last frame; mirrored: bool
+    turned_over_s the telescope went to the other side of the pier (meridian flip) so many seconds after the first frame: from then
+                  on the picture is upside down. north_deg and north_end_deg are for the frames before it
     north_from    "plate solve" | "calibration" | "by hand" | "assumed"
     mount         "eq" | "altaz"
     seeing, seeing_best        arcsec FWHM at 500 nm
@@ -76,6 +78,13 @@ class Meta(dict):
             if end is not None:  # (north is elsewhere, but the field turned as far as it was written)
                 self["north_end_deg"] = Value((end.value + value - old.value) % 360.0, source)
             self[name] = Value(value, source)
+
+    def after_flip(self) -> None:
+        """From now on this is about the frames after the meridian flip."""
+        for name in ("north_deg", "north_end_deg"):
+            if (v := self.get(name)) is not None and v.source != "typed in":
+                self[name] = Value((v.value + 180.0) % 360.0, v.source)
+        self.pop("turned_over_s", None)
 
     def get_value(self, name: str, default: Any = None) -> Any:
         v = self.get(name)

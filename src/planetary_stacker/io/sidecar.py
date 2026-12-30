@@ -218,7 +218,8 @@ def _imager(v: dict[str, str]) -> SideFiles:
         if v.get("MountType") == "eq" and None not in (north, end) and abs((end - north + 180.0) % 360.0 - 180.0) > 90:
             end = (end + 180.0) % 360.0  # (on such a mount the field does not turn: half a turn is the telescope's, all at once)
             s.notes.append("The telescope was turned over (meridian flip) while this was recorded: the frames after that are "
-                           "upside down. North is taken as it was at the beginning")
+                           "upside down")
+            put("turned_over_s", _num(v.get("TurnedOver_s")))
         s.meta.put("north_deg", north, told)
         s.meta.put("north_end_deg", end, told)
         if v.get("Mirrored") in ("True", "False"):

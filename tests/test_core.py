@@ -234,6 +234,45 @@ def test_bad_frames_are_left_out():
     assert (halves(a)[~a.good] == -1).all()
 
 
+@pytest.mark.parametrize("at, kept", [(66, "before"), (31, "after"), (None, "")])
+def test_frames_after_a_meridian_flip_are_not_added_to_those_before_it(at, kept):
+    rec, truth, _ = recording(n=110)
+    assert "turned_over" not in analyse(rec).info
+    if at is None:
+        return
+    rec.frames[at:] = rec.frames[at:, ::-1, ::-1].copy()
+    rec.meta.put("north_deg", 10.0, "imager")
+    rec.meta.put("north_end_deg", 10.0, "imager")
+    a = analyse(rec)
+    over = a.info["turned_over"]
+    assert over["kept"] == kept and abs(over["frame"] - at) <= 5 and "meridian flip" in a.info["notes"][0]
+    mine = np.arange(110) < at if kept == "before" else np.arange(110) >= at
+    assert not (a.good & ~mine).any() and (a.good & mine).sum() >= mine.sum() - 5
+    assert a.info["left_out"] == {"upside down": int((~a.good).sum())}
+    st = stack_recording(rec, StackSettings(percent=50), analysis=a)
+    way_up = truth if kept == "before" else truth[::-1, ::-1]
+    assert error_to(st.image, way_up, disk_mask()) < 0.03
+    # north: nobody wrote down that the telescope turned over, so it may be that of either part ...
+    assert st.meta.get_value("north_deg") == 10.0 and st.meta.known("north_deg") is None
+    assert rec.meta.known("north_deg") == 10.0  # (the recording's own stays)
+    rec.meta.put("turned_over_s", 0.02 * at, "imager")  # ... or it was: then it is that of the first part
+    st = stack_recording(rec, StackSettings(percent=50), analysis=a)
+    assert st.meta.known("north_deg") == (10.0 if kept == "before" else 190.0) == st.meta.known("north_end_deg")
+    assert "turned_over_s" not in st.meta
+
+
+def test_a_flip_that_only_the_capture_program_knows_of():
+    """A planet without detail looks the same upside down."""
+    rng = np.random.default_rng(5)
+    yy, xx = np.mgrid[:SIZE, :SIZE].astype(np.float32)
+    disk = cv2.GaussianBlur((np.hypot(xx - 95.5, yy - 95.5) < 40).astype(np.float32), (0, 0), 1.5)
+    rec = Memory(np.array([digital(0.02 + 0.5 * disk, rng, 0.02) for _ in range(60)]), times=1.7e9 + np.arange(60) * 0.02)
+    assert "turned_over" not in analyse(rec).info
+    rec.meta.put("turned_over_s", 0.79, "imager")
+    a = analyse(rec)
+    assert a.info["turned_over"] == {"frame": 40, "kept": "before"} and a.good[:40].all() and not a.good[40:].any()
+
+
 def test_halves_take_turns_in_stretches_of_time():
     rec, _, _ = recording(n=64)
     a = analyse(rec)

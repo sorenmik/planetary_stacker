@@ -32,6 +32,15 @@ class Part(Recording):
                 source = whole.meta.source(name)
                 self.meta.pop(name)
                 self.meta.put(name, (north + turn * i / (whole.n - 1)) % 360.0, source)
+        flip = self.meta.get_value("turned_over_s")
+        if flip is not None and self.times is not None and self.n:
+            source, flip = self.meta.source("turned_over_s"), flip - float(self.times[0] - whole.times[0])
+            if flip <= 0:
+                self.meta.after_flip()
+            else:
+                self.meta.pop("turned_over_s")
+                if flip <= self.times[-1] - self.times[0]:
+                    self.meta.put("turned_over_s", flip, source)
 
     def raw(self, i: int) -> np.ndarray:
         if not 0 <= i < self.n:

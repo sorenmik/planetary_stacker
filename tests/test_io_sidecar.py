@@ -6,6 +6,7 @@ import pytest
 from test_io_recording import T0, scene, to8, write_ser
 
 from planetary_stacker.io import sidecar, times
+from planetary_stacker.io.parts import Part
 from planetary_stacker.io.recording import open_recording
 from planetary_stacker.io.times import Said, settle, time_in_name
 
@@ -123,6 +124,17 @@ def test_a_meridian_flip_is_not_a_field_that_turns(tmp_path):
     assert r.meta.get_value("north_end_deg") == 10.5 and any("meridian flip" in x for x in r.notes)
     r = open_recording(recording(tmp_path, txt=text))  # (near the zenith an alt-az mount can turn the field so far)
     assert r.meta.get_value("north_end_deg") == 190.5 and not any("meridian flip" in x for x in r.notes)
+
+
+def test_parts_before_and_after_a_meridian_flip(tmp_path):
+    text = (IMAGER.replace("NorthAtStart_deg=12.50", "NorthAtStart_deg=10").replace("NorthAtEnd_deg=13.25", "NorthAtEnd_deg=190")
+            .replace("MountType=altaz", "MountType=eq") + "TurnedOver_s=0.05\n")
+    r = open_recording(recording(tmp_path, txt=text))
+    assert r.meta.get_value("turned_over_s") == 0.05 and r.meta.get_value("north_deg") == 10
+    for a, b, north, turned in ((0, 2, 10, None), (3, 6, 190, None), (1, 5, 10, 0.03)):
+        m = Part(r, a, b).meta
+        assert m.get_value("north_deg") == m.get_value("north_end_deg") == north and m.source("north_deg") == "imager"
+        assert m.get_value("turned_over_s") == (None if turned is None else pytest.approx(turned, abs=1e-4))
 
 
 def test_older_files_of_the_imager(tmp_path):

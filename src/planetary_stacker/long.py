@@ -247,6 +247,9 @@ def _tell_all(result: Stack, rec: Recording, settings: StackSettings, stacks: li
     """What the result says about itself is about the whole recording, not about the piece it was drawn on."""
     measured = {k: v for k, v in result.meta.items() if result.meta.source(k) == "measured"}
     result.meta = type(rec.meta)(rec.meta)
+    flip = rec.meta.get_value("turned_over_s")
+    if flip is not None and rec.times is not None and result.time is not None and result.time - rec.times[0] >= flip:
+        result.meta.after_flip()  # (it is turned as the piece in the middle)
     result.meta.update(measured)
     shares = [s.settings.percent for s in stacks if s.settings.percent]
     result.settings = replace(result.settings, derotate=settings.derotate,

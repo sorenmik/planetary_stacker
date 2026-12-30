@@ -164,6 +164,10 @@ class Geometry:
         """What the imager's SkyAngle answers: how the sky has turned against the camera, degrees."""
         return self.zenith_pa(t) if self.mount_type == "altaz" else 0.0
 
+    def turned_over(self, first: float, last: float) -> float | None:
+        """... and when the telescope went to the other side of the pier: never here."""
+        return None
+
     def px_to_sky(self, t: float) -> np.ndarray:
         """Unit scale: (east, north) = this @ (x, y)."""
         return np.linalg.inv(rotate_sky(self._middle, self.at(t) - self.at(self.mid)))

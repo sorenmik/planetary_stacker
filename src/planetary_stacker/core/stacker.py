@@ -17,7 +17,7 @@ import numpy as np
 
 from ..io.recording import Recording
 from ..jobs import Job
-from ..model import Stack, StackSettings
+from ..model import Meta, Stack, StackSettings, Value
 from . import align, gpu
 from .agree import band_powers, best_of, likeness
 from .analyse import Analysis, analyse
@@ -763,6 +763,22 @@ def _has_shadow(lum: np.ndarray) -> bool:
     return first > 0.005 and first > second
 
 
+def _meta_of(rec: Recording, analysis: Analysis) -> Meta:
+    """What is known about the recording, for its stack: after a meridian flip north is that of the frames that were kept."""
+    over = analysis.info.get("turned_over")
+    if over is None:
+        return rec.meta
+    meta = Meta(rec.meta)
+    if meta.get_value("turned_over_s") is None:  # (nobody wrote it down: north may be that of either part)
+        for name in ("north_deg", "north_end_deg"):
+            if (v := meta.get(name)) is not None and v.source != "typed in":
+                meta[name] = Value(v.value, "assumed")
+    elif over["kept"] == "after":
+        meta.after_flip()
+    meta.pop("turned_over_s", None)
+    return meta
+
+
 def _black(image: np.ndarray, weight: np.ndarray, analysis: Analysis, size: float = 1.0) -> float | list:
     """The sky's level, for each colour. size: how many px of the recording a px of the stack is wide."""
     lum = image.mean(axis=2) if image.ndim == 3 else image
@@ -896,7 +912,7 @@ class _Made:
                    last=float(times[good].max()) if times is not None and good.any() else None,
                    frames_used=a.frames + b.frames, frames_total=rec.n, black=0.0, scale=scale / k if scale else None,
                    outline=analysis.outline.scaled(k) if analysis.outline else None, surface=analysis.surface,
-                   meta=rec.meta, settings=used, info=info)
+                   meta=_meta_of(rec, analysis), settings=used, info=info)
         st.black = _black(image, weight, analysis, 1 / k)
         job.step(0.7)
         signal, noise, count = band_powers(half_a, half_b, agreement_mask(st), k, self.finest)
