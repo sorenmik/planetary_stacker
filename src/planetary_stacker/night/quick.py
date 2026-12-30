@@ -187,16 +187,16 @@ def _curve(item: Item, found: list[Problem]) -> Curve | None:
     bright = float(np.percentile(lit, 90)) if len(lit) else 0.0
     dim = float((lit < DIM * bright).mean()) if bright > 0 else 0.0
     x, y = col.get("x"), col.get("y")
-    lost, reach = 0.0, None
+    lost, places = 0.0, None
     if x is not None and y is not None:
         there = np.isfinite(x) & np.isfinite(y)
         if there.any():  # (never any: the Moon, the Sun, or no planet was looked for)
             lost = float(1 - there[np.isfinite(sharp)].mean())
-            reach = tuple(float(v) for v in (*np.percentile(x[there], (10, 90)), *np.percentile(y[there], (10, 90))))
+            places = np.where(there[:, None], np.stack([x, y], 1), np.nan)
     good = sharp[np.isfinite(sharp)]
     parts = [p for p in np.array_split(np.arange(len(rows)), min(POINTS, len(rows))) if len(p)]
     c = Curve([float(np.mean(t[p])) for p in parts], [_mid(sharp[p]) for p in parts], [_mid(level[p]) for p in parts],
-              float(np.median(good)), float(np.percentile(good, 90)), bright, dim, lost, reach)
+              float(np.median(good)), float(np.percentile(good, 90)), bright, dim, lost, places)
     if dim > 0.1:
         found.append(Problem(f"Clouds: {100 * dim:.0f} % of the recording is much darker than the rest", CLOUDS))
     if lost > 0.1:

@@ -903,6 +903,8 @@ class _Made:
             "seconds": self.seconds, "threads": threads() if run.workers is None else min(threads(), run.workers),
             "derotated": self.geometry is not None and times is not None, "graphics_card": run.card,
         }
+        if analysis.info.get("cut_off"):
+            info["cut_off"] = analysis.info["cut_off"]
         if analysis.info.get("impacts"):
             # (the frames may have been measured before the recording's time was corrected)
             info["impacts"] = [{**e, "time": None if times is None else float(times[e["frame"]])} for e in analysis.info["impacts"]]

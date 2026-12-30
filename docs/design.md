@@ -271,6 +271,11 @@ How bright the object is decides what is planet and what is sky (`frames.bright_
 covers less than that would be lost in the sky's noise, so there it is a part of what 50 px of the recording reach. Simulated planets are found down to
 a radius of 5 px in a frame of 640 × 480; from 0.8 % of the frame on, and in nine real recordings, the stack stays the same. Live tells it the same way.
 
+**A planet that is cut off nearly all the time** leaves no whole frames. From 30 whole ones on, only they are used. With fewer,
+and four times as many cut ones, the recording is stacked like the Moon close up, which needs no whole disk. Such a stack has no outline: no
+clean edge, no position, no derotation, and the notes say so. Jupiter in a window that cut away 5 to 80 % of it was followed to 0.3 to 0.7 px
+(median). Whole frames win early because few are enough: 5 of them already agree with the full stack to 0.98 (bright simulated planets).
+
 **A meridian flip** turns the camera by 180° while it records. `core/turned.py` divides the good frames into ten stretches and
 compares the best frames of each with those of the stretch before, as they are and turned. On 28 recordings without a flip, 11 of them
 real, every stretch was more like the one before as it is, by 0.03 or more in correlation. With flips put into nine of them at ten places

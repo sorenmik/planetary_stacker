@@ -445,7 +445,7 @@ Sharpening makes a false ring where the bright planet meets the black sky.
 
 * See that **Prevent ringing at the limb** is on (**Sharpen** tab).
 * The program needs the outline for it. If the planet is cut off by the picture's edge, or very small, the outline may not be
-  found.
+  found. Frames in which it is cut off are left out as long as there are at least 30 whole ones.
 * A blur that is typed in too wide makes a ring too when that box is off. Press **AUTO** beside **Blur**.
 * The faint inner ring of Saturn is missing when only pieces of it stand out. That is a [known
   limit](how-it-works.md#14-known-limits).

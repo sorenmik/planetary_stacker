@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
+
 from ..model import Meta
 
 LIGHT, FLAT, DARK = "light", "flat", "dark"
@@ -55,8 +57,8 @@ class Curve:
     bright: float  # the level that one frame in ten reaches
     dim_share: float  # 0..1: how much of the recording had less than 70 % of that (clouds)
     lost_share: float  # 0..1: how much of it was without a planet in the picture
-    # the planet's centre: smallest and largest x, smallest and largest y, px
-    reach: tuple[float, float, float, float] | None = None
+    # the planet's middle (x, y in px) in some 600 of the frames, NaN where none was seen. None: the Moon, the Sun
+    places: np.ndarray | None = field(default=None, repr=False)
 
 
 @dataclass(eq=False)

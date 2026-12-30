@@ -299,7 +299,18 @@ def test_bad_seeing_is_not_called_out_of_focus(tmp_path):
 
 def test_a_planet_at_the_edge(tmp_path):
     p = record(tmp_path, T0, ImageScale_arcsec_px=2.0, xy=(6.0, 12.0))  # (Jupiter: radius some 11 px)
-    assert "left" in read_and_judge(tmp_path, p).problems[0]
+    assert "at the left edge of the picture all the time" in read_and_judge(tmp_path, p).problems[0]
+    q = record(tmp_path, T0 + 500, ImageScale_arcsec_px=2.0, xy=lambda at: (16.0, 12.0) if at < 0.6 else (28.0, 12.0))
+    assert "at the right edge of the picture for 40 % of" in read_and_judge(tmp_path, q).problems[0]
+
+
+@pytest.mark.parametrize("north, sides", [(0.0, "left and right edges"), (90.0, ""), (None, "")])
+def test_saturns_rings_reach_over_the_edge(tmp_path, north, sides):
+    """The globe is well inside. The rings lie across the picture, or along it, or nobody knows how."""
+    more = {} if north is None else {"NorthAtStart_deg": north, "NorthAtEnd_deg": north, "NorthFrom": "set by hand"}
+    p = record(tmp_path, T0, target="Saturn", size=(60, 30), xy=(15.0, 30.0), ImageScale_arcsec_px=1.0, **more)
+    i = read_and_judge(tmp_path, p)
+    assert [sides in t for t in i.problems] == ([True] if sides else [])
 
 
 def read_and_judge(folder, path):

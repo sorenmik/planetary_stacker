@@ -18,6 +18,7 @@ NEAR_S = 45 * 60.0  # recordings this near in time are compared
 FEWEST = {"moon": 50, "sun": 50}  # frames
 FEWEST_PLANET = 300
 MUCH_WORSE = 1.6  # times the usual seeing of the group: not added up
+RINGS = 2.27  # Saturn's rings: the outer edge, in radii of the globe
 WHITE = 0.97  # of full scale: a pixel of the stack this bright was at the end of the scale in most frames
 
 
@@ -30,7 +31,7 @@ def look(night: Night) -> None:
     groups: dict[tuple, list[Item]] = {}
     for i in lights:
         groups.setdefault(i.setup, []).append(i)
-    sizes: dict[tuple, float | None] = {}
+    sizes: dict[tuple, object] = {}  # (the planets as they were seen that night)
     for i in lights:
         i.problems += _alone(i, sizes)
         i.problems += _against(i, groups[i.setup])
@@ -51,21 +52,29 @@ def _alone(i: Item, sizes: dict) -> list[Problem]:
         out.append(Problem(f"Too dark: the planet reaches only {100 * c.bright / full:.1f} % of the brightness the camera can "
                            f"record. "
                            "More gain or a longer exposure would have given less noise", DIM))
-    r = _radius_px(i, sizes)
-    if c.reach is not None and r is not None and i.shape is not None and not i.has(CUT):
-        h, w = i.shape
-        x0, x1, y0, y1 = c.reach
-        sides = [side for side, over in (("left", x0 - r < 0), ("right", x1 + r > w - 1), ("top", y0 - r < 0),
-                                         ("bottom", y1 + r > h - 1))
-                 if over]
-        if sides:
-            out.append(Problem(f"The planet was cut off at the {' and '.join(sides)} edge of the picture for part of the "
-                               f"recording", CUT))
+    share, sides = _cut(i, sizes)
+    if share > 0.1 and not i.has(CUT):
+        often = "all the time" if share > 0.98 else f"for {100 * share:.0f} % of the recording"
+        out.append(Problem(f"The planet was cut off at the {' and '.join(sides)} edge{'s' if len(sides) > 1 else ''} of the "
+                           f"picture {often}", CUT))
     return out
 
 
-def _radius_px(i: Item, sizes: dict) -> float | None:
-    """The planet's radius in the recording, from the image scale and how large the planet was then."""
+def _cut(i: Item, sizes: dict) -> tuple[float, list[str]]:
+    """In what share of the frames that show the planet it reaches over the picture's edge (0..1), and at which edges."""
+    far = _reach_px(i, sizes)
+    if far is None or i.shape is None or i.curve is None or i.curve.places is None:
+        return 0.0, []
+    x, y = i.curve.places[np.isfinite(i.curve.places[:, 0])].T
+    h, w = i.shape
+    over = np.stack([x - far[0] < 0, x + far[0] > w - 1, y - far[1] < 0, y + far[1] > h - 1])
+    each, share = over.mean(1), float(over.any(0).mean())
+    return share, [s for s, v in zip(("left", "right", "top", "bottom"), each) if v and v >= min(0.1, each.max())]
+
+
+def _reach_px(i: Item, sizes: dict) -> tuple[float, float] | None:
+    """How far the planet reaches from its middle in the recording, sideways and up and down: from the image scale and how large
+    it was then. Saturn with its rings, when it is known how they lie in the picture."""
     scale = i.meta.get_value("scale")
     if not scale or i.mid is None or i.object in (None, "moon", "sun"):
         return None
@@ -75,10 +84,20 @@ def _radius_px(i: Item, sizes: dict) -> float | None:
 
         from planetary_imager.bodies.ephemeris import view
         try:
-            sizes[key] = view(i.object, datetime.fromtimestamp(i.mid, timezone.utc)).radius_arcsec
+            sizes[key] = view(i.object, datetime.fromtimestamp(i.mid, timezone.utc))
         except (KeyError, ValueError):
             sizes[key] = None
-    return None if sizes[key] is None else sizes[key] / float(scale)
+    seen = sizes[key]
+    if seen is None:
+        return None
+    r, north = seen.radius_arcsec / float(scale), i.meta.known("north_deg")
+    if i.object != "saturn" or north is None:
+        return r, r
+    from ..geometry.planet import pole_deg_for
+    turn = math.radians(pole_deg_for(seen, north, bool(i.meta.get_value("mirrored"))))
+    long, short = RINGS * r, RINGS * r * abs(math.sin(math.radians(seen.sub_obs_lat_c)))
+    return (max(r, math.hypot(long * math.cos(turn), short * math.sin(turn))),
+            max(r, math.hypot(long * math.sin(turn), short * math.cos(turn))))
 
 
 def _against(i: Item, same: list[Item]) -> list[Problem]:
@@ -200,6 +219,8 @@ def look_at_stack(stack: Stack) -> list[Problem]:
                                          ("bottom", o.cy + up > h - 1)) if over]
         if sides:
             out.append(Problem(f"The planet is cut off at the {' and '.join(sides)} edge of the picture", CUT))
+    if stack.info.get("cut_off"):  # (analyse.py: nearly all the time, so that it was stacked like the Moon close up)
+        out.append(Problem(stack.info["cut_off"], CUT))
     if stack.info.get("smeared"):  # (long.py: it lasted too long, and could not be turned back)
         out.append(Problem(stack.info["smeared"], SMEARED))
     return out

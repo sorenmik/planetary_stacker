@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import zlib
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import cv2
@@ -240,11 +240,11 @@ class _Measure:
         small = self.small(lum)
         lo, hi = _levels(small, self.surface, self.f)
         span = hi - lo
-        bad = (i, np.nan, 0.0, np.nan, np.nan, span, False, 0.0, np.nan, crc, None, 0.0, lo, None, None, None, None)
+        bad = (i, np.nan, 0.0, np.nan, np.nan, span, 0, 0.0, np.nan, crc, None, 0.0, lo, None, None, None, None)
         if span <= 1e-6:
             return bad
         h, w = lum.shape
-        cut, share, answer, mid, other = False, 0.0, 1.0, None, None
+        cut, share, answer, mid, other = 0, 0.0, 1.0, None, None  # (cut: one bit for each of SIDES)
         if self.surface:
             box = (0, 0, w, h)
             if self.anchor is not None:
@@ -258,7 +258,7 @@ class _Measure:
             b, mid, other = _followed(mask, self.near)
             if b is None:
                 return bad
-            cut = b[0] <= 0 or b[1] <= 0 or b[2] >= self.sw or b[3] >= self.sh
+            cut = sum(1 << k for k, over in enumerate((b[0] <= 0, b[2] >= self.sw, b[1] <= 0, b[3] >= self.sh)) if over)
             m = 3 * self.f
             box = (max(0, b[0] * self.f - m), max(0, b[1] * self.f - m), min(w, b[2] * self.f + m), min(h, b[3] * self.f + m))
         x0, y0, x1, y1 = box
@@ -476,6 +476,24 @@ def _outline(ref: np.ndarray, background: float) -> Outline | None:
     return Outline((cx + 0.5) * small_f - 0.5, (cy + 0.5) * small_f - 0.5, float(major * small_f), float(minor / major), pole)
 
 
+SIDES = ("left", "right", "top", "bottom")
+ENOUGH = 30  # whole frames of a planet: from so many on, only they are stacked
+MANY = 4  # with fewer, those in which it is cut off are taken too, when there are this many times more of them
+
+
+def _mostly_cut(why: list[str], cut: np.ndarray) -> str:
+    """A planet that reaches over the edge nearly all the time: what the user should know. "": enough whole frames, or it is
+    something else that is wrong. Such a recording is stacked like the Moon close up, which needs no whole disk."""
+    n, whole, partly = len(why), why.count(""), why.count("planet cut off")
+    if partly < 2 or whole >= ENOUGH or partly < MANY * whole:
+        return ""
+    over = [s for k, s in enumerate(SIDES) if ((cut >> k) & 1).sum() > 0.1 * partly]
+    often = "every frame" if partly == n else "nearly every frame" if partly >= 0.95 * n else f"{partly:,} of {n:,} frames"
+    few = f", and the {whole} whole one{'s are' if whole > 1 else ' is'} too few" if whole else ""
+    return (f"The planet is cut off at the {' and '.join(over)} edge{'s' if len(over) > 1 else ''} of the picture in {often}{few}: the picture shows only the part "
+            "that was recorded, without a clean edge, and cannot be derotated")
+
+
 def _told_flip(rec: Recording) -> int | None:
     """The first frame after the meridian flip that the capture program wrote down."""
     after = rec.meta.get_value("turned_over_s")
@@ -550,7 +568,7 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     every = max(1, n // 2000)
     energy, brightness = np.full(n, np.nan, np.float32), np.zeros(n, np.float32)
     x, y = np.full(n, np.nan, np.float32), np.full(n, np.nan, np.float32)
-    span, cut, tear = np.zeros(n, np.float32), np.zeros(n, bool), np.zeros(n, np.float32)
+    span, cut, tear = np.zeros(n, np.float32), np.zeros(n, np.uint8), np.zeros(n, np.float32)
     noise, crc = np.full(n, np.nan, np.float32), np.zeros(n, np.int64)
     answer, low = np.zeros(n, np.float32), np.zeros(n, np.float32)
     local = np.zeros((n, measure.gy, measure.gx), np.float32)
@@ -588,6 +606,10 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
             why[i] = "clouds"
         elif tear[i] > tear_limit:
             why[i] = "torn"
+    if settings.surface is None and not surface and (told := _mostly_cut(why, cut)):
+        found = analyse(rec, replace(settings, surface=True), job.part(0.92, 1.0), calibration)
+        found.info["cut_off"] = told
+        return found
     good = np.array([t == "" for t in why])
     over = None
     if not surface and sizes:

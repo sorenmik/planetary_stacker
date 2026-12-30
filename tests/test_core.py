@@ -234,6 +234,38 @@ def test_bad_frames_are_left_out():
     assert (halves(a)[~a.good] == -1).all()
 
 
+def at_the_edge(whole: int, n: int = 80) -> tuple[Memory, np.ndarray]:
+    """A planet of which a third is over the left edge, but for the first frames. And how it looks there."""
+    rng = np.random.default_rng(3)
+    truth = planet(rng)
+    moves = np.where(np.arange(n) < whole, 0.0, -56.0) + rng.standard_normal(n)
+    frames = np.array([digital(see(truth, x, 0.0), rng, 0.02) for x in moves])
+    return Memory(frames, times=1.7e9 + np.arange(n) * 0.02), see(truth, -56.0, 0.0)
+
+
+@pytest.mark.parametrize("whole", [0, 5])
+def test_a_planet_that_is_always_cut_off_is_stacked_all_the_same(whole):
+    from planetary_stacker.night.items import CUT
+    from planetary_stacker.night.judge import look_at_stack
+    rec, truth = at_the_edge(whole)
+    a = analyse(rec)
+    assert a.surface and a.good.sum() >= 80 - whole
+    assert a.info["cut_off"].startswith("The planet is cut off at the left edge of the picture in " + (
+        "75 of 80 frames, and the 5 whole ones are too few:" if whole else "every frame:"))
+    st = stack_recording(rec, StackSettings(percent=50), analysis=a)
+    mask = np.zeros((SIZE, SIZE), bool)
+    mask[60:132, 12:80] = True
+    assert error_to(st.image, truth, mask) < 0.03 and st.surface and st.outline is None
+    assert [p.kind for p in look_at_stack(st)] == [CUT]
+    a = analyse(rec, StackSettings(surface=False))  # (as a planet, because the user says so)
+    assert not a.surface and a.good.sum() == whole and "cut_off" not in a.info
+
+
+def test_whole_frames_are_better_than_cut_off_ones():
+    a = analyse(at_the_edge(35, 200)[0])
+    assert not a.surface and a.good.sum() == 35 and "cut_off" not in a.info and a.info["left_out"] == {"planet cut off": 165}
+
+
 @pytest.mark.parametrize("at, kept", [(66, "before"), (31, "after"), (None, "")])
 def test_frames_after_a_meridian_flip_are_not_added_to_those_before_it(at, kept):
     rec, truth, _ = recording(n=110)

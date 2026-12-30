@@ -151,7 +151,7 @@ def stack_pieces(rec: Recording, settings: StackSettings, count: int, limit: flo
     said = smeared(rec.times[-1] - rec.times[0], limit)
     if len(parts) < 2:
         return None, [f"{said}. It has too few frames to be cut into pieces"]
-    one = replace(settings, derotate="off")
+    one = replace(settings, derotate="off", surface=False)  # (a piece without a whole planet cannot be turned)
     fit_in_memory(rec, one, 1, max(p.n for p in parts))  # (each piece would be refused, and taken for one with clouds)
     stacks, notes, lost = [], [], 0
     seen: list[tuple[int, list[dict]]] = []  # possible impacts: (first frame of the piece, what was found in it)
