@@ -525,6 +525,9 @@ class _Mount:
     def at(self, _t: float) -> float:
         return 0.0
 
+    def turned_over(self, _first: float, _last: float) -> None:
+        """It never goes to the other side of the pier."""
+
 
 def _extra(shot: Shot) -> dict:
     """Lines of the .txt about a series or a mosaic, as the imager writes them."""
