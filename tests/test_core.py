@@ -339,6 +339,33 @@ def test_surface_is_seen_and_its_jumps_followed():
     assert float(np.corrcoef(st.image[covered], big[y0:y0 + 200, x0:x0 + 200][covered])[0, 1]) > 0.94
 
 
+@pytest.mark.parametrize("first", [30, 70])
+def test_a_long_jump_on_the_moon_keeps_the_place_of_most_frames(first):
+    """Three fifths of the picture away, and three times darker there: that is no cloud."""
+    rng = np.random.default_rng(6)
+    big = (0.3 + 0.08 * texture(rng, 360, 2) + 0.06 * texture(rng, 360, 8)) * np.where(np.arange(360) < 200, 1.0, 0.25)
+    moves = np.round(rng.uniform(-4, 4, (100, 2)))
+    moves[first:, 0] += 120
+    frames = [digital(big[80 + int(my):280 + int(my), 10 + int(mx):210 + int(mx)].astype(np.float32), rng, 0.005)
+              for mx, my in moves]
+    st = stack_recording(Memory(np.array(frames)), StackSettings(percent=100, surface=True))
+    away = min(first, 100 - first)
+    assert st.info["left_out"] == {"another place": away} and st.frames_used == 100 - away
+    assert f"{away} frames show another place than the others and were left out" in st.info["notes"]
+
+
+def test_a_moon_that_leaves_the_picture_is_compared_with_a_frame_that_shows_it():
+    rng = np.random.default_rng(7)
+    big = 0.3 + 0.08 * texture(rng, 260, 2) + 0.06 * texture(rng, 260, 8)
+    moves = np.round(rng.uniform(-10, 10, (100, 2)))
+    frames = np.array([digital(big[30 + int(my):230 + int(my), 30 + int(mx):230 + int(mx)], rng, 0.01) for mx, my in moves])
+    frames[30:] = digital(np.zeros((70, 200, 200), np.float32), rng, 0.004)
+    a = analyse(Memory(frames), StackSettings(surface=True))
+    assert a.good[:30].all() and not a.good[30:].any() and a.info["anchor_frame"] < 30
+    assert np.abs((a.x - a.x[0]) + (moves[:, 0] - moves[0, 0]))[:30].max() < 1.0
+    assert a.info["notes"][0].startswith("Only 30 of 100 frames could be used. Left out: ")
+
+
 def test_hot_pixels_are_found_and_do_not_reach_the_stack():
     rec, truth, _ = recording(n=120, shake=4.0, bend=0.0, blur=False, noise=0.01)
     f = rec.frames.copy()

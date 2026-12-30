@@ -3,6 +3,7 @@ unusable, which sensor pixels are always wrong, and a first reference picture wi
 from __future__ import annotations
 
 import json
+import math
 import threading
 import zlib
 from dataclasses import asdict, dataclass, field, replace
@@ -38,7 +39,7 @@ class Analysis:
     x: np.ndarray  # the planet's centre in the frame; for a surface: how far the picture has moved
     y: np.ndarray
     good: np.ndarray  # bool
-    why: list[str]  # "" for a good frame, else "planet cut off", "torn", "empty", "double", "clouds", "out of the picture",
+    why: list[str]  # "" for a good frame, else "planet cut off", "torn", "empty", "double", "clouds", "another place",
     # "upside down"
     surface: bool
     x0: float
@@ -205,6 +206,27 @@ def _noise_by_brightness(noise: np.ndarray, brightness: np.ndarray, good: np.nda
     return np.maximum(base + slope * np.maximum(brightness.astype(np.float64), 0.0), 0.0)
 
 
+FAR = 0.2  # of the picture: a surface that moved further may have moved the other way
+
+
+def _right_way(anchor: np.ndarray, small: np.ndarray, dx: float, dy: float) -> tuple[float, float]:
+    """The shift between two pictures of a surface is only found up to whole widths and heights: 0.4 of the picture to the
+    right looks like 0.6 to the left. The one with which the pictures are alike where they overlap."""
+    h, w = small.shape
+    best = -2.0, dx, dy
+    for x in (dx, dx - math.copysign(w, dx)):
+        for y in (dy, dy - math.copysign(h, dy)):
+            i, j = int(round(x)), int(round(y))
+            a = anchor[max(0, -j):h - max(0, j), max(0, -i):w - max(0, i)]
+            b = small[max(0, j):h - max(0, -j), max(0, i):w - max(0, -i)]
+            if a.size < 0.05 * w * h:
+                continue
+            like = float(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED)[0, 0])
+            if np.isfinite(like) and like > best[0]:
+                best = like, x, y
+    return best[1:]
+
+
 class _Measure:
     """The work for one frame."""
 
@@ -249,6 +271,8 @@ class _Measure:
             box = (0, 0, w, h)
             if self.anchor is not None:
                 (dx, dy), answer = cv2.phaseCorrelate(self.anchor, small, self.hann)
+                if abs(dx) > FAR * self.sw or abs(dy) > FAR * self.sh:
+                    dx, dy = _right_way(self.anchor, small, dx, dy)
                 cx, cy = dx * self.f, dy * self.f
             else:
                 cx = cy = 0.0
@@ -511,8 +535,34 @@ def _flip_note(rec: Recording, over: turned.Turned) -> str:
             "upside down against the others, and left out")
 
 
-def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | None = None, calibration=None) -> Analysis:
-    """Look at every frame once. Quick: a few milliseconds a frame."""
+def _place_of_most(x: np.ndarray, y: np.ndarray, seen: np.ndarray, w: int, h: int) -> np.ndarray:
+    """Which frames of a surface show the same place, or one not far from it. After a jump of the mount there are two places:
+    the one that more frames show."""
+    def near(cx: float, cy: float) -> np.ndarray:
+        with np.errstate(invalid="ignore"):
+            return (np.abs(x - cx) <= 0.4 * w) & (np.abs(y - cy) <= 0.4 * h)
+    if not seen.any():
+        return seen
+    middle = near(float(np.nanmedian(x)), float(np.nanmedian(y)))
+    some = np.nonzero(seen)[0]
+    others = [near(x[i], y[i]) for i in some[:: max(1, len(some) // 50)]]
+    best = max(others, key=lambda m: int((m & seen).sum()))
+    return best if (best & seen).sum() > 1.2 * (middle & seen).sum() else middle
+
+
+def _few_note(why: list[str]) -> str:
+    """Told when fewer than half of the frames could be used, and why. "": more."""
+    n, good = len(why), why.count("")
+    if not good or 2 * good >= n:
+        return ""
+    left = sorted(((why.count(t), t) for t in set(why) if t), reverse=True)
+    return f"Only {good:,} of {n:,} frames could be used. Left out: " + ", ".join(f"{k:,} {'of ' * (t == 'another place')}{t}" for k, t in left)
+
+
+def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | None = None, calibration=None,
+            anchor_frame: int = -1) -> Analysis:
+    """Look at every frame once. Quick: a few milliseconds a frame. anchor_frame: of a surface, the frame that the others are
+    compared with to find how far they moved; -1: a sharp one."""
     settings, job = settings or StackSettings(), job or Job()
     n, h, w = rec.n, rec.height, rec.width
     if n < 1:
@@ -524,7 +574,7 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     some = np.unique(np.linspace(0, n - 1, min(n, 32)).astype(int))
     first = list(each_frame([(int(i), False) for i in some], probe, job.part(0, 0.03), "Looking at the recording"))
     spans = np.array([r[5] for r in first])
-    typical = float(np.median(spans))
+    typical = float(np.median(spans[spans >= 0.2 * spans.max()]))  # (without the empty ones: they may be most of them)
     shares, sizes = [], []
     for i in some[spans > 0.3 * typical][:16]:
         s = probe.small(src.luma(src.frame(int(i))))
@@ -538,12 +588,13 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     surface = settings.surface if settings.surface is not None else share > (0.1 if known in SURFACE_OBJECTS else 0.2)
 
     cell = max(8, -(-max(h, w) // GRID))
-    anchor, anchor_frame, near = None, -1, None
+    anchor, near, given = None, None, anchor_frame >= 0
     if surface:
         x0 = y0 = 0.0
         ok = [r for r in first if np.isfinite(r[1]) and r[5] > 0.5 * typical]
-        if ok:
+        if ok and not given:
             anchor_frame = max(ok, key=lambda r: r[1] / max(r[2], 1e-9) ** 2)[0]
+        if anchor_frame >= 0:
             anchor = probe.small(src.luma(src.frame(anchor_frame)))
     else:
         ok = [r for r in first if np.isfinite(r[3]) and not r[6]] or [r for r in first if np.isfinite(r[3])]
@@ -589,7 +640,10 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     why = [""] * n
     seen = np.isfinite(energy) & np.isfinite(x) & (brightness > 0)
     typical_span = float(np.median(span[seen])) if seen.any() else 0.0
-    bright = float(np.median(brightness[seen][brightness[seen] >= np.median(brightness[seen])])) if seen.any() else 0.0
+    # (another place on the Moon is brighter or darker: only frames of the same place are compared)
+    here = _place_of_most(x, y, seen & (span >= 0.2 * typical_span), w, h) if surface else np.ones(n, bool)
+    b = brightness[seen & here]
+    bright = float(np.median(b[b >= np.median(b)])) if b.size else 0.0
     tear_mid = float(np.median(tear[seen])) if seen.any() else 0.0
     tear_mad = float(np.median(np.abs(tear[seen] - tear_mid))) if seen.any() else 0.0
     tear_limit = max(tear_mid + 12 * 1.4826 * tear_mad, 2.5 * tear_mid, 0.5)
@@ -600,8 +654,8 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
             why[i] = "double"
         elif cut[i]:
             why[i] = "planet cut off"
-        elif surface and (abs(x[i] - np.nanmedian(x)) > 0.4 * w or abs(y[i] - np.nanmedian(y)) > 0.4 * h):
-            why[i] = "out of the picture"
+        elif not here[i]:
+            why[i] = "another place"
         elif brightness[i] < 0.5 * bright:
             why[i] = "clouds"
         elif tear[i] > tear_limit:
@@ -611,6 +665,10 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
         found.info["cut_off"] = told
         return found
     good = np.array([t == "" for t in why])
+    if surface and not given and good.any() and anchor_frame >= 0 and not here[anchor_frame]:
+        # they were compared with a frame that shows the other place: how far they moved is not well known
+        best = int(np.argmax(np.where(good, energy / np.maximum(brightness, 1e-6) ** 2, -1.0)))
+        return analyse(rec, settings, job.part(0.92, 1.0), calibration, best)
     over = None
     if not surface and sizes:
         over = turned.find(src, x, y, good, energy / np.maximum(brightness, 1e-6) ** 2, 0.5 * float(np.median(sizes)),
@@ -677,6 +735,8 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     if over is not None:
         info["turned_over"] = {"frame": over.frame, "kept": over.kept}
         info["notes"] = [_flip_note(rec, over)]
+    if few := _few_note(why):
+        info["notes"] = [*info.get("notes", []), few]
     if impacts is not None:  # (no entry: not looked for)
         info["impacts"] = impacts if rec.times is not None else [{**e, "time": None} for e in impacts]
     if len(others) > 0.1 * n:

@@ -16,6 +16,8 @@ between minor versions. The program shows its version in the window title, write
   only the tips of Saturn's rings were missing. The night's list says for how much of a recording the planet was cut off.
 - **A short problem no longer costs a whole recording.** Clouds for a while, or a planet that left the picture, kept a recording out of
   the derotated picture. Now it counts how many good frames are left.
+- **The Moon after a jump of the mount**: the place with the most frames becomes the picture. Before, nearly all frames were left out.
+- **The notes tell when fewer than half of the frames could be used**, and why.
 - **No more false "Clouds"** when the planet was not in the picture for a while.
 
 ## 0.1.0 — 2026-12-29

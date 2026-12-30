@@ -882,10 +882,10 @@ class _Made:
         used = replace(settings, percent=float(self.percents[which]), surface=analysis.surface, patch=run.size,
                        colour="raw" if raw else "debayer")
         left_out, notes = dict(analysis.info.get("left_out", {})), list(analysis.info.get("notes", []))
-        if run.elsewhere:
-            left_out["another place"] = run.elsewhere
-            notes.append(f"{run.elsewhere} frame{'s show' if run.elsewhere > 1 else ' shows'} another place than the others "
-                         f"and {'were' if run.elsewhere > 1 else 'was'} left out")
+        if away := run.elsewhere + left_out.get("another place", 0):
+            left_out["another place"] = away
+            notes.append(f"{away:,} frame{'s show' if away > 1 else ' shows'} another place than the others "
+                         f"and {'were' if away > 1 else 'was'} left out")
         if self.percents[which] > self.asked[which]:
             notes.append(f"{self.asked[which]:g} % of the frames is too few for a stack, so more were used")
         if run.card_said:

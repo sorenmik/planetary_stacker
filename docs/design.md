@@ -276,6 +276,12 @@ and four times as many cut ones, the recording is stacked like the Moon close up
 clean edge, no position, no derotation, and the notes say so. Jupiter in a window that cut away 5 to 80 % of it was followed to 0.3 to 0.7 px
 (median). Whole frames win early because few are enough: 5 of them already agree with the full stack to 0.98 (bright simulated planets).
 
+**Two places on the Moon.** After a jump of the mount by more than 0.4 of the picture the frames show another landscape, brighter or darker.
+Clouds are looked for only among the frames of one place, and the place with the most frames is kept. In a simulated jump by 300 px, 789 of 1,390
+frames are used (9 before, as the two places were judged by one brightness). A shift of more than a fifth of the picture is checked where the
+pictures overlap: the phase correlation cannot tell 0.6 to the left from 0.4 to the right. The notes tell how many frames show the other place, and when fewer
+than half of all frames could be used.
+
 **A meridian flip** turns the camera by 180° while it records. `core/turned.py` divides the good frames into ten stretches and
 compares the best frames of each with those of the stretch before, as they are and turned. On 27 recordings without a flip, 10 of them
 real, every stretch was more like the one before as it is, by 0.03 or more in correlation. With flips put into nine of them at ten places
