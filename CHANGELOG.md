@@ -19,6 +19,8 @@ between minor versions. The program shows its version in the window title, write
 - **A short problem no longer costs a whole recording.** Clouds for a while, or a planet that left the picture, kept a recording out of
   the derotated picture. Now it counts how many good frames are left.
 - **The Moon after a jump of the mount**: the place with the most frames becomes the picture. Before, nearly all frames were left out.
+- **An exposure that was changed during a recording**, as some programs allow, is no longer taken for clouds. The part with more frames
+  is used, unless it is white, and the notes say so.
 - **The notes tell when fewer than half of the frames could be used**, and why.
 - **Recordings started by hand at even steps** count as a sequence, also when Planetary Imager made them.
 - **No more false "Clouds"** when the planet was not in the picture for a while.

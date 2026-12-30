@@ -40,7 +40,7 @@ class Analysis:
     y: np.ndarray
     good: np.ndarray  # bool
     why: list[str]  # "" for a good frame, else "planet cut off", "torn", "empty", "double", "clouds", "another place",
-    # "upside down"
+    # "another exposure", "upside down"
     surface: bool
     x0: float
     y0: float
@@ -123,6 +123,7 @@ def _biggest(mask: np.ndarray) -> tuple[int, int, int, int, int] | None:
     return x, y, x + w, y + h, a
 
 
+WHITE = 0.97  # of full scale: a frame whose object is this bright has white parts
 RIVAL = 0.5  # another bright thing counts as a second object from this share of the largest one's area
 
 
@@ -550,13 +551,50 @@ def _place_of_most(x: np.ndarray, y: np.ndarray, seen: np.ndarray, w: int, h: in
     return best if (best & seen).sum() > 1.2 * (middle & seen).sum() else middle
 
 
+def _exposure_of_most(brightness: np.ndarray, white: np.ndarray, some: np.ndarray) -> np.ndarray | None:
+    """The frames of one exposure, when it was changed during the recording (some programs allow that): the one that more frames
+    have, and not one that is white. None: the brightness did not jump to less than half, or it is not steady before and after
+    the jump. Then it was the air. white: frames in which the brightest part is at the end of the scale. some: frames to look at."""
+    at, k = np.nonzero(some)[0], 10
+    if len(at) < 4 * k:
+        return None
+    b = np.log(brightness[at].astype(np.float64))
+    mid = np.median(np.lib.stride_tricks.sliding_window_view(b, k), axis=1)
+    step, jumps = np.abs(mid[k:] - mid[:-k]), []  # (step[i]: the k frames from i + k on against the k before them)
+    while step.max() > np.log(1.25) and len(jumps) < 20:
+        i = int(step.argmax())
+        jumps.append(i + 1 + int(np.abs(np.diff(b[i:i + 2 * k])).argmax()))
+        step[max(0, i - k):i + k] = 0
+    levels = []
+    for p in np.split(np.arange(len(b)), sorted(jumps)):
+        p = p[1:-1]  # (one frame can have some of both)
+        if len(p) < k:
+            continue
+        level, third = float(np.median(b[p])), len(p) // 3
+        if np.quantile(np.abs(b[p] - level), 0.9) > 0.1 or abs(np.median(b[p[:third]]) - np.median(b[p[-third:]])) > 0.05:
+            return None
+        levels.append((level, white[at[p]].mean() < 0.5))
+    if len(levels) < 2 or max(levels)[0] - min(levels)[0] < np.log(2) or not any(fit for _, fit in levels):
+        return None
+    of = [np.abs(np.log(np.maximum(brightness, 1e-9)) - v) < np.log(2) for v, fit in levels if fit]
+    return max(of, key=lambda m: int((m & some).sum()))
+
+
+def _exposure_note(brightness: np.ndarray, mine: np.ndarray, other: np.ndarray) -> str:
+    n = int(other.sum())
+    darker = np.median(brightness[other]) < np.median(brightness[mine])
+    return (f"The brightness jumped during the recording, as when the exposure or the gain is changed: the {n:,} "
+            f"frame{'s that are' if n > 1 else ' that is'} much {'darker' if darker else 'brighter'} than the others "
+            f"{'were' if n > 1 else 'was'} left out")
+
+
 def _few_note(why: list[str]) -> str:
     """Told when fewer than half of the frames could be used, and why. "": more."""
     n, good = len(why), why.count("")
     if not good or 2 * good >= n:
         return ""
     left = sorted(((why.count(t), t) for t in set(why) if t), reverse=True)
-    return f"Only {good:,} of {n:,} frames could be used. Left out: " + ", ".join(f"{k:,} {'of ' * (t == 'another place')}{t}" for k, t in left)
+    return f"Only {good:,} of {n:,} frames could be used. Left out: " + ", ".join(f"{k:,} {'of ' * t.startswith('another')}{t}" for k, t in left)
 
 
 def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | None = None, calibration=None,
@@ -642,13 +680,20 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     typical_span = float(np.median(span[seen])) if seen.any() else 0.0
     # (another place on the Moon is brighter or darker: only frames of the same place are compared)
     here = _place_of_most(x, y, seen & (span >= 0.2 * typical_span), w, h) if surface else np.ones(n, bool)
-    b = brightness[seen & here]
+    shown = seen & here & (cut == 0)
+    shown &= span >= 0.1 * (float(np.quantile(span[shown], 0.9)) if shown.any() else 0.0)
+    mine = _exposure_of_most(brightness, low + span >= WHITE, shown)
+    if mine is not None:
+        typical_span = float(np.median(span[shown & mine]))
+    b = brightness[seen & here & (mine if mine is not None else True)]
     bright = float(np.median(b[b >= np.median(b)])) if b.size else 0.0
     tear_mid = float(np.median(tear[seen])) if seen.any() else 0.0
     tear_mad = float(np.median(np.abs(tear[seen] - tear_mid))) if seen.any() else 0.0
     tear_limit = max(tear_mid + 12 * 1.4826 * tear_mad, 2.5 * tear_mid, 0.5)
     for i in range(n):
-        if not seen[i] or span[i] < 0.2 * typical_span:
+        if mine is not None and shown[i] and not mine[i]:
+            why[i] = "another exposure"
+        elif not seen[i] or span[i] < 0.2 * typical_span:
             why[i] = "empty"
         elif i > 0 and crc[i] == crc[i - 1]:
             why[i] = "double"
@@ -735,6 +780,8 @@ def analyse(rec: Recording, settings: StackSettings | None = None, job: Job | No
     if over is not None:
         info["turned_over"] = {"frame": over.frame, "kept": over.kept}
         info["notes"] = [_flip_note(rec, over)]
+    if mine is not None and (other := shown & ~mine).any():
+        info["notes"] = [*info.get("notes", []), _exposure_note(brightness, shown & mine, other)]
     if few := _few_note(why):
         info["notes"] = [*info.get("notes", []), few]
     if impacts is not None:  # (no entry: not looked for)

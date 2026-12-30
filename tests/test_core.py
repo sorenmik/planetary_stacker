@@ -293,6 +293,24 @@ def test_frames_after_a_meridian_flip_are_not_added_to_those_before_it(at, kept)
     assert "turned_over_s" not in st.meta
 
 
+@pytest.mark.parametrize("case", ["darker", "white first", "clouds"])
+def test_an_exposure_changed_while_recording_is_no_cloud(case):
+    """The planet is as good with another exposure: the part with more frames is used, unless it is white."""
+    rec, truth, _ = recording(n=120, blur=False)
+    rng, f = np.random.default_rng(4), rec.frames.copy()
+    light = {"darker": lambda k: 1.0 if k < 40 else 0.4, "white first": lambda k: 3.0 if k < 70 else 0.9,
+             "clouds": lambda k: 1.0 if k < 40 else 0.35 + 0.1 * np.sin(k / 6)}[case]
+    for k in range(120):
+        f[k] = digital(np.clip(light(k) * truth, 0, 1), rng, 0.01)
+    a = analyse(Memory(f))
+    if case == "clouds":
+        assert a.good.sum() == 40 and set(a.info["left_out"]) == {"clouds"}
+        return
+    first = 40 if case == "darker" else 70
+    assert (np.array(a.why[:first]) == "another exposure").all() and a.good[first:].all()
+    assert f"the {first} frames that are much brighter than the others were left out" in a.info["notes"][0]
+
+
 def test_a_flip_that_only_the_capture_program_knows_of():
     """A planet without detail looks the same upside down."""
     rng = np.random.default_rng(5)
