@@ -337,6 +337,21 @@ def test_saturns_rings_reach_over_the_edge(tmp_path, north, sides):
     assert [sides in t for t in i.problems] == ([True] if sides else [])
 
 
+def test_the_imager_says_in_which_frames_the_planet_is_cut_off(tmp_path):
+    """Its word counts, not what the image scale and the place make likely."""
+    def with_cut(t, column, **more):
+        p = record(tmp_path, t, frames=400, log=False, **more)
+        rows = [f"{k + 1},{iso(t + 0.3 * k)},{0.3 * k:.1f},0.01,16,12,100,0,0,{column(k)}" for k in range(400)]
+        p.with_suffix(".csv").write_text("\n".join(["frame,utc,t_s,sharpness,x,y,level,roi_x,roi_y,cut", *rows]))
+        return read_and_judge(tmp_path, p)
+    i = with_cut(T0, lambda k: "left+top" if k < 240 else "no")  # (without an image scale)
+    assert "cut off at the left and top edges of the picture for 60 %" in i.problems[0] and i.clear == pytest.approx(0.4)
+    i = with_cut(T0 + 900, lambda k: "no", ImageScale_arcsec_px=0.5)  # (too large for the picture, says a wrong scale)
+    assert not i.problems and i.clear == 1
+    i = with_cut(T0 + 1800, lambda k: "no" if k < 200 else "?", ImageScale_arcsec_px=0.5)  # (where it does not say, the scale does)
+    assert i.clear == pytest.approx(0.5)
+
+
 def read_and_judge(folder, path):
     return next(i for i in scan_folder(folder).recordings if i.path == path)
 

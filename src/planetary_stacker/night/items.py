@@ -60,6 +60,9 @@ class Curve:
     # the planet's middle (x, y in px) in some 600 of the frames, NaN where none was seen. None: the Moon, the Sun
     places: np.ndarray | None = field(default=None, repr=False)
     dark: np.ndarray | None = field(default=None, repr=False)  # which of these frames are so dim
+    # at which edges of the picture the imager saw the planet cut off in them: 1 left + 2 right + 4 top + 8 bottom; NaN where it
+    # does not say. None: an older file
+    cut: np.ndarray | None = field(default=None, repr=False)
 
 
 @dataclass(eq=False)

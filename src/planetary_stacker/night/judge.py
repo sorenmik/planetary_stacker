@@ -78,14 +78,22 @@ def _clear(c: Curve, over: np.ndarray) -> float:
 
 
 def _cut(i: Item, sizes: dict) -> tuple[np.ndarray, list[str]]:
-    """In which of the logged frames that show the planet it reaches over the picture's edge, and at which edges. Nothing: it is
-    not known how large it is, or where."""
-    far = _reach_px(i, sizes)
-    if far is None or i.shape is None or i.curve is None or i.curve.places is None:
+    """In which of the logged frames that show the planet it reaches over the picture's edge, and at which edges: as the imager saw
+    it, else from its place and size. Nothing: it is not known how large it is, or where."""
+    if i.shape is None or i.curve is None or i.curve.places is None:
         return np.zeros(0, bool), []
-    x, y = i.curve.places[np.isfinite(i.curve.places[:, 0])].T
-    h, w = i.shape
-    over = np.stack([x - far[0] < 0, x + far[0] > w - 1, y - far[1] < 0, y + far[1] > h - 1])
+    there = np.isfinite(i.curve.places[:, 0])
+    seen = i.curve.cut[there] if i.curve.cut is not None else np.full(int(there.sum()), np.nan)
+    told = np.isfinite(seen)
+    far = _reach_px(i, sizes) if not told.all() else (0.0, 0.0)
+    if far is None and not told.any():
+        return np.zeros(0, bool), []
+    over = np.zeros((4, len(seen)), bool)
+    if far is not None:
+        x, y = i.curve.places[there].T
+        h, w = i.shape
+        over = np.stack([x - far[0] < 0, x + far[0] > w - 1, y - far[1] < 0, y + far[1] > h - 1])
+    over[:, told] = seen[told].astype(int) & np.array([[1], [2], [4], [8]]) > 0
     each = over.mean(1)
     return over.any(0), [s for s, v in zip(("left", "right", "top", "bottom"), each) if v and v >= min(0.1, each.max())]
 

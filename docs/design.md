@@ -228,7 +228,7 @@ cache yet, and a drive that is unplugged gives an error instead of ending the pr
 | From | Used for |
 |---|---|
 | `.ser`: the time of every frame | derotation, animation, field rotation |
-| `.csv`: place, sharpness and brightness for every frame, and where the image area was on the sensor | the first judgement of a night, clouds, flats when the area moved |
+| `.csv`: place, sharpness and brightness for every frame, whether the planet was cut off, and where the image area was on the sensor | the first judgement of a night, clouds, flats when the area moved |
 | `.txt`: exposure, gain, bit depth, camera, telescope, scale | matching flats and darks, blur, rotation limit |
 | `.txt`: north at the start and at the end, mirrored or not, and how that is known | derotation; `NorthFrom=assumed` means that nobody told the imager, so it is measured |
 | `.txt`: the filter that the user picked (since 0.2.0; before that it can only be in the file's name) | colour pictures from R, G and B, matching flats |

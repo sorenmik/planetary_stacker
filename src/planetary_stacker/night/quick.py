@@ -201,7 +201,7 @@ def _curve(item: Item, found: list[Problem]) -> Curve | None:
     good = sharp[np.isfinite(sharp)]
     parts = [p for p in np.array_split(np.arange(len(rows)), min(POINTS, len(rows))) if len(p)]
     c = Curve([float(np.mean(t[p])) for p in parts], [_mid(sharp[p]) for p in parts], [_mid(level[p]) for p in parts],
-              float(np.median(good)), float(np.percentile(good, 90)), bright, dim, lost, places, dark)
+              float(np.median(good)), float(np.percentile(good, 90)), bright, dim, lost, places, dark, col.get("cut"))
     if dim > 0.1:
         what = "Clouds" if places is not None or item.object not in ("moon", "sun") else (
             f"Clouds, or the {item.object.capitalize()} left the picture")
@@ -214,6 +214,14 @@ def _curve(item: Item, found: list[Problem]) -> Curve | None:
 def _mid(a: np.ndarray) -> float:
     a = a[np.isfinite(a)]
     return float(np.median(a)) if len(a) else math.nan
+
+
+EDGES = {b"left": 1, b"right": 2, b"top": 4, b"bottom": 8}
+
+
+def _edges(text: bytes) -> float:
+    """The imager's "no" or "left+top" as a number, see `Curve.cut`."""
+    return 0.0 if text == b"no" else float(sum(EDGES[s] for s in text.split(b"+")))
 
 
 def _sample(data: bytes) -> tuple[list[str], np.ndarray]:
@@ -230,7 +238,7 @@ def _sample(data: bytes) -> tuple[list[str], np.ndarray]:
         for c, text in enumerate(line.split(b",")):
             if text and c != 1:
                 try:
-                    out[r, c] = float(text)
-                except ValueError:
+                    out[r, c] = _edges(text) if names[c] == "cut" else float(text)
+                except (KeyError, ValueError):
                     pass
     return names, out
