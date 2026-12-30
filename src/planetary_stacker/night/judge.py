@@ -12,7 +12,7 @@ from statistics import median
 import numpy as np
 
 from ..model import Picture, Stack
-from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, SMEARED, WHITE, Curve, Item, Night, Problem, plural
+from .items import BROKEN, CLOUDS, CUT, DIM, FEW, FOCUS, OVER, PARTLY, SMEARED, WHITE, Curve, Item, Night, Problem, plural
 
 NEAR_S = 45 * 60.0  # recordings this near in time are compared
 FEWEST = {"moon": 50, "sun": 50}  # frames
@@ -137,7 +137,7 @@ def _against(i: Item, same: list[Item]) -> list[Problem]:
         return [Problem(f"Clouds or haze: only {100 * c.bright / bright:.0f} % as bright as the recordings before and after",
                         CLOUDS)]
     sharp = median(o.curve.median for o in near)
-    if sharp > 0 and c.median < 0.5 * sharp:
+    if sharp > 0 and c.median < 0.5 * sharp and not (i.has(PARTLY) and c.best > 0.5 * median(o.curve.best for o in near)):
         seen = [o.seeing for o in near if o.seeing]
         if i.seeing and seen and i.seeing > 1.25 * median(seen):
             return []  # (bad air explains it, and the seeing says so already)
@@ -180,7 +180,7 @@ def score(i: Item, among: Sequence[Item] = ()) -> float:
     s *= 0.6 + 0.4 * math.sqrt(min(1.0, i.frames / max(1, most)))
     if i.curve is not None:
         s *= 1.0 - 0.8 * max(i.curve.dim_share, i.curve.lost_share)
-    for kind, factor in ((CLOUDS, 0.4), (OVER, 0.4), (CUT, 0.6), (FOCUS, 0.5), (DIM, 0.8)):
+    for kind, factor in ((CLOUDS, 0.4), (OVER, 0.4), (CUT, 0.6), (FOCUS, 0.5), (PARTLY, 0.8), (DIM, 0.8)):
         if i.has(kind):
             s *= factor
     return s

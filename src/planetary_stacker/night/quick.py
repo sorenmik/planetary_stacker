@@ -16,11 +16,12 @@ import numpy as np
 from ..io import recording as reader
 from ..io import sidecar
 from ..io.names import filter_in, object_of
-from .items import BROKEN, CLOUDS, CUT, DROPPED, LIGHT, OTHER, OVER, TIMES, WHITE, Curve, Item, Problem
+from .items import BROKEN, CLOUDS, CUT, DROPPED, LIGHT, OTHER, OVER, PARTLY, TIMES, WHITE, Curve, Item, Problem
 
 ROWS = 600  # so many lines of a frame log are looked at, evenly spread
 POINTS = 60  # so many points has the curve made from them
 DIM = 0.7  # less light than this share of the brightest frames': something is in front of the planet
+BLURRED = 0.4  # of the sharpness before or after: the air alone hardly does that for long
 MAYBE_WHITE = 0.25  # of full scale: with less light than this in the box around the planet, not much of it can be white
 MUCH_WHITE = 0.1  # of the disk
 PART = ".ser.part"  # the imager's file while it records: .recording-….ser.part
@@ -214,9 +215,30 @@ def _curve(item: Item, found: list[Problem]) -> Curve | None:
         if white > MUCH_WHITE:
             what = "surface" if item.object in ("moon", "sun") else "disk"
             found.append(Problem(f"{100 * white:.0f} % of the {what} is over-exposed. There is no detail in the white part", OVER))
+    if places is not None and (told := _blurred(sharp, t, seen & ~dark)):  # (the sharpness of the Moon depends on the place)
+        found.append(Problem(told, PARTLY))
     if lost > 0.1:
         found.append(Problem(f"The planet was not in the picture, or not seen, for {100 * lost:.0f} % of the recording", CUT))
     return c
+
+
+def _blurred(sharp: np.ndarray, t: np.ndarray, some: np.ndarray) -> str:
+    """Told when a recording is much less sharp up to a moment, or from it on. "": it is not."""
+    some = some & np.isfinite(sharp) & (sharp > 0)
+    v, at, least = np.log(sharp[some]), t[some], max(10, int(some.sum()) // 10)
+    if len(v) < 4 * least:
+        return ""
+    k = np.arange(least, len(v) - least)
+    before = np.cumsum(v)[k - 1]
+    cut = int(k[np.argmax((before / k - (v.sum() - before) / (len(v) - k)) ** 2 * k * (len(v) - k))])  # (the two parts fit best)
+    change = float(np.median(v[cut:]) - np.median(v[:cut]))
+    share = math.exp(-abs(change))
+    if share > BLURRED:
+        return ""
+    from planetary_imager.bodies.info import fmt_duration
+    when, share = f"{fmt_duration(float(at[cut] - t[0]))} after the start", f"{100 * share:.0f} % of the sharpness"
+    return (f"Much less sharp from {when} on ({share} before)" if change < 0 else
+            f"Much less sharp until {when} ({share} after that)") + ": out of focus, or a spell of bad air"
 
 
 def _white(path: Path, frames: np.ndarray) -> float:

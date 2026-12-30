@@ -17,7 +17,7 @@ from planetary_imager.imaging.ser import SerWriter
 
 from planetary_stacker.jobs import Job, Stopped
 from planetary_stacker.night import judge
-from planetary_stacker.night.items import BROKEN, CLOUDS, CUT, DROPPED, FEW, FOCUS, OVER, TIMES
+from planetary_stacker.night.items import BROKEN, CLOUDS, CUT, DROPPED, FEW, FOCUS, OVER, PARTLY, TIMES
 from planetary_stacker.night.quick import filter_in, read_item, stem_of
 from planetary_stacker.night.scan import height_of, scan_folder
 from planetary_stacker.night.watch import _being_written
@@ -309,6 +309,22 @@ def test_white_is_seen_where_the_planet_is(tmp_path):
     of = {i.path: i for i in scan_folder(tmp_path).recordings}
     assert kinds(of[gone]) == {CUT, OVER} and not of[bright].problems
     assert "of the surface is over-exposed" in of[moon].problems[0]
+
+
+def test_focus_lost_for_a_part_of_a_recording(tmp_path):
+    """The sharp part can be used: it is told, and the recording is not thrown out like one that is blurred all the time."""
+    rng = np.random.default_rng(2)
+    air = lambda at: float(np.exp(0.5 * rng.standard_normal()))  # noqa: E731
+    good = [record(tmp_path, T0 + 240 * k, sharp=lambda at: 0.03 * air(at)) for k in range(3)]
+    late = record(tmp_path, T0 + 720, sharp=lambda at: (0.03 if at < 0.4 else 0.007) * air(at))
+    early = record(tmp_path, T0 + 960, sharp=lambda at: (0.007 if at < 0.2 else 0.03) * air(at))
+    moon = record(tmp_path, T0 + 1200, target="Moon", xy=(None, None), sharp=lambda at: 0.03 if at < 0.4 else 0.007)
+    n = scan_folder(tmp_path)
+    of = {i.path: i for i in n.recordings}
+    assert all(not of[p].problems for p in [*good, moon])
+    assert kinds(of[late]) == kinds(of[early]) == {PARTLY}
+    assert "from 48 s after the start on" in of[late].problems[0] and "until 24 s after the start" in of[early].problems[0]
+    assert len(judge.worth_adding([of[p] for p in [*good, late, early]])) == 5
 
 
 def test_a_short_problem_does_not_throw_a_recording_out(tmp_path):
