@@ -133,9 +133,11 @@ def test_no_division_by_nearly_zero():
     ({"Camera": "ZWO ASI178MM"}, "dark", "another camera"),
     ({"offset": 30}, "dark", "offset 30"), ({"roi": (120, 60)}, "flat", "another part of the sensor"),
     ({"ROIMoves": 4}, "flat", "moved"), ({"ROIMoves": 4}, "dark", "moved"),
-    ({"ROI": f"100,60,{W}x{H} bin2"}, "flat", "binning"), ({"FocalLength_mm": 2000}, "flat", "focal length")])
+    ({"ROI": f"100,60,{W}x{H} bin2"}, "flat", "binning"), ({"FocalLength_mm": 2000}, "flat", "focal length"),
+    ({"Filter": "G"}, "flat", "through the filter G")])
 def test_one_that_does_not_fit_is_not_used_and_the_reason_is_told(tmp_path, change, kind, words):
-    p, _ = night(tmp_path, light={"FocalLength_mm": 4000} if "FocalLength_mm" in change else None, **{kind: change})
+    light = {k: v for k, v in {"FocalLength_mm": 4000, "Filter": "R"}.items() if k in change}
+    p, _ = night(tmp_path, light=light, **{kind: change})
     cal, why = find_calibration(p)
     assert len(why) == 1 and words in why[0] and f"The {kind} " in why[0]
     assert getattr(cal, kind) is None and getattr(cal, "dark" if kind == "flat" else "flat") is not None

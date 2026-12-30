@@ -101,10 +101,12 @@ def test_a_meridian_flip_while_it_recorded(recorded):
 
 
 def test_filters_on_both_sides_of_midnight(recorded):
-    """The button in the imager opens the folder with all three, and they become one colour picture."""
+    """The button in the imager opens the folder with all three, and they become one colour picture. (Of B only the name
+    tells it.)"""
     out, true = recorded("night")
     night = scan_folder(button.last_night(out))
     assert [i.filter for i in night.recordings] == ["R", "G", "B"] and {i.sensor for i in night.recordings} == {"mono"}
+    assert [i.meta.source("filter") for i in night.recordings] == ["imager", "imager", "file"]
     assert len({i.path.parent.name for i in night.recordings}) == 2  # (the folders of two dates)
     for i in night.recordings:
         same(i.meta, true[i.filter])

@@ -145,7 +145,7 @@ def flip() -> dict:
 
 
 def night() -> dict:
-    """Mono recordings through R, G and B, the filter in the target's name, on both sides of 0:00 UTC."""
+    """Mono recordings through R, G and B on both sides of 0:00 UTC. R and G are picked as the filter, B is in the target's name."""
     win = Window("Simulator ASI462MM")
     sim_camera.time = Clock()
     glass, out, midnight = win.w.simulator.filter, {}, datetime(2026, 12, 31, tzinfo=timezone.utc)
@@ -153,7 +153,10 @@ def night() -> dict:
         Clock.ahead = (midnight + timedelta(minutes=minutes) - datetime.now(timezone.utc)).total_seconds()
         win.sky.time_offset, win.sky._scene = timedelta(seconds=Clock.ahead), None
         glass.setCurrentIndex(glass.findData(name))
-        win.w.capture.target.setText(f"Jupiter {name}")
+        assert win.w.capture.filter_name() == name
+        if name == "B":
+            win.w.capture.filter.setCurrentText("")
+            win.w.capture.target.setText("Jupiter B")
         wait(1.0)
         out[name] = win.record(3)
     return out

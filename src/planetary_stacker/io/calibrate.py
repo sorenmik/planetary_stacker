@@ -283,6 +283,8 @@ def why_not(light: Recording, master: Recording, kind: str) -> str | None:
         here, there = a.get_value("focal_mm"), b.get_value("focal_mm")
         if here and there and abs(there / here - 1) > 0.02:
             return f"it was taken at a focal length of {there:.0f} mm, the recording at {here:.0f} mm"
+        if differ("filter"):  # (the dust on it; one that does not say its filter may be the right one)
+            return f"it was taken through the filter {b.get_value('filter')}, the recording through {a.get_value('filter')}"
     if b.get_value("roi_moves"):
         return "the image area moved on the sensor while it was recorded"
     if a.get_value("roi_moves") and "roi_x" not in light.log:

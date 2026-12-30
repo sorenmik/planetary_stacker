@@ -231,6 +231,7 @@ cache yet, and a drive that is unplugged gives an error instead of ending the pr
 | `.csv`: place, sharpness and brightness for every frame, and where the image area was on the sensor | the first judgement of a night, clouds, flats when the area moved |
 | `.txt`: exposure, gain, bit depth, camera, telescope, scale | matching flats and darks, blur, rotation limit |
 | `.txt`: north at the start and at the end, mirrored or not, and how that is known | derotation; `NorthFrom=assumed` means that nobody told the imager, so it is measured |
+| `.txt`: the filter that the user picked (since 0.2.0; before that it can only be in the file's name) | colour pictures from R, G and B, matching flats |
 | `.txt`: seeing, clock error, object, sequence, segment | the timeline, right times, what belongs together |
 | `mosaic-…-tiles.json`: place, score and file of every tile | the mosaic starts nearly in place |
 
@@ -667,7 +668,6 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **The trained noise remover** | On a large mosaic in colour it takes 1.8 times as long as the usual one. It wins a third of a point, of one point that is there to win |
 | **Saturn** | Its faint inner ring is often missing, and the edges of the rings have the largest errors. A model of the rings would need the blur's wings to a few per cent (section 15) |
 | **Moons** | Close to the limb they are left as they are. Saturn's are not drawn as points. The bench blurs a moon once more before it compares, and counts the recipe's stronger colours as an error: its number for moons says too little |
-| **Filters** | The imager does not write the filter yet. With its recordings it is taken from the file's name |
 | **Impacts** | No recording of a real one was tried. A satellite that shines up twice on its way is told as two possible impacts, and a light that comes or goes in the middle of the disk can be told as one. The Moon's dark side, where impacts flash too, is not looked at |
 | **Long recordings** | The size of the pieces was tried on Jupiter only |
 | **The bench's own code** | The review of December 2026 left out `bench/` |
