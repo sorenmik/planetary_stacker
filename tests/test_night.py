@@ -300,6 +300,15 @@ def test_problems_are_named(tmp_path):
     assert kinds(again.recordings[7]) == {CLOUDS}
 
 
+def test_a_planet_that_was_away_and_cut_off(tmp_path):
+    """Both are told, each as a share of the whole recording."""
+    p = record(tmp_path, T0, ImageScale_arcsec_px=4.0,
+               xy=lambda at: (None, None) if at < 0.25 else (2.0, 12.0) if at < 0.5 else (16.0, 12.0))
+    [i] = scan_folder(tmp_path).recordings
+    assert i.path == p and kinds(i) == {CUT} and len(i.problems) == 2 and i.clear == pytest.approx(0.5, abs=0.02)
+    assert "not seen, for 25 %" in i.problems[0] and "left edge of the picture for 25 % of the recording" in i.problems[1]
+
+
 def test_white_is_seen_where_the_planet_is(tmp_path):
     """The log only has the mean of a box with sky in it: the pixels tell. A frame without the planet has none that are lit."""
     gone = record(tmp_path, T0, level=lambda at: 140.0 if at > 0.7 else 5.0, disk=255,

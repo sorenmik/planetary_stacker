@@ -52,9 +52,9 @@ def _alone(i: Item, sizes: dict) -> list[Problem]:
                            f"record. "
                            "More gain or a longer exposure would have given less noise", DIM))
     over, sides = _cut(i, sizes)
-    share = float(over.mean()) if len(over) else 0.0
+    share = float(over.sum() / len(c.places)) if len(over) else 0.0  # (of all frames, also those without a planet)
     i.clear = _clear(c, over)
-    if share > 0.1 and not i.has(CUT):
+    if share > 0.1:
         often = "all the time" if share > 0.98 else f"for {100 * share:.0f} % of the recording"
         out.append(Problem(f"The planet was cut off at the {' and '.join(sides)} edge{'s' if len(sides) > 1 else ''} of the "
                            f"picture {often}", CUT))
