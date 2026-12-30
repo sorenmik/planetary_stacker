@@ -261,6 +261,7 @@ def test_the_workflows_use_what_is_there():
             assert (ROOT / name).is_file(), f"{f.name}: {name}"
         assert "secrets." not in text  # (only the standard token)
         assert "permissions:\n  contents: read" in text
+        assert "branches:" not in text and "pull_request" not in text  # (a push alone starts nothing: only a tag, or by hand)
 
 
 def test_the_imager_is_at_a_fixed_commit():

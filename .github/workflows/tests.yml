@@ -1,16 +1,17 @@
-# The tests on Windows, Linux x64 and Linux ARM64, for every push to a branch and every pull request. release.yml runs them too.
+# The tests on Windows, Linux x64 and Linux ARM64. Nothing starts them at a push to a branch or a pull request:
+#
+#   a release (release.yml)                        runs them before it builds
+#   Actions tab -> Tests -> Run workflow           only the tests, of any branch
 name: Tests
 
 on:
-  push:
-    branches: ["**"]  # (not for tags: release.yml)
-  pull_request:
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# a newer push to the same branch replaces the run of the one before
+# a newer run for the same branch replaces the one before
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
@@ -24,9 +25,7 @@ env:
 
 jobs:
   moon-maps:
-    name: Moon maps (from NASA once, then from the cache)
-    # a pull request from a branch of this repository has been tested when it was pushed
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: Moon maps (from NASA, or from the cache)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

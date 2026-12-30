@@ -646,7 +646,8 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 | `test_bench*` | The bench itself: its air behaves like the textbook's, and its scores go up when a picture gets better |
 | `test_release` | Licences, what goes into the download, Windows' files, the release scripts |
 
-GitHub runs them for every push, on Windows, Ubuntu 22.04, Ubuntu 24.04 with Python 3.11, and Linux on ARM64.
+GitHub runs them before it builds a release, on Windows, Ubuntu 22.04, Ubuntu 24.04 with Python 3.11, and Linux on ARM64. A push alone starts
+nothing there: run them here first, or press *Actions → Tests → Run workflow*.
 
 ---
 

@@ -48,7 +48,7 @@ left out. The script then checks the result:
 cannot write to the terminal. On Linux one program does both.
 
 **The Moon maps** (`scripts/make_moon_maps.py`) are made from about 115 MB downloaded from NASA, or taken from the imager on this computer. On GitHub a
-job of its own makes them and keeps them for the next runs. If NASA's server does not answer, run that job again.
+job of its own makes them. If NASA's server does not answer, run that job again.
 
 **Each archive is built on its own system**, as PyInstaller cannot build for another one. A Linux archive needs a system at least as new as the one it was built
 on: Ubuntu 22.04 (glibc 2.35) for x64, Ubuntu 24.04 (glibc 2.39) for ARM64, because current PySide6 packages for ARM need that. Without GitHub
