@@ -51,6 +51,9 @@ python -m pytest tests/test_core.py     # one part
 python -m pytest -m "not slow"          # without the tests that take more than about 10 seconds
 ```
 
+After a change of the commit of Planetary Imager in `pyproject.toml`, or of the files it writes, run `tests/test_from_the_imager.py`. It
+records with the imager's real window.
+
 The tests need no screen, no recordings and no internet. Those marked `real` use recordings in `training_data/`, which is not in the repository,
 and skip themselves without it. [What each file covers](design.md#16-tests).
 

@@ -631,6 +631,7 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 | `test_mosaic*`, `test_sun*` | Tiles, seams, the Moon's map; the Sun's edge, prominences and series |
 | `test_animate*` | Every moment against what the planet really looked like; the file formats |
 | `test_night*` | Scan, plan and batch with stand-ins and with the real stacking; watching; live |
+| `test_from_the_imager` | From the Record button of the imager's real window (`imager_window.py` runs it, with its simulated camera) to the stack: what is true arrives here; also with a meridian flip, on both sides of 0:00 UTC, and when the imager dies |
 | `test_gui_*` | The window with a small made-up night, and what a tired user does |
 | `test_help` | The guide is true: every name in **bold** is in the window, every control of a tab is explained, links and pictures exist |
 | `test_cli`, `test_report`, `test_update`, `test_tryit`, `test_model` | Commands, log and problem report, update check, the simulated night, the shared types |
