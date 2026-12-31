@@ -8,16 +8,20 @@ geometry/moons.py). So each moon that stands free of the planet
 1. is found, and taken out of the stack before the planet is sharpened;
 2. gives its own blur: that which makes a round disk of the known size look like the moon in the stack, for each colour (a fit
    of the middle, the width and the shape of the blur; Gauss-Newton). The colours' middles are laid on each other;
-3. is drawn as that disk with a clean edge, as soft as the planet's. How bright and of what colour is measured: all of its light in
-   the stack, spread over the disk, and what the blur has scattered further out made up for (7 to 14 %; the planet's limb tells
-   how much). It is not taken from the moon's own fit: blur with wide wings and a brighter moon look the same to that, and it
-   made real moons 1.6 to 2.3 times too bright;
-4. gets what the two halves of the stack show alike beyond the plain disk (dark poles, bright plains), sharpened with its own
-   blur. Only where that is clearly more than what the halves show alike just outside the disk, where nothing can be: a telescope
-   out of line makes the same lopsided light in both halves, and on a moon it looks like a marking.
+3. is drawn as that disk with a clean edge, as soft as the planet's, and lit as such a moon is: how much darker it gets
+   towards its edge is known for each of Jupiter's large moons, and the Sun's place gives the side that is a little brighter.
+   How bright and of what colour is measured: all of its light in the stack, spread over the disk, and what the blur has
+   scattered further out made up for (7 to 14 %; the planet's limb tells how much). It is not taken from the moon's own fit:
+   blur with wide wings and a brighter moon look the same to that, and it made real moons 1.6 to 2.3 times too bright;
+4. gets its dark and bright regions, as far as the stack holds them. They are a few smooth shapes on the disk, as many as the
+   moon is wide in blurs, and none of them round (a round one and another blur look the same). They are fitted together with
+   what else the blur can be: a little wider or narrower, drawn out one way, heavier on one side. What the two halves of the
+   stack then still show alike beside the disk, where no moon is, is the measure of the false signal: a telescope out of
+   collimation makes the same lopsided light in both halves. Each shape is shown by how far it stands above that, and all of
+   them not at all when together they are no more than the false signal makes.
 
-The edge is therefore worked out and not seen, as the planet's own clean limb is; the picture's notes say so, and
-`FinishSettings.clean_moons` switches it off. What it brings, measured: docs/how-it-works.md, chapter 6.
+The edge and the shading are therefore worked out and not seen, as the planet's own clean limb is; the picture's notes say so,
+and `FinishSettings.clean_moons` switches it off. What it brings, measured: docs/how-it-works.md, chapter 6.
 """
 from __future__ import annotations
 
@@ -30,13 +34,27 @@ import numpy as np
 from ..model import Stack
 from .blur import Blur
 
-DARKER_RIM = 0.12  # a moon near full is this much darker at its edge than in its middle
+# How a moon near full is lit, as the part of its light that falls like the Moon's (the same to the very edge), the rest like
+# chalk (darker to the edge). Io: the coefficient of the U.S. Geological Survey's mosaic, and Minnaert 0.6 (Simonelli and
+# Veverka 1986). Europa: Minnaert 0.58 (Hipparcos; Buratti and Veverka 1983: "not lunar-like"). Ganymede and Callisto: fitted
+# with the Moon's law (Squyres and Veverka 1981). Others: as Europa.
+LIKE_THE_MOON = {"Io": 0.7, "Europa": 0.8, "Ganymede": 1.0, "Callisto": 1.0}
+USUAL_LIGHT = 0.8
 SMALLEST = 0.7  # px: the radius below which a moon is a point, and is left as it is
 SHAPES = (0.7, 1.9)  # of the blur (blur.py)
 WINGS = 4.0  # blurs: as far beyond its edge as a moon's light is looked for
 LEAST_WITHIN = 0.75  # a moon is never made brighter than by this for the light that is scattered further out
 MISFIT = 0.25  # a moon whose light is this far from a blurred disk (smeared, cut off, two in one) is left as it is
-MARKINGS = (1.5, 3.0)  # times what is shared outside the disk: from the first on markings are shown, from the second in full
+SHAPES_PER_BLUR = 1.5  # markings: shapes up to this order for each blur that the moon is wide
+LEAST_WIDE = 1.2  # blurs: a narrower moon shows no markings at all
+MOST_SHAPES = 6  # the highest order
+USUAL_MARKING = 0.05  # of the moon's brightness: how strong one shape usually is
+BLUR_TERMS = 5  # the blur may differ from the fitted round one by a polynomial of this order in the detail's size and direction
+FALSE_COUNTS = 10.0  # what the halves share beside the disk counts as noise this many times as strong: it hangs together
+NOISE_COUNTS = 3.0  # and so does the noise of a stack, less
+LOPSIDED = 0.15  # of the lopsided light beside the disk that the fit of the blur explains, this part is taken to be false still
+SURE = 3.0  # times what the false signal makes of the shapes of one order: only what is above that is shown
+MOST_MARKING = 0.6  # no place is made darker or brighter than by this part
 
 
 @dataclass
@@ -49,8 +67,7 @@ class Moon:
     radius: float
     box: tuple[slice, slice]  # its piece of the picture
     was: np.ndarray  # (h, w, colours): what was taken out
-    disk: np.ndarray  # (h, w, colours): the clean one, sky 0, before the edge is made soft: finer by FINER
-    rest: np.ndarray  # (h, w, colours): what both halves show beyond the plain disk
+    disk: np.ndarray  # (h, w, colours): the clean one with its markings, sky 0, before the edge is made soft: finer by FINER
     blur_px: float
     info: dict
 
@@ -76,27 +93,29 @@ def _j1(x: np.ndarray) -> np.ndarray:
 class _Tile:
     """A square piece of the picture and its detail sizes, for blurring a disk that is described by numbers only."""
 
-    def __init__(self, n: int, radius: float) -> None:
-        from .blur import _j0
+    def __init__(self, n: int, radius: float, like_moon: float = USUAL_LIGHT) -> None:
         self.n = n
         self.fy, self.fx = np.fft.fftfreq(n)[:, None], np.fft.rfftfreq(n)[None]
         self.k = np.hypot(self.fy, self.fx).astype(np.float32)
         z = 2 * math.pi * radius * np.maximum(self.k.astype(np.float64), 1e-9)
-        j1 = _j1(z)
-        plain = 2 * j1 / z  # a disk of brightness 1, its light 1
-        bowl = 4 * (2 * j1 / z - _j0(z)) / z ** 2 * 2  # 1 - (distance from the middle)^2, its light 1
-        light = 1 - DARKER_RIM, DARKER_RIM / 2
-        self.disk = (plain * light[0] + bowl * light[1]) * math.pi * radius ** 2
+        plain = 2 * _j1(z) / z  # a disk of brightness 1, its light 1
+        small = z < 0.05  # the half ball 3/2 * sqrt(1 - (distance from the middle)^2), its light 1
+        ball = np.where(small, 1 - z ** 2 / 10, 3 * (np.sin(z) - z * np.cos(z)) / np.where(small, 1.0, z) ** 3)
+        light = like_moon, (1 - like_moon) * 2 / 3
+        self.disk = (plain * light[0] + ball * light[1]) * math.pi * radius ** 2
         self.disk[0, 0] = (light[0] + light[1]) * math.pi * radius ** 2
 
     def through(self, x: float, y: float, blur: Blur, channel: int) -> np.ndarray:
-        """The disk of brightness 1 with its middle at (x, y), blurred."""
+        """The disk of brightness 1 in its middle, with that at (x, y), blurred."""
         move = np.exp(-2j * math.pi * (self.fy * y + self.fx * x))
         return np.fft.irfft2(self.disk * move * blur.otf(self.k, channel), s=(self.n, self.n))
 
     def moved(self, a: np.ndarray, dx: float, dy: float) -> np.ndarray:
         """What lay at (x + dx, y + dy) comes to (x, y)."""
         return np.fft.irfft2(np.fft.rfft2(a) * np.exp(2j * math.pi * (self.fy * dy + self.fx * dx)), s=a.shape)
+
+    def blurred(self, a: np.ndarray, otf: np.ndarray) -> np.ndarray:
+        return np.fft.irfft2(np.fft.rfft2(a) * otf, s=a.shape)
 
 
 @dataclass
@@ -106,6 +125,7 @@ class _Fit:
     blur: Blur
     model: np.ndarray  # the moon's light alone
     misfit: float
+    height: float = 1.0  # of the model: the brightness of the disk's middle, as this blur would have it
 
 
 def _fit(tile: _Tile, img: np.ndarray, use: np.ndarray, start: tuple[float, float], blur: Blur, channel: int,
@@ -158,22 +178,23 @@ def _fit(tile: _Tile, img: np.ndarray, use: np.ndarray, start: tuple[float, floa
         return None
     model = c[0] * m
     return _Fit(float(q[0]), float(q[1]), blur_of(q), model,
-                float(np.sqrt((e @ e) / max(float(((model * use) ** 2).sum()), 1e-30))))
+                float(np.sqrt((e @ e) / max(float(((model * use) ** 2).sum()), 1e-30))), float(c[0]))
 
 
-def places(stack: Stack, img: np.ndarray, blur_px: float) -> list:
-    """The moons that stand free of the planet on the picture (sky at 0), found near where their orbits say they are."""
+def places(stack: Stack, img: np.ndarray, blur_px: float) -> tuple[list, tuple[float, float, float] | None]:
+    """The moons that stand free of the planet on the picture (sky at 0), found near where their orbits say they are; and where
+    the Sun stands for them: (to the right, down, towards us) on the picture, of length 1."""
     from ..geometry.derotate import view_of
     from ..geometry.moons import find_on_picture, moons_at
     if stack.surface or stack.outline is None or stack.time is None:
-        return []
+        return [], None
     if stack.meta.get_value("time_from") == "file's date":  # (the time is not known: nor are the moons' places)
-        return []
+        return [], None
     try:
         view = view_of(stack)
         there = moons_at(view)
     except (ValueError, KeyError, TypeError, AttributeError):
-        return []
+        return [], None
     out = []
     for p in there:
         if p.kind != "moon" or not p.visible or p.on_disk or p.radius < SMALLEST:
@@ -183,7 +204,19 @@ def places(stack: Stack, img: np.ndarray, blur_px: float) -> list:
         found, _ = find_on_picture(img, p, view, max(1.0, blur_px / 2.355))
         if found is not None:
             out.append(found)
-    return out
+    return out, _sun(view)
+
+
+def _sun(view) -> tuple[float, float, float] | None:
+    try:
+        east, north, towards = (float(v) for v in view.bv.to_sky @ view.bv.sun_body)
+        at = np.array(view.sky_to_pixel(0.0, 0.0), float)
+        e, n = (np.array(view.sky_to_pixel(*d), float) - at for d in ((1.0, 0.0), (0.0, 1.0)))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    x, y = (east * e + north * n) / max(float(view.outline.radius), 1e-9)
+    size = math.sqrt(x * x + y * y + towards * towards)
+    return (x / size, y / size, towards / size) if size > 0 and towards > 0 else None
 
 
 def take_out(stack: Stack, img: np.ndarray, a: np.ndarray, b: np.ndarray, blurs: list[Blur], lit: np.ndarray) -> tuple:
@@ -192,7 +225,7 @@ def take_out(stack: Stack, img: np.ndarray, a: np.ndarray, b: np.ndarray, blurs:
     nc = img.shape[2]
     mid = min(1, nc - 1)
     fwhm = blurs[mid].fwhm(mid)
-    there = places(stack, img.mean(axis=2), fwhm)
+    there, sun = places(stack, img.mean(axis=2), fwhm)
     if not there:
         return img, a, b, []
     h, w = img.shape[:2]
@@ -200,7 +233,7 @@ def take_out(stack: Stack, img: np.ndarray, a: np.ndarray, b: np.ndarray, blurs:
     img, a, b, moons = img.copy(), a.copy(), b.copy(), []
     for p in there:
         others = [q for q in there if q is not p]
-        moon = _one(p, others, img, a, b, blurs, away, fwhm)
+        moon = _one(p, others, img, a, b, blurs, away, fwhm, sun)
         if moon is None:
             continue
         noise = 0.5 * (a[moon.box] - b[moon.box])
@@ -212,7 +245,7 @@ def take_out(stack: Stack, img: np.ndarray, a: np.ndarray, b: np.ndarray, blurs:
 
 
 def _one(p, others: list, img: np.ndarray, a: np.ndarray, b: np.ndarray, blurs: list[Blur], away: np.ndarray,
-         fwhm: float) -> Moon | None:
+         fwhm: float, sun: tuple[float, float, float] | None = None) -> Moon | None:
     h, w, nc = img.shape
     mid = min(1, nc - 1)
     near = min((math.hypot(q.x - p.x, q.y - p.y) - q.radius for q in others), default=1e9)
@@ -244,7 +277,8 @@ def _one(p, others: list, img: np.ndarray, a: np.ndarray, b: np.ndarray, blurs: 
         return None
     here, ha, hb = tile_of(img).astype(np.float64), tile_of(a).astype(np.float64), tile_of(b).astype(np.float64)
     use = (free & (far < core)).astype(np.float64)
-    tile = _Tile(n, p.radius)
+    like = LIKE_THE_MOON.get(p.name, USUAL_LIGHT)
+    tile = _Tile(n, p.radius, like)
     slope = np.stack([np.ones(int(ring.sum())), xx[ring] - p.x, yy[ring] - p.y], 1)
     sky = np.zeros_like(here)
     for c in range(nc):  # the sky round it, with the slope of the planet's glow
@@ -266,14 +300,16 @@ def _one(p, others: list, img: np.ndarray, a: np.ndarray, b: np.ndarray, blurs: 
         return None
     x, y = x0 + first.x, y0 + first.y
     far = np.hypot(xx - x, yy - y)
-    # its light: all of it, spread over the disk
-    disk_light = math.pi * p.radius ** 2 * (1 - DARKER_RIM / 2)
+    # its light: all of it, spread over the disk as that is lit
+    disk = _drawn(x - x0, y - y0, p.radius, n, like, sun)
+    disk_light = float(disk.sum()) / FINER ** 2
     level = np.array([float(light[..., c][free & (far < reach)].sum()) / disk_light / _within(p.radius, reach, blurs[c], c)
                       for c in range(nc)])
     if (level <= 0).any():
         return None
-    disk = _drawn(x - x0, y - y0, p.radius, n)
-    rest, marked = _markings(tile, [ha - sky, hb - sky], fits, first, p.radius, use, level)
+    marks, told = _markings(tile, [ha - sky, hb - sky], fits, first, p.radius, use, like, sun)
+    if marks is not None:
+        disk = disk * (1 + marks)
     # taken out: everything within reach, fading into the sky round it
     fade = np.clip((reach - far) / (0.25 * reach), 0, 1)
     fade = (fade * fade * (3 - 2 * fade) * free)[..., None]
@@ -283,12 +319,11 @@ def _one(p, others: list, img: np.ndarray, a: np.ndarray, b: np.ndarray, blurs: 
     wide = [f.blur.fwhm(c) for c, f in enumerate(fits)]
     fine = np.s_[cut[0].start * FINER:cut[0].stop * FINER, cut[1].start * FINER:cut[1].stop * FINER]
     return Moon(p.name, x, y, p.radius, box, ((light - noise) * fade)[cut].astype(np.float32),
-                (disk[fine][..., None] * level).astype(np.float32), rest[cut].astype(np.float32), wide[mid],
+                (disk[fine][..., None] * level).astype(np.float32), wide[mid],
                 {"name": p.name, "x": round(x, 2), "y": round(y, 2), "radius_px": round(p.radius, 2),
                  "blur_px": [round(v, 2) for v in wide], "blur_shape": round(first.blur.shape, 2),
                  "colours_apart_px": [[round(f.x - first.x, 2), round(f.y - first.y, 2)] for f in fits],
-                 "misfit": round(first.misfit, 3), "markings": round(marked, 2),
-                 "level": [round(float(v), 5) for v in level]})
+                 "misfit": round(first.misfit, 3), **told, "level": [round(float(v), 5) for v in level]})
 
 
 def _within(radius: float, reach: float, blur: Blur, channel: int) -> float:
@@ -299,59 +334,116 @@ def _within(radius: float, reach: float, blur: Blur, channel: int) -> float:
     return float(np.clip(tile.through(n // 2, n // 2, blur, channel)[far < reach].sum() / tile.disk[0, 0], LEAST_WITHIN, 1.0))
 
 
-def _drawn(x: float, y: float, radius: float, n: int) -> np.ndarray:
-    """The disk on a grid FINER times as fine, (n * FINER, n * FINER)."""
+def _drawn(x: float, y: float, radius: float, n: int, like_moon: float = USUAL_LIGHT,
+           sun: tuple[float, float, float] | None = None) -> np.ndarray:
+    """The disk as it is lit, 1 in its middle at full phase, on a grid FINER times as fine: (n * FINER, n * FINER)."""
     at = (np.arange(n * FINER) + 0.5) / FINER - 0.5
-    d = np.hypot(at[None] - x, at[:, None] - y)
-    edge = np.clip((radius - d) * FINER + 0.5, 0, 1)
-    return (edge * (1 - DARKER_RIM * np.minimum(d / radius, 1) ** 2)).astype(np.float32)
+    u, v = (at[None] - x) / radius, (at[:, None] - y) / radius
+    d = np.hypot(u, v)
+    edge = np.clip((1 - d) * radius * FINER + 0.5, 0, 1)
+    up = np.sqrt(np.clip(1 - d * d, 0, 1))  # how steeply we look at the ground, and the Sun shines on it
+    lit = up if sun is None else np.clip(u * sun[0] + v * sun[1] + up * sun[2], 0, None)
+    both = lit + up
+    # (the law makes the very rim on the Sun's side twice as bright; rough ground does not)
+    as_moon = np.where(both > 1e-6, np.minimum(2 * lit / np.maximum(both, 1e-6), 1.2), 1.0 if sun is None else 0.0)
+    return (edge * (like_moon * as_moon + (1 - like_moon) * lit)).astype(np.float32)
+
+
+def _shapes(order: int, u: np.ndarray, v: np.ndarray) -> list[np.ndarray]:
+    """The smooth shapes on the disk of radius 1 up to this order that are not round (Zernike's polynomials, each of mean
+    square 1): one side against the other, a band against the two caps beside it, and so on to finer ones."""
+    far, angle = np.hypot(u, v), np.arctan2(v, u)
+    out = []
+    for n in range(1, order + 1):
+        for m in range(n % 2 or 2, n + 1, 2):
+            along = sum((-1) ** k * math.factorial(n - k) / (math.factorial(k) * math.factorial((n + m) // 2 - k)
+                                                             * math.factorial((n - m) // 2 - k)) * far ** (n - 2 * k)
+                        for k in range((n - m) // 2 + 1)) * math.sqrt(2 * (n + 1))
+            out += [along * np.cos(m * angle), along * np.sin(m * angle)]
+    return out
+
+
+def _coarse(a: np.ndarray) -> np.ndarray:
+    return a.reshape(a.shape[0] // FINER, FINER, a.shape[1] // FINER, FINER).mean(axis=(1, 3))
 
 
 def _markings(tile: _Tile, halves: list[np.ndarray], fits: list[_Fit], first: _Fit, radius: float, use: np.ndarray,
-              level: np.ndarray) -> tuple[np.ndarray, float]:
-    """What both halves show beyond a plain disk, sharpened, in parts of the stack's light; and how much of it is shown, 0..1."""
+              like_moon: float = USUAL_LIGHT, sun: tuple[float, float, float] | None = None) -> tuple[np.ndarray | None, dict]:
+    """The moon's dark and bright regions: (by how much each place of the disk is brighter than the plain one, on the grid that
+    is FINER times as fine, or None when nothing is shown; for the picture's file: "markings", how much of what was found is
+    shown, 0..1, "markings_rms", how strong that is, and "false", what the halves share beside the disk, both in parts of
+    the moon's brightness)."""
     n, nc = tile.n, len(fits)
+    width = first.blur.fwhm(min(1, nc - 1))
+    wide = 2 * radius / width
+    nothing = {"markings": 0.0, "markings_rms": 0.0}
+    if wide < LEAST_WIDE:
+        return None, nothing
+    order = int(np.clip(round(SHAPES_PER_BLUR * wide), 1, MOST_SHAPES))
     yy, xx = np.mgrid[:n, :n]
     far = np.hypot(xx - first.x, yy - first.y)
-    out = np.zeros((n, n, nc))
-    # is there more alike inside than just outside, where there can be nothing?
-    within = (far < 0.9 * radius) & (use > 0)
-    beside = (far > 1.15 * radius) & (far < max(2.2 * radius, radius + 1.0 * first.blur.fwhm(0))) & (use > 0)
-    if within.sum() < 12 or beside.sum() < 12:
-        return out, 0.0
-    parts = [np.mean([(half[..., c] - f.model) / level[c] for c, f in enumerate(fits)], axis=0) for half in halves]
-    fine = max(0.8, 0.25 * first.blur.fwhm(min(1, nc - 1)))
-    one, two = (cv2.GaussianBlur(v, (0, 0), fine) for v in parts)
-
-    def alike(q: np.ndarray) -> float:
-        u, v = one[q], two[q]
-        if q is within:  # (a plain disk a little brighter or darker is no marking)
-            u, v = u - u.mean(), v - v.mean()
-        return math.sqrt(max(float((u * v).mean()), 0.0))
-
-    ratio = alike(within) / max(alike(beside), 1e-9)
-    shown = float(np.clip((ratio - MARKINGS[0]) / (MARKINGS[1] - MARKINGS[0]), 0, 1))
-    if shown <= 0:
-        return out, 0.0
-    window = np.clip(radius + 1.0 - far, 0, 1)
-    ring = np.minimum((tile.k * n + 0.5).astype(int), n)
-    count = np.maximum(np.bincount(ring.ravel()), 1)
-
-    def by_size(power: np.ndarray) -> np.ndarray:
-        v = np.bincount(ring.ravel(), power.ravel()) / count
-        return np.convolve(np.pad(v, 1, "edge"), [0.25, 0.5, 0.25], "valid")
-
+    counts = (far < radius + 1.6 * width + 1) & (use > 0)
+    at = (np.arange(n * FINER) + 0.5) / FINER - 0.5
+    shapes = _shapes(order, (at[None] - first.x) / radius, (at[:, None] - first.y) / radius)
+    lit = _drawn(first.x, first.y, radius, n, like_moon, sun)
+    full = _drawn(first.x, first.y, radius, n, like_moon)  # as the fit took it
+    powers = [(i, p - i) for p in range(BLUR_TERMS + 1) for i in range(p + 1)]
+    mine, marks = len(powers) + 3, len(shapes)
+    if counts.sum() < 4 * (mine + marks):
+        return None, nothing
+    sky = np.stack([np.ones(int(counts.sum())), (xx[counts] - first.x) / n, (yy[counts] - first.y) / n], 1)
+    plain, phase = np.fft.rfft2(_coarse(full)), _coarse(lit - full)
+    kx, ky = tile.fx * width, tile.fy * width
+    columns, left = [], [[], []]
     for c, f in enumerate(fits):
-        u, v = (tile.moved(half[..., c] - f.model, f.x - first.x, f.y - first.y) * window for half in halves)
-        both, apart = np.fft.rfft2(0.5 * (u + v)), np.fft.rfft2(0.5 * (u - v))
-        keep = np.clip(1 - by_size(np.abs(apart) ** 2) / np.maximum(by_size(np.abs(both) ** 2), 1e-30), 0, 1)[ring]
         otf = f.blur.otf(tile.k, c)
-        soft = np.exp(-2 * (math.pi * tile.k * 0.45 * max(1.0, f.blur.fwhm(c) / 4)) ** 2)
-        v = np.fft.irfft2(both * keep * otf / (otf ** 2 + 0.08 ** 2) * soft, s=(n, n)) * window
-        disk = far < radius
-        v = v - float(v[disk].mean()) * window  # (its brightness is measured already)
-        out[..., c] = shown * np.clip(v, -0.6 * level[c], 0.6 * level[c])
-    return out, shown
+        # what else the blur can be: brighter, moved, wider, drawn out, lopsided
+        k = [np.fft.irfft2(plain * otf * 1j ** (i + j) * kx ** i * ky ** j, s=(n, n))[counts] for i, j in powers]
+        k = np.stack(k, 1)
+        a = np.zeros((int(counts.sum()), nc * mine + marks))
+        a[:, c * mine:(c + 1) * mine] = np.concatenate([k / np.sqrt((k ** 2).sum(axis=0)), sky], 1)
+        a[:, nc * mine:] = np.stack([tile.blurred(_coarse(lit * z), otf)[counts] for z in shapes], 1)
+        columns.append(a)
+        known = tile.blurred(phase, otf)
+        for half, into in zip(halves, left):
+            into.append((tile.moved(half[..., c] - f.model, f.x - first.x, f.y - first.y) / f.height - known)[counts])
+    data = [0.5 * (u + v) for u, v in zip(*left)]
+    noise = [float(np.std(0.5 * (u - v))) for u, v in zip(*left)]
+    usual = np.zeros(nc * mine + marks)
+    usual[nc * mine:] = 1 / USUAL_MARKING ** 2
+    beside = far[counts] > radius + 0.25 * width + 0.5
+    rings = np.clip(((far[counts] - radius) / max(0.25 * width, 1.0)).astype(int) + 50, 0, 99)
+    in_ring = np.maximum(np.bincount(rings, minlength=100), 1)
+
+    def not_round(v: np.ndarray) -> np.ndarray:  # (a blur that is round, but otherwise than the fitted one, makes no marking)
+        return v - (np.bincount(rings, v, 100) / in_ring)[rings]
+
+    lopsided = math.sqrt(max(float(np.mean(np.prod([not_round(np.mean(part, axis=0))[beside] for part in left], axis=0))), 0.0))
+    false = 0.0
+    for _ in range(3):
+        weights = [1 / ((NOISE_COUNTS * v) ** 2 + (FALSE_COUNTS * false) ** 2 + 1e-12) for v in noise]
+        seen = sum(a.T @ a * w for a, w in zip(columns, weights))
+        seen[np.diag_indices(len(usual))] += 1e-9 * np.trace(seen) / len(usual) * (usual == 0)
+        spread = np.linalg.inv(seen + np.diag(usual))
+        found = spread @ sum(a.T @ d * w for a, d, w in zip(columns, data, weights))
+        one, two = (not_round(np.mean([v - a @ found for a, v in zip(columns, part)], axis=0)) for part in left)
+        false = math.sqrt(max(float(np.mean(one[beside] * two[beside])), 0.0) + (LOPSIDED * lopsided) ** 2)
+    found = found[nc * mine:]
+    by_chance = np.diag(spread @ seen @ spread)[nc * mine:]  # what noise so strong makes of each shape
+    # each order by itself: the coarse shapes are known much better than the fine ones
+    of_order = np.concatenate([np.full(2 * len(range(k % 2 or 2, k + 1, 2)), k) for k in range(1, order + 1)])
+    shown = np.zeros(marks)
+    for k in range(1, order + 1):
+        mine_ = of_order == k
+        shown[mine_] = np.clip(1 - SURE * by_chance[mine_].sum() / max(float(found[mine_] @ found[mine_]), 1e-30), 0, 1)
+    strength = math.sqrt(float(found @ found))
+    found = found * shown
+    told = {"markings": round(math.sqrt(float(found @ found)) / max(strength, 1e-30), 2),
+            "markings_rms": round(math.sqrt(float(found @ found)), 4), "false": round(false, 5), "shapes": order,
+            "shapes_shown": [round(float(shown[of_order == k][0]), 2) for k in range(1, order + 1)]}
+    if not shown.any():
+        return None, told
+    return np.clip(sum(a * z for a, z in zip(found, shapes)), -MOST_MARKING, MOST_MARKING), told
 
 
 def put_in(x: np.ndarray, moons: list[Moon], balance: np.ndarray, edge_px: float, part: float = 1.0) -> np.ndarray:
@@ -364,7 +456,7 @@ def put_in(x: np.ndarray, moons: list[Moon], balance: np.ndarray, edge_px: float
         if part > 0:
             soft = cv2.GaussianBlur(m.disk, (0, 0), max(0.3, edge_px) * FINER)
             clean = soft.reshape(h, FINER, w, FINER, -1).mean(axis=(1, 3))
-            add += np.float32(part) * np.maximum(clean + m.rest, 0)
+            add += np.float32(part) * clean
         if part < 1:
             add += np.float32(1 - part) * m.was
         x[m.box] += add * balance
@@ -379,7 +471,13 @@ def note(moons: list[Moon]) -> str:
     names = [m.name for m in moons]
     if not names:
         return ""
+
+    def listed(names: list[str]) -> str:
+        return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+
     many = len(names) > 1
-    listed = ", ".join(names[:-1]) + " and " + names[-1] if many else names[0]
-    return (f"{listed} {'are' if many else 'is'} drawn with a clean edge at {'their' if many else 'its'} known size: the edge is "
-            f"worked out, the brightness and the colours are measured. {SWITCH}")
+    marked = [m.name for m in moons if m.info.get("markings", 0) > 0]
+    regions = f", and the dark and bright regions of {listed(marked)}" if marked else ""
+    return (f"{listed(names)} {'are' if many else 'is'} drawn with a clean edge at {'their' if many else 'its'} known size: "
+            "the edge and the shading towards it are worked out, the brightness and the colours are measured"
+            f"{regions}. {SWITCH}")

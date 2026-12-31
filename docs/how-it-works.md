@@ -285,19 +285,42 @@ each moon out of the stack and finishes it by itself:
 
 1. It looks for the blur that makes a round disk of the known size look like the moon in the stack, in each colour. The colours
    are laid on each other.
-2. It draws the disk with a clean edge, as soft as the planet's. **The edge is worked out and not seen.** The picture's notes say
-   so, and **Clean moons beside the planet** on the **Sharpen** tab switches it off.
+2. It draws the disk with a clean edge, as soft as the planet's, and lit as that moon is. Io and Europa get darker towards
+   their edge, Ganymede and Callisto hardly: that is known from the spacecraft. The side towards the Sun is a little brighter.
+   **The edge and the shading are worked out and not seen.** The picture's notes say so, and **Clean moons beside the planet** on
+   the **Sharpen** tab switches it off.
 3. Brightness and colour are measured: all the light of the moon in the stack, spread over the disk.
-4. Dark and bright places on the moon are shown only where both halves of the stack have them, and clearly stronger than what the
-   halves share just outside the disk. There can be nothing there, so that is the telescope's own lopsided light. On most
-   recordings no such places are left.
+4. Dark and bright regions are shown as far as the stack holds them. They are a few smooth shapes on the disk, as many as
+   the moon is wide in blurs. No map is used, and nothing is drawn that was not measured.
+
+**What is a region, and what is the telescope?** A telescope a little out of collimation, or the air that draws the colours
+apart, makes a moon brighter on one side. That looks like a region and is the same in both halves of the stack. So the regions
+are fitted together with everything else that the blur can be: wider, drawn out one way, heavier on one side. Then the program
+looks beside the disk, where no moon is. What both halves still show alike there is false, and the regions must stand clearly
+above that: about three times. Shapes of one size that do not are left out, the others are shown a little weaker than found. A
+moon narrower than 1.2 blurs gets none.
 
 A moon close to the planet's edge, in front of the planet, at the border of the picture, or smaller than 1.4 pixels across is left
 as it was.
 
+**Is it real?** Jupiter's large moons always turn the same side to the planet, so the time tells which side was seen. For the
+test only, the maps of the U.S. Geological Survey from Voyager and Galileo were turned to that side and blurred as the telescope
+blurs. Ganymede, 14 pixels wide in a real recording with a blur of 6 pixels: what the program shows agrees with the map by
++0.92 (1 is the same, 0 is nothing in common). Against 47 wrong sides, turned and mirrored, it is +0.33 on average and
++0.85 at most. It shows about a third of the map's contrast, 5 % of the brightness where the map has 19 %: the rest is not sure
+enough. Europa and Io in four other real recordings are 6 to 10 pixels wide, as wide as the blur or narrower. They hold nothing
+that stands above the false light, and they stay plain. That is the usual case: only a moon wider than about two blurs shows
+regions, which means Ganymede or Callisto in good seeing.
+
 Measured, simulated, against the true picture: the error of the moons fell from 37 to 9 % in good seeing, and from 49 to 21 % in
-poor seeing.
-What is left in poor seeing is the soft edge and not the light or the place: see [Known limits](#14-known-limits).
+poor seeing, with the clean edge alone. What is left in poor seeing is the soft edge and not the light or the place: see
+[Known limits](#14-known-limits). With the shading and the regions, on 84 made-up moons with and without regions, in good and poor
+seeing, with coma, astigmatism and colours drawn apart: a moon with regions is 5.1 % from the truth instead of 6.4 %, and what
+is shown agrees with the true regions by 0.88 instead of 0.74. A moon without regions is 3.2 % off instead of 3.5 %, and none
+of them got a region. No case got worse by more than 0.1 %. These made-up moons are lit as the program takes moons to be lit, so
+the numbers of the plain ones say only that nothing was spoiled. In nine whole simulated recordings the moons are flat disks
+without any shading. There the bench's number stayed as it was: 31.0 % after 31.2 %, between 0.9 % worse (Io, now darker towards
+its edge) and 1.4 % better. No moon without regions got one, and the planet did not change by a single value.
 
 ## 7. Colour
 
@@ -553,6 +576,9 @@ The methods were written from these papers, not from other programs.
 * J. W. Goodman, "Introduction to Fourier Optics": the blur of a telescope
 * J.-L. Starck, F. Murtagh, "Astronomical Image and Data Analysis": the layers
 * M. Minnaert 1941, "The reciprocity principle in lunar photometry", Astrophys. J. 93, 403: the darkening towards the edge
+* F. Zernike 1934, Physica 1, 689: the smooth shapes on a disk
+* W. James, C. Stein 1961, "Estimation with quadratic loss", Proc. Fourth Berkeley Symp. 1, 361: showing less of what is
+  not sure
 
 ### The planets
 
@@ -561,6 +587,9 @@ The methods were written from these papers, not from other programs.
 * A. Mallama, B. Krobusek, H. Pavlov 2017, "Comprehensive wide-band magnitudes and albedos for the planets", Icarus 282, 19:
   colours of Mercury, Venus and Mars
 * H. H. Kieffer, T. C. Stone 2005, "The spectral irradiance of the Moon", Astron. J. 129, 2887
+* S. W. Squyres, J. Veverka 1981, "Voyager photometry of surface features on Ganymede and Callisto", Icarus 46, 137;
+  B. Buratti, J. Veverka 1983, "Voyager photometry of Europa", Icarus 55, 93; D. P. Simonelli, J. Veverka 1986, "Disk-resolved
+  photometry of Io", Icarus 66, 403: how the moons of Jupiter get darker towards their edge
 * E. García-Melendo, A. Sánchez-Lavega 2001, "A study of the stability of Jovian zonal winds from HST images: 1995-2000", Icarus
   152, 316
 * A. Sánchez-Lavega, J. F. Rojas, P. V. Sada 2000, "Saturn's zonal winds at cloud level", Icarus 147, 405

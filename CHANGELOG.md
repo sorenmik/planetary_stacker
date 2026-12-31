@@ -36,6 +36,10 @@ between minor versions. The program shows its version in the window title, write
   take the place of those the batch wrote before; a file that you changed or saved yourself always stays. Nights made with an older version
   are sharpened again from their stacks the next time you run their batch, so they get the new look. On the command line:
   `planetary-stacker night FOLDER --again sharpen` or `--again stack`.
+- **Moons beside the planet look like moons**, no longer like drawn circles. Each is lit as that moon is: Io and Europa get darker
+  towards their edge, and the side towards the Sun is a little brighter. The dark and bright regions of a moon are shown when the
+  recording holds them, which needs a moon clearly wider than the blur: Ganymede or Callisto in good seeing. On a real Ganymede
+  they agree with the spacecraft's map of that side. Nothing is taken from a map, and a smaller moon stays plain.
 - **Ask the AI** has learned the new look and the new sharpening. On simulated recordings it had never seen it makes 6 % of the
   pictures worse, where the old one now made 24 % worse. It gains most on the Moon, Saturn and Uranus, and little on Jupiter and Mars.
 

@@ -209,23 +209,80 @@ def test_a_lopsided_blur_is_no_marking():
     assert moons and all(m["markings"] == 0 for m in moons)
 
 
-def test_real_markings_are_shown():
-    """A large moon with a dark half: that is no blur, and it stays."""
-    n, r = 96, 11.0
+def _made_up(dark: float, noise: float = 0.001, n: int = 96, r: float = 11.0) -> tuple:
+    """A large moon whose right half is darker by `dark`, blurred, as the two halves of a stack: what _markings is given."""
     blur = Blur(4.5, 1.6)
     tile = finish_moons._Tile(n, r)
     yy, xx = np.mgrid[:n, :n]
     disk = tile.through(48.0, 48.0, blur, 0)
-    dark = np.where((np.hypot(xx - 48, yy - 48) < r - 1) & (xx > 50), -0.4, 0.0)
-    dark = np.fft.irfft2(np.fft.rfft2(dark) * blur.otf(tile.k), s=(n, n))
+    less = np.where((np.hypot(xx - 48, yy - 48) < r - 1) & (xx > 50), -dark, 0.0)
+    less = np.fft.irfft2(np.fft.rfft2(less) * blur.otf(tile.k), s=(n, n))
     rng = np.random.default_rng(1)
-    halves = [(0.4 * (disk + dark) + rng.normal(0, 0.001, (n, n)))[..., None] for _ in range(2)]
+    halves = [(0.4 * (disk + less) + rng.normal(0, noise, (n, n)))[..., None] for _ in range(2)]
     use = (np.hypot(xx - 48, yy - 48) < 30).astype(float)
-    fit = finish_moons._fit(tile, halves[0][..., 0], use, (48.0, 48.0), blur, 0)
-    rest, shown = finish_moons._markings(tile, halves, [fit], fit, r, use, np.array([0.38]))
-    assert shown == 1.0
-    left, right = (rest[(np.hypot(xx - 48, yy - 48) < 8) & side].mean() for side in (xx < 45, xx > 52))
-    assert left - right > 0.08  # (0.16 between them in truth)
+    fit = finish_moons._fit(tile, 0.5 * (halves[0] + halves[1])[..., 0], use, (48.0, 48.0), blur, 0)
+    return tile, halves, fit, r, use
+
+
+def test_real_markings_are_shown():
+    """A large moon with a dark half: that is no blur, and it stays."""
+    tile, halves, fit, r, use = _made_up(0.4)
+    marks, told = finish_moons._markings(tile, halves, [fit], fit, r, use)
+    assert told["markings"] > 0.8 and told["shapes_shown"][0] > 0.9
+    f = finish_moons.FINER
+    yy, xx = (np.mgrid[:tile.n * f, :tile.n * f] + 0.5) / f - 0.5
+    left, right = (marks[(np.hypot(xx - fit.x, yy - fit.y) < 8) & side].mean() for side in (xx < 45, xx > 52))
+    assert 0.25 < left - right < 0.5  # (0.4 between them in truth; the edge between the halves is finer than the shapes)
+
+
+def test_a_plain_moon_stays_plain():
+    """Noise is no marking, and nor is what only one half of the stack shows."""
+    tile, halves, fit, r, use = _made_up(0.0, noise=0.004)
+    marks, told = finish_moons._markings(tile, halves, [fit], fit, r, use)
+    assert marks is None and told["markings"] == 0
+    # a moon narrower than its blur shows none, whatever is in the stack
+    tile, halves, fit, r, use = _made_up(0.4, r=2.5)
+    assert finish_moons._markings(tile, halves, [fit], fit, r, use) == (None, {"markings": 0.0, "markings_rms": 0.0})
+
+
+def test_a_moon_is_lit_as_it_is():
+    """Ganymede is as bright at its edge as in its middle, Europa darker there; and the Sun's side is the brighter one."""
+    n, r, f = 32, 10.0, finish_moons.FINER
+    yy, xx = (np.mgrid[:n * f, :n * f] + 0.5) / f - 0.5
+    far = np.hypot(xx - 16, yy - 16)
+    rim, middle = (far > 0.85 * r) & (far < 0.95 * r), far < 0.2 * r
+    like = finish_moons.LIKE_THE_MOON
+    ganymede, europa = (finish_moons._drawn(16.0, 16.0, r, n, like[name]) for name in ("Ganymede", "Europa"))
+    assert ganymede[rim].mean() == pytest.approx(ganymede[middle].mean(), rel=0.01)
+    assert 0.85 < europa[rim].mean() / europa[middle].mean() < 0.95
+    assert ganymede[far > r + 1].max() == 0
+    sun = (math.sin(math.radians(10)), 0.0, math.cos(math.radians(10)))  # 10 degrees to the right
+    lit = finish_moons._drawn(16.0, 16.0, r, n, 1.0, sun)
+    inner = far < 0.8 * r
+    assert 1.05 < lit[inner & (xx > 21)].mean() / lit[inner & (xx < 11)].mean() < 1.25
+    # the fit's disk has the same light in all as the drawn one
+    for like in (1.0, 0.7):
+        tile = finish_moons._Tile(n, r, like)
+        assert tile.disk[0, 0] == pytest.approx(finish_moons._drawn(16.0, 16.0, r, n, like).sum() / f ** 2, rel=0.01)
+
+
+def test_the_notes_name_the_moons_with_regions():
+    def moon(name: str, shown: float) -> SimpleNamespace:
+        return SimpleNamespace(name=name, info={"markings": shown})
+
+    said = finish_moons.note([moon("Europa", 0.0), moon("Ganymede", 0.5)])
+    assert said.startswith("Europa and Ganymede are drawn with a clean edge") and "regions of Ganymede" in said
+    assert said.endswith(finish_moons.SWITCH)
+    assert "regions" not in finish_moons.note([moon("Io", 0.0)]) and finish_moons.note([]) == ""
+
+
+def test_the_bench_can_give_its_moons_regions():
+    from planetary_stacker.bench import scenes
+    y, x = (np.mgrid[:200, :200] + 0.5) / 100 - 1
+    on = x * x + y * y < 1
+    marks = scenes.moon_marks("Europa", x, y)
+    assert abs(marks[on].mean()) < 0.01 and marks[on].std() == pytest.approx(scenes.MOON_MARKS, rel=0.05)
+    assert np.array_equal(marks, scenes.moon_marks("Europa", x, y)) and not np.allclose(marks, scenes.moon_marks("Io", x, y))
 
 
 def test_a_smeared_moon_or_a_wrong_time_is_left_alone():

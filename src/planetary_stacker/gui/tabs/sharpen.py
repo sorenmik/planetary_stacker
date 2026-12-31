@@ -41,8 +41,9 @@ NOTHING_TO_CLEAN = ("With Auto and the method Layers only the stack is shown as 
                     "this can be used.")
 LIMB = "Sharpening makes a false ring where the bright planet meets the black sky. This keeps it away."
 MOONS = ("A moon is hardly wider than the blur, and the planet's sharpening makes a coloured blob of it. This finishes each moon by "
-         "itself: a disk of its known size with a clean edge, with the brightness and the colours measured in the stack. Off: the "
-         "moons are sharpened like the clouds.")
+         "itself: a disk of its known size with a clean edge, lit as that moon is. Its brightness and colours are measured in the "
+         "stack, and its dark and bright regions are shown as far as the stack holds them. Off: the moons are sharpened like the "
+         "clouds.")
 
 
 ASK_AI = ("An AI looks at the stack and sets the controls, here and on the Colour tab: sharpness, blur, noise, contrast, "

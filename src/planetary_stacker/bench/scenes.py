@@ -200,9 +200,10 @@ class Planet:
     surface = False
     channels = 3
 
-    def __init__(self, key: str, moons: bool = True, plain: bool = False, supersample: int = 1) -> None:
-        """plain: the globe has no markings at all (what a program finds there it has invented)."""
-        self.key, self.moons, self.plain, self.supersample = key, moons, plain, supersample
+    def __init__(self, key: str, moons: bool = True, plain: bool = False, supersample: int = 1, marked: bool = False) -> None:
+        """plain: the globe has no markings at all (what a program finds there it has invented). marked: the moons beside the
+        planet have dark and bright regions (invented ones: they are for telling right detail on a moon from wrong)."""
+        self.key, self.moons, self.plain, self.supersample, self.marked = key, moons, plain, supersample, marked
 
     def view(self, t: float) -> BodyView:
         return body_view(self.key, moment(t))
@@ -229,7 +230,38 @@ class Planet:
                                        supersample=self.supersample)
         finally:
             _drawing.ringlets = None
+        if self.marked:
+            _mark_moons(img, sats, bv, look)
         return img[..., ::-1].copy()
+
+
+MOON_MARKS = 0.12  # of a moon's brightness: how strong its invented regions are (root mean square)
+
+
+def moon_marks(name: str, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """By how much the moon `name` is brighter than a plain one at (u, v), in its radii east and north of its middle: a few
+    wide soft patches, the same ones every time, with no light added or taken in all."""
+    rng = np.random.default_rng(sum(name.encode()))
+    patches = [(rng.uniform(-0.7, 0.7), rng.uniform(-0.7, 0.7), rng.uniform(0.3, 0.7), rng.normal()) for _ in range(6)]
+
+    def at(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return sum(a * np.exp(-((x - px) ** 2 + (y - py) ** 2) / (2 * size ** 2)) for px, py, size, a in patches)
+
+    y, x = (np.mgrid[:64, :64] + 0.5) / 32 - 1
+    whole = at(x, y)[x * x + y * y < 1]
+    return (at(u, v) - whole.mean()) * (MOON_MARKS / whole.std())
+
+
+def _mark_moons(img: np.ndarray, sats: list, bv: BodyView, look: Look) -> None:
+    to_sky = np.asarray(look.px_to_sky, np.float64) / bv.radius_arcsec
+    ys, xs = np.mgrid[:look.shape[0], :look.shape[1]]
+    east, north = (to_sky[i, 0] * (xs - look.centre[0]) + to_sky[i, 1] * (ys - look.centre[1]) for i in (0, 1))
+    for sat in sats:
+        if sat.occulted or sat.transit:
+            continue
+        u, v = (east - sat.pos[0]) / sat.radius, (north - sat.pos[1]) / sat.radius
+        on = u * u + v * v < 1.5 ** 2  # (as far as the renderer's soft edge goes)
+        img[on] *= (1 + moon_marks(sat.name, u[on], v[on]))[:, None].astype(np.float32)
 
 
 class Moon:

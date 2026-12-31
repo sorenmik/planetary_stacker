@@ -297,9 +297,11 @@ joined without the map.
   noise. It can only take away, and the saved picture says that it was used. It is slower than the usual way: on a very large
   mosaic it can take minutes.
 * **Limb and moons**: **Prevent ringing at the limb** keeps the planet's edge clean. Leave it on for planets. **Clean moons
-  beside the planet** finishes each moon by itself, as a disk of its known size. It is there when the picture has such a moon.
-  The moon's edge is then worked out and not seen, and the picture's notes say so. Switched off, the moons are sharpened like
-  the clouds and look like soft blobs. [How it works](how-it-works.md#moons-beside-the-planet).
+  beside the planet** finishes each moon by itself, as a disk of its known size, lit as that moon is. It is there when the
+  picture has such a moon. The moon's edge and its shading are then worked out and not seen, and the picture's notes say so.
+  Its brightness, its colours and its dark and bright regions are measured. Regions show only on a moon that is clearly wider
+  than the blur, such as Ganymede in good seeing. Switched off, the moons are sharpened like the clouds and look like soft
+  blobs. [How it works](how-it-works.md#moons-beside-the-planet).
 * **Reuse these settings**: **Apply to the whole night** gives all recordings of this object the same sharpening and colours,
   also those stacked on another day that you have not opened yet. When you close the window, you are asked whether to save them.
   **Save as recipe…** keeps them as a [recipe](#9-recipes-and-settings) for other nights. **Copy the settings** copies every
