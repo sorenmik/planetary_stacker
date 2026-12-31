@@ -21,7 +21,9 @@ THREADS = 16  # FIRST was measured with so many on the processor
 # (seconds that always pass, seconds for each unit) until something was measured. The units: see plan.units_of
 FIRST = {"picture": (2.0, 0.065), "colour": (3.0, 2.0), "derotated": (3.0, 1.0), "animation": (3.0, 4.0), "mosaic": (5.0, 2.2),
          "film": (10.0, 0.04), "pieces": (1.0, 1.2),  # ("film": an animation of one long recording, whose pieces are stacked)
+         "again": (2.0, 1.0),  # a stack that is kept, sharpened again; the units: state.again_units
          "picture" + CARD: (20.0, 0.01), "film" + CARD: (25.0, 0.012)}
+AGAIN = "again"
 AS = {"film": "picture", "film" + CARD: "picture" + CARD}  # until it was measured itself: as this one was faster or slower
 KEEP = 30  # pieces of work of each kind
 OLDER = 0.85  # each counts so much of the next newer one: the computer can be busier, or have become another one

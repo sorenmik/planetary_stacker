@@ -9,6 +9,9 @@
   black, white, gamma) are then used for all the others, so that they can be compared.
 * Works that need the stacks of others take them from the project files; when those are not to be kept, from `stacked/.work`,
   which is emptied at the end.
+* What was made earlier with other settings, or is wanted again (`Options.again`), is made again: sharpened from its stack
+  when that is still right, else stacked. The new files take the place of the old ones only when they are complete, and only
+  of those that the batch wrote and nobody has changed since (state.py).
 
 `on_event` is called in the thread of `run_plan`, for everything worth a line. In between, the rows and pieces of the plan
 itself tell how far it is (`Row.progress()`, `Piece.state`), and `job` gets the progress of the whole."""
@@ -19,12 +22,14 @@ import json
 import logging
 import math
 import os
+import re
 import tempfile
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from ..files import put, remove
 from ..io.save import below, full_text, is_full
 from ..jobs import Job, Stopped
 from ..io.singles import Singles
@@ -35,10 +40,11 @@ from ..finish import ai
 from ..core import gpu, impact
 from . import judge
 from .items import plural, utc_hm
+from .plan import HAND as IN_WINDOW
 from .plan import (PIECES, SPARE, WORK, Piece, Plan, Row, _pieces_in, bytes_on_the_way, free_bytes, recipe_of, size_text, stacking_of,
                    time_text)
-from .speed import CARD, Speeds
-from .state import PROJECT, QUICK_S, BusyError, State, by_hand, key_of
+from .speed import AGAIN, CARD, Speeds
+from .state import PROJECT, QUICK_S, BusyError, State, again_units, look_up, wanted, wants_of
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +85,7 @@ class Report:
 
     plan: Plan
     made: list[Piece] = field(default_factory=list)  # in this run
+    again: list[Piece] = field(default_factory=list)  # ... of them: made earlier too, and now again
     before: list[Piece] = field(default_factory=list)  # in an earlier one
     failed: list[Piece] = field(default_factory=list)  # `piece.problem` says why
     left_out: list[Piece] = field(default_factory=list)  # because what they need failed
@@ -95,7 +102,8 @@ class Report:
     def as_text(self, short: bool = False) -> str:
         """short: without the lines about each failed piece, which were told when they failed."""
         works = plural(len(self.made), "piece of work", "pieces of work")
-        n = [f"{works} finished in {time_text(self.seconds)}" if self.made else "nothing new was made"]
+        again = f" ({len(self.again)} of them made again)" if self.again else ""
+        n = [f"{works} finished in {time_text(self.seconds)}{again}" if self.made else "nothing new was made"]
         n += [f"{plural(len(self.before), 'was', 'were')} finished before"] if self.before else []
         n += [f"{len(self.failed)} failed"] if self.failed else []
         n += [f"{len(self.left_out)} left out"] if self.left_out else []
@@ -123,6 +131,8 @@ class _Run:
         self.row_of = {id(p): r for r in plan.rows for p in r.pieces}
         self.states: dict[Path, State] = {}
         self.again: set[int] = set()  # made earlier, and now with more in it
+        self.how = plan.options.again  # what is finished is wanted again: "sharpen" | "stack"
+        self.wants: dict = {}  # what each piece would be made as (state.Want), by its id
         self.at = 0.0  # 0..1 of the whole, in time: what is left is estimated anew with each piece, as the speed is learnt
         if recording_now is None and plan.options.slow_down:
             from .watch import Recorder
@@ -143,6 +153,7 @@ class _Run:
         except _Halt as e:
             r.halted, r.away = str(e), e.away
         finally:
+            self.plan.options.again = ""  # (it is noted beside the results: who watches the folder plans again and again)
             with contextlib.suppress(OSError):
                 self._clear_work()
             for s in self.states.values():
@@ -161,28 +172,45 @@ class _Run:
         """What is there already, looked at again: the plan may be hours old."""
         needed: set[int] = set()
         cut: set[int] = set()  # needed with its pieces
+        self.wants = wants_of(self.pieces, self.plan.options, self.store)
+        for p in self.pieces:  # (each folder's list is asked about what a piece is made from, too)
+            self._state(p)
+        if self.how:
+            self._ask_again()
         for p in reversed(self.pieces):
             if p.state != "waiting":
                 p.state = "waiting"
                 p.problem = ""
             try:
                 state = self._state(p)
-                if state.take(key_of(p, self.plan.options, self.store), p, id(p) in needed, id(p) in cut) or by_hand(
-                        p, self.plan.night.results, self.store):
+                if look_up(self.states, self.wants, p, self.plan.night.results, id(p) in needed, id(p) in cut, self.how):
                     self.report.before.insert(0, p)
+                    if p.stays:  # (asked for once, not at every run from now on)
+                        state.ask_again(self.wants[id(p)].key, "")
                     continue
             except OSError as e:
                 if gone := self._away(p):
                     raise _Halt(gone, away=True) from e
                 self._failed(p, e)
                 continue
-            if p.lacks:
+            if p.lacks or p.source is not None:
                 continue
             needed |= {id(q) for q in p.needs}
             cut |= {id(q) for q in p.needs if p.what == "pieces"}
+        for s in self.states.values() if self.how else ():
+            s.save()
         if self.report.before:
             were = plural(len(self.report.before), "piece of work was", "pieces of work were")
             self._tell("before", f"{were} finished in an earlier run")
+        for line in self.plan.what_happens():
+            if "made again" in line:
+                self._tell("note", line)
+
+    def _ask_again(self) -> None:
+        """Noted beside the results before anything is made: a run that is stopped goes on with it the next time."""
+        for p in self.pieces:
+            if (want := self.wants.get(id(p))) is not None:
+                self._state(p).ask_again(want.key, self.how, p.look)
 
     def _best_first(self) -> None:
         """The look is found on the first of the pictures that share it. Where nothing tells which recording is the best (files
@@ -248,21 +276,26 @@ class _Run:
         self._room_for(p)
         state = self._state(p)
         p.state = "running"
-        p.without = [q.stem for q in p.needs if q.project is None and not p.lacks]
+        p.without = [q.stem for q in p.needs if q.project is None and not p.lacks and p.source is None]
+        again = DONE_AGAIN.get(p.how, "")
         self._tell("start", p.title, p)
         t0, card = time.perf_counter(), (gpu.made, gpu.refused)
         rest = sum(self._takes(q) for q in self.pieces if q is p or not q.ended)
         start, self.at = self.at, min(1.0, self.at + (1 - self.at) * self._takes(p) / max(rest, 1e-9))
         part = self.job.part(start, self.at)
         try:
-            key = key_of(p, self.plan.options, self.store)
-            state.begin(key, p)
+            want = wanted(p, self.plan.options, self.store)
+            state.begin(want.key, p)
             with self.pacer.threads():
-                (self._from_its_stack if p.lacks else getattr(self, f"_{p.what}"))(p, self.pacer.job(part, p.title), state, key)
+                work = (self._from_its_stack if p.lacks else self._sharpen_again if p.source is not None else
+                        getattr(self, f"_{p.what}"))
+                work(p, self.pacer.job(part, p.title), state, want.key)
             took = time.perf_counter() - t0
-            if not p.lacks:  # (else how long the stacking took stays noted)
+            sharpened = p.source is not None
+            if not p.lacks and not sharpened:  # (else how long the stacking took stays noted)
                 p.took = took
-            state.finish(key, p, p.project)
+            self._replace(p, state)
+            state.finish(want, p, p.project)
         except (Stopped, KeyboardInterrupt):  # (Ctrl + C on the command line)
             p.state = "waiting"
             with contextlib.suppress(OSError):
@@ -280,17 +313,58 @@ class _Run:
             return
         p.state = "done"
         self.report.made.append(p)
+        if p.why:
+            self.report.again.append(p)
         by_card = gpu.made > card[0] and gpu.refused == card[1]
         if by_card or gpu.refused > card[1]:
             self.speeds.card(by_card)
-        if not self.pacer.slowed and not p.lacks:
+        if sharpened and not self.pacer.slowed:
+            self.speeds.learn(AGAIN, again_units(p, self.store), took)
+        elif not self.pacer.slowed and not p.lacks:
             self.speeds.learn(p.work + (CARD if by_card else ""), p.units, p.took)
         said = [t for t in p.notes if isinstance(t, judge.Problem)] or (p.notes[:1] if p.what != "picture" else told(p.notes))
         said = [impact.told(e) for e in p.impacts] + said
-        self._tell("done", ". ".join([f"{', '.join(t for t in (p.title, judge_text(p)) if t)} ({took:.0f} s)", *said]), p)
+        head = ", ".join(t for t in (p.title, again, judge_text(p)) if t)
+        self._tell("done", ". ".join([f"{head} ({took:.0f} s)", *said]), p)
 
     def _takes(self, p: Piece) -> float:
-        return QUICK_S if p.lacks else self.speeds.seconds(self.speeds.name(p.work, p.units, p.passes), p.units)
+        if p.lacks:
+            return QUICK_S
+        if p.source is not None:
+            return self.speeds.seconds(AGAIN, again_units(p, self.store))
+        return self.speeds.seconds(self.speeds.name(p.work, p.units, p.passes), p.units)
+
+    def _replace(self, p: Piece, state: State) -> None:
+        """The new files, which are complete now, take the place of those from the earlier run that the batch wrote and nobody
+        has changed since. What is not made of them any more is deleted. A file that cannot be replaced, as another program
+        has it open, stays, and the new one beside it."""
+        if not p.old:
+            return
+        folders = set()
+        for kind, new in list(p.files.items()):
+            old = p.old.get(kind)
+            if old is None or old == new or not state.ours(p.old_key, kind, old):
+                continue
+            folders |= {old.parent, new.parent}
+            try:
+                if _same_name(old, new):
+                    for end in ("", ".json"):  # (beside an animation: what is worth knowing about it)
+                        if (new.with_name(new.name + end)).exists():
+                            put(new.with_name(new.name + end), old.with_name(old.name + end))
+                    p.files[kind] = old
+                    p.project = old if p.project == new else p.project
+                else:
+                    _delete(old)
+            except OSError as e:
+                p.notes.append(f"{old.name} could not be replaced ({in_words(e)}): the new one is {new.name}")
+        for kind, old in p.old.items():
+            if kind not in p.files and state.ours(p.old_key, kind, old):
+                folders.add(old.parent)
+                with contextlib.suppress(OSError):
+                    _delete(old)
+        for folder in folders - {p.folder}:  # (of the pictures of the pieces)
+            with contextlib.suppress(OSError):
+                folder.rmdir()  # (only when it is empty)
 
     def _away(self, p: Piece) -> str:
         """Why nothing at all can be read or written any more, "" when it can."""
@@ -308,7 +382,7 @@ class _Run:
     def _cannot(self, p: Piece) -> str:
         """Why what it needs is not there, "" when it is. A few missing ones do not matter to a derotated picture or an
         animation."""
-        if not p.needs or p.lacks:
+        if not p.needs or p.lacks or p.source is not None:
             return ""
         there = [q for q in p.needs if q.project is not None]
         gone = [q for q in p.needs if q.project is None]
@@ -370,6 +444,26 @@ class _Run:
         pipeline.write_results(made, recipe, p.folder, p.stem, p.lacks, about, state.wrote, _name(p))
         p.files = p.there | made.files
         p.project = made.files.get("project", p.project)
+
+    def _sharpen_again(self, p: Piece, job: Job, state: State, key: str) -> None:
+        """With the settings of now, from the stack that an earlier run or the window has kept: nothing is stacked or turned
+        again."""
+        from .. import pipeline
+        job.step(0.0, "Opening the stack")
+        try:
+            stack, recipe, head = pipeline.open_project(p.source)
+        except ValueError:  # (one that cannot be read just now, as another program holds it, is not damaged)
+            p.notes = [f"{p.source.name} is damaged, so it was made anew. The damaged file can be deleted"]
+            p.source, p.there = None, {}
+            getattr(self, f"_{p.what}")(p, job, state, key)
+            return
+        now = replace(self._recipe(p, state), stack=recipe.stack)  # (stacked as it was)
+        self._finish(p, job.part(0.1, 1.0), state, key, stack, now, _stacking_notes(head))
+        p.impacts = [dict(e) for e in stack.info.get("impacts") or []] if p.what == "picture" else []
+        if p.impacts:
+            made = pipeline.Made([p.sources[0].path], stack)
+            pipeline.write_impacts(made, p.folder, p.stem)  # (those that are there are not made again)
+            p.files |= made.files
 
     def _pieces(self, p: Piece, job: Job, state: State, key: str) -> None:
         """A picture of each of the single stacks that a long recording was turned and added up from: finished by itself, in
@@ -509,6 +603,7 @@ class _Run:
     def _finish(self, p: Piece, job: Job, state: State, key: str, stack: Stack, recipe, notes: list[str]) -> None:
         from .. import pipeline
         job.step(0.0, "Sharpening")
+        stacked = [str(t) for t in notes]  # (for the day it is sharpened again: what there is to say about the stack)
         plain = recipe_of(p.sources[0], self.store)
         first = bool(p.look) and state.look(p.look, plain) is None and "picture" in p.keep
         if self._ai_sets(p, stack):
@@ -529,15 +624,18 @@ class _Run:
         problems = [t for t in judge.look_at_stack(stack) if not any(t.kind == q.kind for i in p.sources for q in i.problems)]
         for i in p.sources if p.what == "picture" else ():
             i.problems += problems
-        p.notes += [*problems, *notes, *picture.info.get("notes", [])]
+        told = {str(t) for t in problems}
+        p.notes += [*problems, *(t for t in notes if str(t) not in told), *picture.info.get("notes", [])]
         p.derotated = p.what == "picture" and derotated(stack.info)
         p.detail = picture.detail_arcsec if picture.detail_arcsec and math.isfinite(picture.detail_arcsec) else None
         p.detail_px = not stack.scale
         p.finish = recipe.finish if p.what == "picture" else None
         job.step(0.7, "Saving")
         made = pipeline.Made([i.path for i in p.sources], stack, picture, notes=list(p.notes))
-        about = {"night": {"key": key, "what": p.what, "look": p.look}, "notes": list(p.notes)}
+        about = {"night": {"key": key, "what": p.what, "look": p.look}, "notes": list(p.notes), "stacked": stacked}
         keep = tuple(k for k in p.keep if k not in p.there)  # (its picture may be there: only the stack was needed again)
+        if p.source is not None and "project" in p.old and "project" not in keep:
+            keep += ("project",)  # (it says how the picture beside it was sharpened)
         if keep:
             pipeline.write_results(made, recipe, p.folder, p.stem, keep, about, state.wrote, _name(p))
         p.files = p.there | made.files
@@ -589,6 +687,32 @@ def _name(p: Piece) -> str:
     # (not after a stack in the hidden folder: the picture made with it may have got another name, beside one of the user's)
     kind = next((k for k in p.there if k in ENDS), None)
     return p.there[kind].name.removesuffix(ENDS[kind]) if kind else ""
+
+
+DONE_AGAIN = {"sharpen": "sharpened again", "stack": "stacked again", "make": "made again"}  # Piece.how, for the messages
+
+
+def _stacking_notes(head: dict) -> list[str]:
+    """What a project file says about its stack, without what was said about sharpening it then."""
+    if "stacked" in head:
+        return [str(t) for t in head["stacked"]]
+    then = {str(t) for t in (head.get("picture_info") or {}).get("notes", [])}  # (older versions kept one list of it all)
+    return [t for t in map(str, head.get("notes", [])) if t not in then and not t.startswith("The AI ") and
+            not t.endswith("Finished as the recipe says.") and t != IN_WINDOW]
+
+
+def _same_name(old: Path, new: Path) -> bool:
+    """Whether two files are called the same but for the _2 or _3 that the newer one got."""
+    def plain(f: Path) -> str:
+        return re.sub(r"_\d+(?=(-stack)?\.[^.]+$)", "", f.name)
+    return plain(old) == plain(new)
+
+
+def _delete(f: Path) -> None:
+    """A file of the batch's own that a newer one stands for, and what was written beside it."""
+    for end in ("", ".json"):
+        if (one := f.with_name(f.name + end)).is_file():
+            remove(one)
 
 
 def _which_way(stacks: list[Stack], job: Job) -> list[str]:

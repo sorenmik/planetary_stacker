@@ -183,6 +183,7 @@ def night(a: argparse.Namespace) -> int:
         options.keep = "pictures"
     options.ai = a.ai
     options = _changed(options, a.set, NIGHT_SETTINGS)
+    options.again = a.again or ""
     AnimationSettings.from_window(options).check()  # (a wrong word is told now, not at the end of the night)
     plan = make_plan(found, options, _store())
     print(plan.as_text(), flush=True)
@@ -194,6 +195,8 @@ def night(a: argparse.Namespace) -> int:
     progress = Progress("night", quiet=a.quiet)
     report = run_plan(plan, Job(progress), lambda e: progress.line(str(e)) if e.kind != "end" else None, _store())
     progress.end(report.as_text())
+    if report.before and not report.made and not report.failed and not report.halted and not a.quiet:  # (no dead end)
+        print("To make it again: --again sharpen (from the stacks that are kept) or --again stack (from the recordings)")
     if a.quiet:  # (what went wrong is always told)
         for text in [report.halted] * bool(report.halted) + [f"{x.title}: {x.problem}" for x in report.failed]:
             print(text, file=sys.stderr)
@@ -352,6 +355,10 @@ def add_commands(sub) -> None:
     ask_ai(p)
     p.add_argument("--dry-run", action="store_true", help="only show what would be made")
     p.add_argument("--watch", action="store_true", help="keep looking for new recordings and process them")
+    p.add_argument("--again", choices=("sharpen", "stack"),
+                   help="make again what is finished: 'sharpen' from the stacks that are kept, with the recipes of now (fast, "
+                        "nothing is stacked); 'stack' everything anew from the recordings. The new files replace those the "
+                        "batch wrote; a file that was changed since stays, and the new one gets _2 in its name")
     p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                    help="what to make and how, for example anim_text=none (no date and time in the animations). One setting: "
                         + ", ".join(NIGHT_SETTINGS))

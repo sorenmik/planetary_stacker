@@ -1437,9 +1437,10 @@ def night_options(settings, said: dict[Path, dict] | None = None, off: Sequence[
 
 
 def make_plan(night, settings, span=None, said: dict[Path, dict] | None = None, off: Sequence[str] = (),
-              tries: dict[str, int] | None = None):
+              tries: dict[str, int] | None = None, again: str = ""):
     """night.plan's Plan with the window's settings, for one of the folder's nights (None: all). tries: which recording of a
-    mosaic's tile the user wants, where there are several (the first one's path -> its number from 0)."""
+    mosaic's tile the user wants, where there are several (the first one's path -> its number from 0). again: what is finished
+    and switched on is made again: "sharpen" (from the stacks that are kept) or "stack" (from the recordings)."""
     mod = part("night.plan", "The whole night")
     if tries:
         def chosen(t):
@@ -1448,9 +1449,20 @@ def make_plan(night, settings, span=None, said: dict[Path, dict] | None = None, 
         night = replace(night, mosaics=[replace(m, tiles=[chosen(t) for t in m.tiles]) for m in night.mosaics])
     if span is not None:
         night = replace(night, nights=[span])
-    plan = mod.make_plan(night, night_options(settings, said, off), recipes())
-    _made_by_hand(plan)
-    return plan
+    options = night_options(settings, said, off)
+    options.again = again
+    return mod.make_plan(night, options, recipes())
+
+
+def all_made(plan) -> bool:
+    """Everything that is switched on in the plan is finished: nothing is left to do, and nothing failed."""
+    pieces = plan.pieces if plan is not None else []
+    return bool(pieces) and all(p.state in ("done", "before") for p in pieces)
+
+
+def what_happens(plan) -> list[str]:
+    """In plain lines: what the batch would make again and why, and what stays as it is."""
+    return list(plan.what_happens()) if plan is not None and hasattr(plan, "what_happens") else []
 
 
 def piece_number(path: Path) -> int | None:
@@ -1465,29 +1477,6 @@ def nothing_to_make(plan) -> dict[str, str]:
     return part("night.why", "The whole night").nothing_to_make(plan)
 
 
-def _made_by_hand(plan) -> None:
-    """Recordings that were stacked and saved in the window with the settings the batch would use are not stacked again."""
-    from ..long import derotated_in, same_work
-    from ..night.plan import recipe_of
-    from ..pipeline import read_project_head
-
-    for p in (p for r in plan.rows for p in r.pieces if p.what == "picture" and p.on and not p.ended):
-        i = p.sources[0]
-        try:
-            project, want = Path(i.finished[-1]), recipe_of(i, recipes()).stack
-            kinds = [k for k, on in (("flat", want.use_flat), ("dark", want.use_dark)) if on and k in i.uses]
-            if project.stat().st_mtime < max(f.stat().st_mtime for f in (i.path, *(i.uses[k] for k in kinds))):
-                continue
-            if not same_work(read_project_head(project)["recipe"]["stack"], want,
-                             pieces_of(i.meta, i.object, i.seconds, i.mid)):
-                continue
-        except (IndexError, KeyError, OSError, ValueError, zipfile.BadZipFile):
-            continue
-        beside = {k: project.with_name(project.stem + end) for k, end in (("picture", ".png"), ("stack", "-stack.tif"))}
-        p.files = {"project": project} | {k: f for k, f in beside.items() if f.exists()}
-        p.project, p.state, p.derotated = project, "before", derotated_in(project)
-
-
 def night_page(plan) -> Path | None:
     """The night report that is there already."""
     about = part("night.report", "The night report").is_about
@@ -1500,27 +1489,7 @@ def night_page(plan) -> Path | None:
 
 
 def run_plan(plan, job: Job, on_event):
-    run = part("night.batch", "The whole night").run_plan
-    _remember([p for r in plan.rows for p in r.pieces if p.what == "picture" and p.state == "before"], plan)
-    return run(plan, job, on_event, store=recipes())
-
-
-def _remember(pieces: list, plan) -> None:
-    """The batch looks into its own list of finished works before it begins: what was made in the window belongs there too."""
-    from ..night.state import BusyError, State, key_of
-
-    for folder in {p.folder for p in pieces}:
-        state = State(folder)
-        try:
-            state.open()
-            for p in (p for p in pieces if p.folder == folder):
-                key = key_of(p, plan.options, recipes())
-                if key not in state.made:
-                    state.finish(key, p, p.project)
-        except (BusyError, OSError) as e:  # (then they are made again)
-            log.info("%s: %s", folder, e)
-        finally:
-            state.close()
+    return part("night.batch", "The whole night").run_plan(plan, job, on_event, store=recipes())
 
 
 def watch(folder: Path, options, on_text, job: Job, on_event=None, on_plan=None) -> None:

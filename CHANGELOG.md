@@ -29,6 +29,13 @@ between minor versions. The program shows its version in the window title, write
 - **The shadow of a moon on Jupiter is black**, no longer grey. What keeps dark lines away from strong edges took it for one of them.
 - **The Moon is sharper.** Recordings of the Moon that do not say how good the seeing was, such as those of other programs, came out
   too soft. Those with the seeing measured by Planetary Imager do not change.
+- **Run the batch again.** *▶ Run batch* on a finished night used to say that everything was finished before, and stop. Now it asks
+  whether to sharpen the pictures again from the stacks that are kept, which is fast, or to stack the recordings again, and says how long
+  each takes. With another recipe, or other *Sharpening and colours* on the Batch tab, it makes the pictures again by itself, and the Batch
+  tab says so before. Until now the single pictures silently stayed as they were, and the others got a second file with `_2`. New files
+  take the place of those the batch wrote before; a file that you changed or saved yourself always stays. Nights made with an older version
+  are sharpened again from their stacks the next time you run their batch, so they get the new look. On the command line:
+  `planetary-stacker night FOLDER --again sharpen` or `--again stack`.
 - **Ask the AI** has learned the new look and the new sharpening. On simulated recordings it had never seen it makes 6 % of the
   pictures worse, where the old one now made 24 % worse. It gains most on the Moon, Saturn and Uranus, and little on Jupiter and Mars.
 

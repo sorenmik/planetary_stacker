@@ -538,15 +538,21 @@ class BatchView(QWidget):
                 if c == BECOMES:
                     t.item(k, c).setToolTip(text)
         at, text = r.progress()
+        again = [p for p in todo if p.why]
         if not self.session.running and text == "Waiting":
             text = "To do" if at == 0 else "Partly done"
+            if again and len(again) == len(todo):  # (all that is left of it was made before)
+                hows = {p.how for p in again}
+                text = "Stack again" if "stack" in hows else "Sharpen again" if "sharpen" in hows else "Make again"
         warning = r.warning
         colour = (BAD_RED if warning or "failed" in text else OK_GREEN if text == "Done" else
                   theme.ORANGE_HI if 0 < at < 1 else theme.MUTED)
         t.cellWidget(k, PROGRESS).set(at if r.on else 0.0, f"{text}. {warning}" if warning and text not in ("To do", "Done")
                                       else warning or text, colour,
                                       "#2e7d32" if at >= 1 else theme.ORANGE)
-        t.cellWidget(k, PROGRESS).setToolTip("\n".join(f"{p.title}: {p.problem}" for p in r.pieces if p.problem) or warning)
+        said = [f"{p.title}: {p.problem}" for p in r.pieces if p.problem]
+        said += [f"Made again, as {why}." for why in dict.fromkeys(p.why for p in again)] if not self.session.running else []
+        t.cellWidget(k, PROGRESS).setToolTip("\n".join(said) or warning)
 
     def _about(self, plan) -> str:
         if plan is None:
@@ -555,6 +561,8 @@ class BatchView(QWidget):
             return "There are no recordings here that can be used."
         lines = [f'<span style="color:{BAD_RED}">{plan.space_problem()}</span>' if plan.space_problem() else ""]
         lines += [f"{i.name}: {why}" for i, why in plan.left_out[:4]]
+        if not self.session.running:
+            lines += [f"{line}." for line in plan.what_happens() if "again" in line or "window" in line]
         if any(not p.ended for p in plan.pieces):
             lines += plan.notes[:3]
         return "<br>".join(x for x in lines if x)
@@ -654,7 +662,13 @@ class BatchView(QWidget):
             return None
         todo = [p for p in plan.pieces if not p.ended]
         if not todo:
-            return "Done: everything in this night is made", ""
+            return "Done: everything in this night is made. “Run batch” asks whether to make it again", ""
         pieces = "1 piece" if len(todo) == 1 else f"{len(todo)} pieces"
-        return (f"{pieces} of work, about {time_text(plan.seconds)}. Press “Run batch” to begin",
+        again, stay = sum(bool(p.why) for p in todo), len(plan.pieces) - len(todo)
+        whys = list(dict.fromkeys(p.why for p in todo if p.why))
+        why = whys[0] if len(whys) == 1 else "settings changed"  # (each of them is on the Batch tab)
+        more = f", {again} of them again, as {why}" if 0 < again < len(todo) else ""
+        more = f", made again, as {why}" if again == len(todo) else more
+        more += f". {stay} finished {'stays' if stay == 1 else 'stay'}" if stay else ""
+        return (f"{pieces} of work, about {time_text(plan.seconds)}{more}. Press “Run batch” to begin",
                 f"results: about {size_text(plan.bytes)}")

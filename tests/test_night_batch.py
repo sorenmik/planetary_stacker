@@ -1192,7 +1192,7 @@ def test_a_stack_made_by_hand_from_before_the_pieces_were_kept(folder, fakes, mo
         m.setattr(Singles, "write", lambda self, z: None)
         pipeline.save_project(out / "mine.stacker", stack, recipe, [path])
     plan = backend.make_plan(scan_folder(folder), wanted)
-    assert [p.state for p in plan.pieces] == ["before", "waiting"]
+    assert [p.state for p in plan.pieces] == ["waiting", "waiting"]  # (its stack has no pieces in it: it is no use here)
     report = backend.run_plan(plan, Job(), lambda e: None)
     assert [p.what for p in report.made] == ["picture", "pieces"] and (out / "mine.stacker").exists()
     assert not backend.run_plan(backend.make_plan(scan_folder(folder), wanted), Job(), lambda e: None).made

@@ -154,6 +154,7 @@ class Session(QObject):
         self._recipes = None
         self.plan = None  # night.plan.Plan of what is to be done
         self.running = False  # the whole night is being made
+        self.nothing_left = False  # the last run of the batch found everything made, and made nothing
         self.tries: dict[str, int] = {}  # tiles recorded more than once: the first try's path -> which one the user wants
         self._saved: dict[str, tuple] = {}  # what was written of a piece the last time: (what was asked for, the files)
         self.beside: dict[str, bool] = {}  # "project" and "stack" as ticked on the Save tab. Else: the stack as the batch keeps it
@@ -1181,8 +1182,21 @@ class Session(QObject):
         self.work.preview("plan", lambda _job: backend.make_plan(night, settings, span, said, off, tries), done,
                           lambda text: self.told.emit("⚠ " + text))
 
-    def run_night(self, ended: Callable[[bool], None] | None = None) -> None:
-        """Make everything in the plan. ended: told at the end whether it went through (not when it was stopped)."""
+    def plans_again(self, done: Callable[[dict], None]) -> None:
+        """What it would take to make the finished works of the plan again, for the question about it: the plan for each way,
+        {"sharpen": from the stacks that are kept, "stack": from the recordings}."""
+        if self.night is None or self.running:
+            return
+        night, settings, said, tries = self.night, replace(self.settings), self.said(), dict(self.tries)
+        span, off = night.nights[self.span] if night.nights else None, self._rows_off()
+        self.work.preview("plan again", lambda _job: {how: backend.make_plan(night, settings, span, said, off, tries, how)
+                                                      for how in ("sharpen", "stack")},
+                          lambda plans: None if self.running or self.night is not night else done(plans),
+                          lambda text: self.told.emit("⚠ " + text))
+
+    def run_night(self, ended: Callable[[bool], None] | None = None, again: str = "") -> None:
+        """Make everything in the plan. ended: told at the end whether it went through (not when it was stopped). again: what
+        is finished is made again: "sharpen" (from the stacks that are kept) or "stack" (from the recordings)."""
         if self.night is None or self.running:
             return
         night, settings, said, off = self.night, replace(self.settings), self.said(), self._rows_off()
@@ -1194,7 +1208,7 @@ class Session(QObject):
             self._soon.emit(lambda: self._night_event(e))
 
         def run(job: Job):
-            plan = backend.make_plan(night, settings, span, said, off, tries)
+            plan = backend.make_plan(night, settings, span, said, off, tries, again)
             self._soon.emit(lambda: self._take_plan(plan))
             report = backend.run_plan(plan, job, on_event)
             if settings.watch and not report.stopped and not report.halted:
@@ -1216,6 +1230,9 @@ class Session(QObject):
 
         def done(report) -> None:
             well[0] = not report.stopped and not report.halted and not watched[0]
+            # (the plan was older than what is on the disk: "Run batch" then asks whether it shall be made again)
+            nothing = not report.made and not report.failed and not report.left_out
+            self.nothing_left = well[0] and nothing and bool(report.before)
 
         def at_end() -> None:
             self.running = False
@@ -1230,7 +1247,7 @@ class Session(QObject):
             if ended is not None:
                 ended(well[0])
 
-        self.running = True
+        self.running, self.nothing_left = True, False
         for t in self.work.long_tasks():
             if t.key.startswith("measure "):  # (the batch measures for itself: it need not wait for this)
                 self.work.stop(t.key)
@@ -1263,7 +1280,10 @@ class Session(QObject):
             else:
                 self.working.discard(one.key)
             if e.kind == "done" and p.project is not None and p.keep:
-                one.info.finished = [*one.info.finished, p.project]
+                if p.project not in one.info.finished:  # (made again, it has the name from before)
+                    one.info.finished = [*one.info.finished, p.project]
+                if p.why and one.stack is not None and not one.unsaved and one.project == p.project:
+                    one.stack = one.look = one.picture = one.before = one.after = None  # (what the file was before)
                 if one.stack is None:  # (what the night has made is newer than any change)
                     one.unread, one.unsaved = BOTH, False
                 if one is self.current and one.stack is None:

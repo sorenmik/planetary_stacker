@@ -564,6 +564,17 @@ is made from two recordings of a planet on, from ten of anything else, and from 
 * **Finished work is not done again.** A work is known by a key made of its files (name, size, date), its settings, its flats and darks and the
   program's version. `planetary-stacker-night.json` in the results folder holds the keys. After a crash, a restart or *Stop*, the same call goes
   on where it was.
+* **Other settings make it again, and so does the user.** A work with another key that was made before from the same recordings is made again,
+  and the plan says why. A second key, of the files and the stacking settings alone, tells whether its stack is still right: then it is only
+  sharpened again from its `.stacker` file, and nothing is stacked. A list of an older version has no second key; the stacking settings in the
+  `.stacker` file are compared instead. A new version of the program changes the first key and not the second, so old nights get the new looks
+  from their stacks. `Options.again` ("sharpen" or "stack", `--again` on the command line, a question in the window when nothing is left to do)
+  makes again what is finished and switched on. It is noted in the list before anything is made, so a run that is stopped goes on with it.
+* **A new file replaces only the batch's own.** The list notes size and time of every file that the batch wrote. The new files are written under
+  a free name first and take the place of the old ones when the work is complete, and only where size and time are still the same. If one file of
+  a work was changed, all its new files keep their `_2`, so a picture never lies beside a stack that it was not made from. For a list of an older
+  version, a file is the batch's own when its `.stacker` file names the batch's key and it is no newer than the note. What was made in the window
+  counts as finished and is never replaced.
 * **The best recording of each object comes first.** The look found on it is used for the others. Blur, black and white stay with each picture.
 * A lock file keeps a second program out of the same results folder.
 

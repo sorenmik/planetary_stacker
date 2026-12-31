@@ -79,6 +79,9 @@ class Options:
     anim_north: bool = False  # turned north up; off: the same way up as the finished pictures
     anim_piece: int = 60  # one long recording: seconds of each piece it is cut into ...
     anim_every: int = 60  # ... and from the start of one to the start of the next
+    # what is finished and switched on is made again, this once: "sharpen" (from the stacks that are kept, nothing is stacked) |
+    # "stack" (everything anew from the recordings). `run_plan` notes it beside the results and empties it
+    again: str = ""
 
     def to_json(self) -> dict:
         return {**asdict(self), "said": {str(p): dict(d) for p, d in self.said.items()}}
@@ -144,6 +147,12 @@ class Piece:
     took: float = 0.0  # seconds
     without: list[str] = field(default_factory=list)  # names (`stem`) of the needed pieces that failed and are not in it
     finish: FinishSettings | None = None  # a picture: how it was finished
+    # made earlier, and now again (state.take says so)
+    why: str = ""  # why, as it stands after "made again, as ..."; "": it is new, or finished
+    source: Path | None = None  # the stack of the earlier result: sharpening that again is enough
+    old: dict[str, Path] = field(default_factory=dict)  # its files that the batch wrote and nobody has changed: replaced
+    old_key: str = ""  # what the earlier result is noted as
+    stays: str = ""  # wanted again, but it stays as it is: why
 
     @property
     def ended(self) -> bool:
@@ -158,6 +167,16 @@ class Piece:
     def stacks(self) -> bool:
         """Recordings are stacked for it, which takes most of a night's time."""
         return self.work in ("picture", "film")
+
+    @property
+    def how(self) -> str:
+        """What will be done with it: "" (nothing: finished, or off), "new", "sharpen" (again, from its stack), "stack"
+        (again, from its recordings) or "make" (again, from the stacks of others)."""
+        if self.ended or not self.on:
+            return ""
+        if not self.why:
+            return "new"
+        return "sharpen" if self.source is not None else "stack" if self.stacks else "make"
 
     @property
     def flashes(self) -> list[Path]:
@@ -244,6 +263,8 @@ class Row:
         return at, f"{DOING[now.what]} {same.index(now) + 1} of {len(same)}"
 
 
+AGAIN = {"sharpen": "sharpened again from the stack", "stack": "stacked again", "make": "made anew from the stacks"}
+HAND = "Made in the window"  # a note of what the batch found made (state.IN_WINDOW)
 DOING = {"picture": "Stacking", "pieces": "Pictures of the pieces", "colour": "Colour picture",
          "derotated": "Derotating", "animation": "Animation", "mosaic": "Mosaic"}
 
@@ -288,6 +309,30 @@ class Plan:
     def row(self, id_: str) -> Row | None:
         return next((r for r in self.rows if r.id == id_), None)
 
+    def row_of(self, p: Piece) -> Row | None:
+        return next((r for r in self.rows if any(q is p for q in r.pieces)), None)
+
+    def what_happens(self) -> list[str]:
+        """Before it runs, in plain lines: what is new, what is made again and why, what is finished and stays."""
+        todo, stay = [p for p in self.pieces if not p.ended], [p for p in self.pieces if p.ended]
+        new = sum(p.how == "new" for p in todo)
+        out = [f"{plural(new, 'piece of work is', 'pieces of work are')} new"] if 0 < new < len(todo) else []
+        for why in dict.fromkeys(p.why for p in todo if p.why):
+            some = [p for p in todo if p.why == why]
+            ways = ", ".join(f"{n} {text}" for how, text in AGAIN.items() if (n := sum(p.how == how for p in some)))
+            out.append(f"{plural(len(some), 'piece of work is', 'pieces of work are')} made again, as {why}: {ways}")
+        if stay and todo:
+            out.append(f"{plural(len(stay), 'finished piece of work stays', 'finished pieces of work stay')} as "
+                       f"{'it is' if len(stay) == 1 else 'they are'}")
+        for why in dict.fromkeys(p.stays for p in stay if p.stays):
+            n = sum(p.stays == why for p in stay)
+            out.append(f"{plural(n, 'finished piece of work is', 'finished pieces of work are')} not made again: {why}")
+        hand = sum(HAND in p.notes for p in stay)
+        if hand and todo:
+            out.append(f"{plural(hand, 'of the finished ones was', 'of the finished ones were')} made in the window: the batch "
+                       f"never replaces {'it' if hand == 1 else 'them'}")
+        return out
+
     def as_text(self) -> str:
         n = self.night
         out = [f"{n.folder}: {plural(len(n.recordings), 'recording')}, {size_text(n.size)}"]
@@ -305,6 +350,7 @@ class Plan:
         for i, why in self.left_out:
             out.append(f"  ! {i.name}: {why}")
         out += [f"  ! {t}" for t in [*self._problems(), *n.notes, *self.notes]]
+        out += self.what_happens()
         if self.pieces and all(p.ended for p in self.pieces):
             out.append("Everything is made already")
         elif self.pieces:
@@ -356,7 +402,7 @@ def make_plan(night: Night, options: Options | None = None, store=None, speeds: 
             p.seconds = speeds.seconds(speeds.name(p.work, p.units, p.passes), p.units)
             p.bytes = bytes_of(p, store)
     from .state import mark_finished
-    mark_finished(plan, store)
+    mark_finished(plan, store, speeds)
     if night.now:
         names = [p.name for p in night.now]
         plan.notes.append(f"{plural(len(names), 'recording is', 'recordings are')} still being written or copied, and left "

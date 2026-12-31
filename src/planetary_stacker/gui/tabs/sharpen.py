@@ -179,7 +179,8 @@ class SharpenTab(Tab):
         c = self._card(v, "Reuse these settings")
         self.night_b = button("Apply to the whole night",
                               "Give all recordings of this object in this night the same sharpening and colours, so that they "
-                              "can be compared.", lambda: self.session.use_for_night())
+                              "can be compared. It is for the pictures you open and save here. The batch does not follow it: "
+                              "that takes the recipe (“Save as recipe…”).", lambda: self.session.use_for_night())
         self.recipe_b = button("Save as recipe…",
                                "Save these settings as a recipe: the next recordings of this object with this telescope and "
                                "camera begin with them.", self.win.save_recipe)
@@ -218,7 +219,8 @@ class SharpenTab(Tab):
         c.add(self.past)
         c = self._card(v, "Reuse these settings")
         self.eye_night = check("Apply to the whole night",
-                               "The chosen version's settings are used for all recordings of this object in this night.\n"
+                               "The chosen version's settings are used for all recordings of this object in this night, when "
+                               "you open and save them here. The batch takes the recipe instead.\n"
                                "Off: only for this picture.", False)
         self.eye_recipe = check("Save as recipe", "Save the settings as a recipe for this object, telescope and camera.", False)
         c.add(self.eye_night)

@@ -21,6 +21,15 @@ class BatchTab(Tab):
 
     def build(self) -> None:
         s = self.settings
+        c = self.card("This night")
+        self.happens = note(muted=False)
+        c.add(self.happens)
+        self.again = button("Make finished pictures again…",
+                            "Make again what is finished and ticked in the table: pictures, animations and mosaics. It asks "
+                            "first whether to sharpen them again from the stacks that are kept, or to stack the recordings "
+                            "again, and says how long each takes. To make only some of them again, untick the other lines "
+                            "of the table.", self.win.make_again)
+        c.add(self.again, None)
         c = self.card("Outputs")
         self.makes: list = []
         self.nothing: dict[str, QLabel] = {}  # under each: why nothing comes of it tonight
@@ -62,6 +71,9 @@ class BatchTab(Tab):
         c.field("Settings", self.look)
         self.look_note = note()
         c.add(self.look_note)
+        c.add(note("The batch stacks and sharpens with the recipe of each object. What you set by hand on the other tabs "
+                   "counts for the picture that is open only, also after “Apply to the whole night”. “Save as recipe…” on "
+                   "the Sharpen tab makes it the recipe, and “Run batch” then makes the finished pictures again with it."))
         self.ai = check("Let the AI set the controls",
                         "As “Ask the AI” on the Sharpen tab: it sets sharpness, blur, noise, contrast, colours, black and white, "
                         "and never touches the picture. With one look for each object it is asked about the best recording, and "
@@ -137,6 +149,9 @@ class BatchTab(Tab):
         pick(self.keep, s.keep)
         self.folder.setText(s.results_folder)
         plan = self.session.plan
+        self.happens.setText(self._happens(plan))
+        self.again.setEnabled(not self.session.running and plan is not None and
+                              any(p.state in ("done", "before") for p in plan.pieces))
         why = backend.nothing_to_make(plan) if plan is not None else {}
         for name, line in self.nothing.items():
             text = why.get(name, "") if getattr(s, name) else ""  # (the plan is made anew after each click, a moment later)
@@ -155,6 +170,28 @@ class BatchTab(Tab):
         for w in (*self.makes, self.look, self.ai, self.where, self.keep, self.change):  # (the night that runs has taken them already)
             w.setEnabled(not self.session.running)
         self.clock.setEnabled((s.make_animation or s.make_long_animation) and not self.session.running)
+
+    def _happens(self, plan) -> str:
+        """What “Run batch” will do, before it is pressed."""
+        if self.session.running:
+            return "The batch is running."
+        if plan is None:
+            return "No recordings are open." if self.session.night is None else "Looking at the night …"
+        if not plan.rows:
+            return "There are no recordings here that can be used."
+        works = list(plan.pieces)
+        todo = [p for p in works if not p.ended]
+        if not works:
+            return "Nothing is ticked in the table."
+        n = "1 piece of work" if len(works) == 1 else f"{len(works)} pieces of work"
+        if not todo:
+            return (f"Everything that is ticked is made: {n}. “Run batch” asks whether to make "
+                    f"{'it' if len(works) == 1 else 'them'} again.")
+        lines = backend.what_happens(plan)
+        if not lines:
+            return f"Nothing is made yet: {n} to do."
+        left = "1 piece of work" if len(todo) == 1 else f"{len(todo)} pieces of work"
+        return "<br>".join([f"“Run batch” has {left} to do:", *(f"• {line}." for line in lines)])
 
     def progress(self) -> tuple[str, str] | None:
         return self.win.batch_view.summary()

@@ -144,7 +144,7 @@ This is the whole way once, with Jupiter. You can stop at any step and have a go
    animation** writes the file.
 6. **Or everything at once.** The **Batch** tab shows what will be made of the night, how long it takes and how much room it
    needs. Switch off what you do not want, then press **▶ Run batch**. You can stop at any time. The next time it goes on from
-   there.
+   there. To make a finished night again with other settings, see [Running the batch again](#running-the-batch-again).
 
 For the Moon, step 4 is a mosaic instead: open the folder with the tiles and press **▦ Create mosaic** on the **Mosaic** tab.
 
@@ -388,6 +388,9 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
 
 ### Batch
 
+* **This night** says what **▶ Run batch** will do before you press it: how much is new, how much is finished and stays, and
+  how much is made again and why. **Make finished pictures again…** is described
+  [below](#running-the-batch-again).
 * **Outputs**: **A sharpened picture of every recording**; **Recordings close in time: derotate and stack**; **An animation of
   2 or more recordings**; **An animation of one long recording**, of 10 minutes or more; **R, G and B recordings: combine into
   a colour picture**, for a mono camera with filters; **Mosaic tiles: stitch into one mosaic**. The animations are made as the
@@ -403,7 +406,9 @@ video: browsers and VLC play it, some phone apps do not. They are offered only w
 * **Sharpening and colours**: **Settings** are **The same for all recordings of an object**, found on the best one, so that
   the pictures can be compared. Or they are **Separate for every recording**. **Let the AI set the controls** does for the
   whole night what **Ask the AI** does for one picture. With one look for each object it is asked about the best recording,
-  and the others follow. The night report says to which numbers the controls were set.
+  and the others follow. The night report says to which numbers the controls were set. The batch stacks and sharpens with the
+  recipe of each object. What you set by hand on the other tabs counts for the picture that is open only, also after **Apply
+  to the whole night**: **Save as recipe…** on the **Sharpen** tab makes it the recipe.
 * **Automation**: **Watch the folder: process what is new** works on every recording as soon as it is finished: it
   gets its block on the timeline and its line in the table when it comes, until you press **■ Stop**. **Slow down while
   Planetary Imager records** leaves the computer to the camera. **Shut the computer down at the end** asks a last time for one
@@ -422,6 +427,30 @@ The pieces of a long recording lie on one pile. Click the pile to lay them out, 
 
 Click one to look at it in a window of its own: a picture can be zoomed, an animation plays. ◀ and ▶ (the arrow keys) go on to
 the others.
+
+#### Running the batch again
+
+Finished work is not done twice. But the batch notices when something that counts has changed since, and makes those pictures
+again by itself the next time you press **▶ Run batch**. **This night**, the table and the line under the timeline say so
+before:
+
+* Another recipe for the object (**Save as recipe…**), other **Sharpening and colours** on the **Batch** tab, or a newer
+  version of the program: the pictures are sharpened again from their stacks. That is fast, as nothing is stacked. The table
+  says **Sharpen again**.
+* Other stacking settings in the recipe, a recording that has changed, or stacks that were not kept: the recordings are
+  stacked again. The table says **Stack again**.
+* Other settings on the **Animate** tab: the animations are made again from the stacks. The table says **Make again**.
+
+When everything is made and nothing has changed, **▶ Run batch** asks whether to make it again anyway, and says how long each
+way takes: **Sharpen the pictures again** from the stacks that are kept, or **Stack the recordings again**. Sharpening again
+is not possible when **Keep** was **Finished pictures only**, as there are no stacks then. **Make finished pictures again…**
+on the **Batch** tab asks the same at any time. To make only some objects again, untick the other lines of the table first.
+If you stop such a run, the next one goes on with it.
+
+The new files take the place of the old ones, under the same names, as soon as they are complete. That is so only for files
+that the batch wrote itself and that nobody has changed since. A picture that you have retouched, and everything you saved in
+the window, stays as it is: the new file then gets `_2` at the end of its name. A recording that you stacked and saved in the
+window with the same stacking settings counts as finished, and the batch leaves it alone unless you ask for everything again.
 **Edit on the Sharpen tab** opens the picture there, **Open on the Animate tab** does the same for an animation and **Open on
 the Derotate tab** for a piece of a long recording. **Open in another program** gives the file to the program your computer has
 for it.
@@ -580,7 +609,8 @@ and focal length takes them out.
 Results go into a folder called `stacked` beside the recordings, or into the folder you chose. In a folder of your own they are
 sorted as the recordings are: a folder for each object, and in it one for each night. A file that is there already is never
 replaced: the new one gets `_2`, `_3` and so on at the end of its name. Only the night report and the list of what is
-finished are written anew by the next run.
+finished are written anew by the next run, and a batch that makes its own pictures again puts them in the place of the old
+ones, unless they were changed since ([Running the batch again](#running-the-batch-again)).
 
 | File | What is in it |
 |---|---|
@@ -699,6 +729,7 @@ In the Windows download the commands belong to `planetary-stacker-cli.exe` in th
 | `planetary-stacker finish stack.tif` | Sharpen a [stack of another program](#finished-stacks-of-other-programs) |
 | `planetary-stacker derotate a.stacker b.stacker c.stacker` | Derotate several to one moment and stack them |
 | `planetary-stacker night FOLDER` | Everything in the folder |
+| `planetary-stacker night FOLDER --again sharpen` | A finished night again, from the stacks that are kept |
 | `planetary-stacker animate a.stacker b.stacker c.stacker` | An animation |
 | `planetary-stacker animate video.ser` | An animation of one long recording, cut into pieces |
 | `planetary-stacker mosaic FOLDER` | The tiles of a mosaic to one picture |
@@ -713,6 +744,7 @@ Some examples:
     planetary-stacker finish picture.stacker --ai
     planetary-stacker night D:/captures/Jupiter/2026-12-26 --dry-run
     planetary-stacker night D:/captures --watch
+    planetary-stacker night D:/captures --again stack --dry-run
     planetary-stacker night D:/captures --set anim_text=none --set make_mosaic=false
     planetary-stacker night D:/captures --set make_pieces=true
     planetary-stacker animate stacked/ --set seconds=5 --set format=gif
@@ -723,6 +755,9 @@ Some examples:
   name (`Jup_2130_R.ser`) when nothing else tells it. `animate` uses only the stacks of one filter.
 * `--dry-run` shows what would be made of a night, and stops there.
 * `--watch` keeps looking for new recordings. Ctrl + C ends it.
+* `--again sharpen` makes a finished night again from the stacks that are kept, with the recipes of now: nothing is stacked.
+  `--again stack` makes everything anew from the recordings. Both are described in
+  [Running the batch again](#running-the-batch-again); with `--dry-run` they only show what would be made.
 * `--only-picture` keeps only the finished picture.
 * `--ai` lets the AI set the controls (`stack`, `finish`, `derotate`, `mosaic` and `night`). For a single picture it prints
   the settings. With `finish` and these settings instead of `--ai` you get the same picture again.
@@ -732,7 +767,8 @@ Some examples:
 * `planetary-stacker stack --help` lists all settings of a command. `anim_text=none` writes no date and time in a night's
   animations.
 
-A batch that was stopped goes on where it was. Finished work is not done again.
+A batch that was stopped goes on where it was. Finished work is not done again, unless settings that count for it have
+changed, or `--again` asks for it.
 
 ## 11. What the program never does
 

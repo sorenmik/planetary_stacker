@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from .. import report, update
 from . import backend
+from .again_dialog import AgainDialog
 from .batch_view import BatchView
 from .choose import ChooseView
 from .collimation import CollimationWindow
@@ -218,7 +219,8 @@ class MainWindow(QMainWindow):
         self.this_b.setStyleSheet(theme.record_button_stylesheet())
         self.night_run_b = button("▶ Run batch",
                                   "Make everything that is ticked on the Batch tab: pictures, derotated ones, animations, "
-                                  "mosaics.\nKey: W", self.run_night)
+                                  "mosaics. What is finished stays; what was made with other settings is made again. "
+                                  "When everything is made, it asks whether to sharpen or stack it again.\nKey: W", self.run_night)
         self.night_run_b.setStyleSheet(theme.record_button_stylesheet())
         self.stop_b = button("■ Stop", "Stop the work. What is finished stays.\nKey: Esc", self.stop)
         self.stop_b.setCheckable(True)
@@ -1468,19 +1470,46 @@ class MainWindow(QMainWindow):
         self.session.stack_these(some)
         self._work_changed()
 
-    def run_night(self) -> None:
-        if self.session.night is None or self.session.running:
+    def run_night(self, again: str = "") -> None:
+        """again: "sharpen" or "stack": what is finished is made again in this way."""
+        s = self.session
+        if s.night is None or s.running:
+            return
+        if not again and backend.all_made(s.plan):  # (nothing is left to do: it can only be made again)
+            self.make_again()
             return
         self.leave_frames()
         self._failed = ""
         self.show_tab(self.batch)
-        self._before_night = (self.session.object, self.session.current_key)
-        self.session.run_night(self._night_ended)
+        self._before_night = (s.object, s.current_key)
+        s.run_night(self._night_ended, again)
         self._work_changed()
+
+    def make_again(self) -> None:
+        """Ask whether what is finished and ticked shall be made again, with the time each way takes; then do it."""
+        s = self.session
+        if s.night is None or s.running:
+            return
+        self.show_tab(self.batch)
+
+        def known(plans: dict) -> None:
+            how = self.ask_again(plans)
+            if how:
+                self.run_night(how)
+
+        s.plans_again(known)
+
+    def ask_again(self, plans: dict) -> str:
+        """ "sharpen" | "stack" | "": not at all. plans: what each way would do (Session.plans_again)."""
+        d = AgainDialog(self, plans)
+        d.exec()
+        return d.choice
 
     def _night_ended(self, well: bool) -> None:
         before, self._before_night = self._before_night, None
         s = self.session
+        if s.nothing_left:  # (it found everything made, which the table did not know yet: no dead end)
+            self.log_line("Everything is made already. Press “Run batch” again to sharpen or stack it again")
         if before is not None and s.night is not None and before[0] in ("", *s.objects()):
             # (the timeline followed the work from object to object: back to what the user was looking at)
             s.pick_object(before[0])
