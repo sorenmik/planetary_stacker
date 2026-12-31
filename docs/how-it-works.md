@@ -292,8 +292,14 @@ a few per cent. Your taste may differ, and **By hand** is there for it.
 
 What counts is the colour on the screen. Planets are finished with a lower gamma than a screen expects, as that gives more
 contrast, but it also makes every colour stronger. The program reckons with that. A **Saturation** above 1 makes the belts and
-spots differ more in colour, and the average colour of the planet stays. Mercury, Venus, Uranus and Neptune have hardly any
-coloured detail, so there the whole disk gets the stronger colour.
+spots differ more in colour, and the average colour of the planet stays. On Saturn that makes the globe warmer and the rings
+greyer. Mercury, Venus, Uranus and Neptune have hardly any coloured detail, so there the whole disk gets the stronger colour.
+
+The Moon is the exception: its average is made grey. In truth it is a warm brown, but nobody shows it so. A higher **Saturation**
+brings out its bluish and brownish plains.
+
+How dark, how colourful and how contrasty a picture is by itself is taste. The program's settings for each target were chosen so
+that its pictures measure like those of a master of the field.
 
 The air also spreads the colours: blue stands a little higher than red. The three colours are laid on each other by the planet's
 edge and by the detail they show. The edge alone can be wrong: light that spreads to one side in one colour moves the edge, but
@@ -476,7 +482,7 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
   all of that is the way of measuring. A moon's light is right to 1 to 4 % and its place to 0.05 arc seconds in any seeing. Its
   edge is drawn as soft as the planet's limb, which in poor seeing is about as soft as the telescope's own limit. The bench then
   blurs the picture once more before it compares. Compared as it is, the moon is 10 to 15 % from the truth in good and in poor
-  seeing alike. With the usual stronger colours (saturation 1.3) the bench counts up to 15 % more: that is taste, not error.
+  seeing alike. Stronger colours (at saturation 1.3) make the bench count up to 15 % more: that is taste, not error.
 * A moon or its shadow that is just crossing the planet's edge is a little smeared in a derotated picture. A few minutes later
   it is right.
 * One recording of many minutes: beside a strong spot close to the planet's edge, faint arcs can stay where the pieces were added

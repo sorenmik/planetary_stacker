@@ -396,9 +396,26 @@ The steps of `Finisher`:
    made around the planet's average colour, not around grey (`colour.average`). Before, Jupiter came out twice as yellow as it is
    (Lab b 11 for 4.7). The bench could not see that: it fits gamma and each colour's brightness before it compares.
 
+**The look** is taste, so it has a model: the pictures that Damian Peach published in 2025 and 2026 (damianpeach.com). They were only
+measured, none is in this repository. Gamma, saturation and local contrast in the recipes are those with which our pictures come nearest
+to the numbers of his:
+
+| Jupiter | His four newest | Ours with gamma 1.35, saturation 1.3 | Ours with 0.9 and 1.5 |
+|---|---|---|---|
+| Brightness in the middle of the disk (Lab L) | 68 to 76 | 82 | 75 |
+| Near the limb, as a part of that | 0.42 to 0.49 | 0.60 | 0.47 |
+| How much the colours differ (Lab) | 4.4 to 6.0 | 4.0 | 6.1 |
+| Contrast of the belts (7 to 14 % of the radius) | 2.7 to 3.4 | 2.4 | 3.0 |
+
+The same gamma fits Saturn and the Moon. Mars gets 1.0 and no stronger colours, or its dark plains turn blue. The Moon's average is grey, as
+in 25 of his 29 pictures of 2026. The colours of the Sun in H-alpha follow three of his of July 2026. What is not copied: his sky beside
+the Sun is dark red, ours black, as the program takes the scattered light away. The bench sees no difference in the look (within 0.6 points on
+13 simulated recordings), but for Saturn, where more local contrast shifts the rings against the globe and costs 2 points: it stays at 0.2.
+*Ask the AI* was taught with the old look. With the new one it still wins, but less on Saturn and Mars.
+
 `Finisher` keeps the result of every step and repeats only what a changed setting needs. That is what makes the sliders live.
 
-**Recipes** (`recipe.py`) hold only what an object needs differently, for example a little more colour for Jupiter. Everything else is `None`
+**Recipes** (`recipe.py`) hold only what an object needs differently, for example its look, or gentler sharpening for Uranus. Everything else is `None`
 and found by itself. The user's recipes are small JSON files, kept with the telescope and camera they were made for.
 
 ### The two networks

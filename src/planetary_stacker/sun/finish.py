@@ -26,7 +26,7 @@ from .limb import Circle, find_circle
 
 # red, green, blue at the brightnesses 0, 1/4, 1/2, 3/4, 1
 COLOURS = {
-    "gold": ((0, 0, 0), (0.42, 0.13, 0.0), (0.83, 0.40, 0.03), (1.0, 0.73, 0.20), (1.0, 0.97, 0.72)),
+    "gold": ((0, 0, 0), (0.46, 0.10, 0.02), (0.85, 0.47, 0.08), (0.96, 0.76, 0.33), (1.0, 0.96, 0.82)),
     "red": ((0, 0, 0), (0.45, 0.03, 0.01), (0.86, 0.14, 0.05), (1.0, 0.45, 0.22), (1.0, 0.90, 0.78)),
     "yellow": ((0, 0, 0), (0.32, 0.22, 0.05), (0.62, 0.48, 0.17), (0.90, 0.76, 0.42), (1.0, 0.98, 0.86)),
 }
@@ -45,7 +45,7 @@ class SunSettings:
     halpha: bool | None = None
     even_light: bool = True  # one side brighter than the other: taken out
     rings: bool = True  # Newton's rings taken out, if there are any
-    even_limb: float | None = None  # 0..1: the darkening toward the limb evened out; None: 0.8 in H-alpha, 0.35 in white light
+    even_limb: float | None = None  # 0..1: the darkening toward the limb evened out; None: 0.5 in H-alpha, 0.35 in white light
     prominences: float = 1.0  # 0: as faint as they are .. 1: brought up .. 2: very bright
     contrast: float = 1.0  # of the disk's own detail
     invert: bool = False  # the disk as a negative, as some like it for H-alpha
@@ -272,7 +272,7 @@ def finish_sun(stack: Stack, settings: SunSettings | None = None, finish: Finish
     halpha = is_sun_halpha(stack.meta) if s.halpha is None else s.halpha
     st = steps or prepare(stack, s, fs, job.part(0.0, 0.85))
     job.step(0.85, "Disk and prominences")
-    amount = s.even_limb if s.even_limb is not None else (0.8 if halpha else 0.35)
+    amount = s.even_limb if s.even_limb is not None else (0.5 if halpha else 0.35)
     c, x = st.circle, st.linear
     if fs.black is not None:
         x = x - (float(fs.black) - st.black)

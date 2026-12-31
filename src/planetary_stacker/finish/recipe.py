@@ -51,28 +51,31 @@ def _recipe(name: str, obj: str | None, note: str, stack: dict | None = None, fi
 
 
 # Everything not named here is found by itself (None) or is the usual value. Only what an object really needs differs.
+# The look (gamma, saturation, local contrast) was measured on the newest pictures of a master, see section 7 of the design:
+# dark middle tones, a limb that fades into the sky, strong belts in clear colours.
 _BUILT_IN: dict[str, Recipe] = {r.object or "": r for r in (
     _recipe("General", None, "For anything: sharpening as far as the two halves agree."),
     _recipe("Jupiter", "jupiter", "Belts and festoons; colour from Jupiter's known colour.",
-            finish={"saturation": 1.3, "local_contrast": 0.3, "gamma": 1.35}),
-    _recipe("Saturn", "saturn", "Globe and rings; a little more colour.",
-            finish={"saturation": 1.25, "local_contrast": 0.2, "gamma": 1.35}),
-    _recipe("Mars", "mars", "Small disk with a bright edge: the limb is kept clean.",
-            finish={"saturation": 1.2, "local_contrast": 0.3, "gamma": 1.4}),
+            finish={"saturation": 1.5, "local_contrast": 0.4, "gamma": 0.9}),
+    _recipe("Saturn", "saturn", "A warm globe with its belts, and grey rings.",
+            finish={"saturation": 1.7, "local_contrast": 0.2, "gamma": 0.9}),
+    _recipe("Mars", "mars", "Small disk with a bright edge: the limb is kept clean, the dark plains stay brown.",
+            finish={"saturation": 1.0, "local_contrast": 0.4, "gamma": 1.0}),
     _recipe("Venus", "venus", "A bright crescent without surface detail: gentle sharpening.",
-            finish={"strength": -0.3, "saturation": 0.8}),
-    _recipe("Mercury", "mercury", "Tiny and low in the sky: gentle sharpening.", finish={"strength": -0.3}),
+            finish={"strength": -0.3, "saturation": 0.8, "gamma": 0.9}),
+    _recipe("Mercury", "mercury", "Tiny and low in the sky: gentle sharpening.",
+            finish={"strength": -0.3, "gamma": 0.9}),
     _recipe("Uranus", "uranus", "Tiny and faint: gentle sharpening, more noise taken out.",
-            finish={"strength": -0.3, "denoise": 1.3}),
+            finish={"strength": -0.3, "denoise": 1.3, "gamma": 0.9}),
     _recipe("Neptune", "neptune", "Tiny and faint: gentle sharpening, more noise taken out.",
-            finish={"strength": -0.3, "denoise": 1.3}),
-    _recipe("Moon", "moon", "Surface: no disk to find, some local contrast, colour left nearly grey.",
-            stack={"surface": True}, finish={"local_contrast": 0.25, "saturation": 1.0, "clean_limb": True}),
+            finish={"strength": -0.3, "denoise": 1.3, "gamma": 0.9}),
+    _recipe("Moon", "moon", "Surface: no disk to find. Deep shadows, some local contrast, grey with a hint of its colours.",
+            stack={"surface": True}, finish={"local_contrast": 0.4, "saturation": 1.5, "gamma": 0.9, "clean_limb": True}),
     _recipe("Sun, white light", "sun", "Surface with spots and granulation; the darker limb evened out a little.",
             stack={"surface": True}, finish={"local_contrast": 0.2, "even_limb": 0.35, "sun_light": "white"}),
     _recipe("Sun, H-alpha", "sun-halpha",
             "Whole disk or surface in H-alpha: one colour, strong local contrast, limb evened out.",
-            stack={"surface": True}, finish={"local_contrast": 0.5, "even_limb": 0.8, "sun_light": "halpha"}),
+            stack={"surface": True}, finish={"local_contrast": 0.5, "even_limb": 0.5, "sun_light": "halpha"}),
 )}
 _SAME = {"sun_halpha": "sun-halpha", "sun h-alpha": "sun-halpha", "halpha": "sun-halpha", "sun-ha": "sun-halpha"}
 

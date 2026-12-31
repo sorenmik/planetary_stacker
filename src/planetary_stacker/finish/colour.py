@@ -23,8 +23,8 @@ stand out more, the planet as a whole keeps its colour.
   0.658 / 0.689 / 0.658, Mars 0.088 / 0.170 / 0.250, read off at the camera's three wavelengths along straight lines between
   the bands. (The same paper gives for Jupiter B-V = 0.86 and for the Sun 0.65: 0.82 of the green in blue, against 0.89 from
   the spectrum; the B band reaches further into the violet, where Jupiter is darker.)
-* The Moon: Kieffer & Stone (2005, AJ 129, 2887), the ROLO model of the whole Moon's reflectance, evaluated at 7 degrees from
-  full: 0.084 near 470 nm, 0.098 near 550 nm, 0.123 at 665 nm.
+* The Moon has no aim of its own: its average is taken as grey. In truth it is a warm brown (Kieffer & Stone 2005, AJ 129,
+  2887: 1.17 : 1 : 0.86 near full Moon), but nobody shows it so, and around grey the bluish and the brownish plains stand out.
 * The Sun is white by definition.
 
 A real camera's colours are wider and overlap, and Saturn's rings are greyer than its globe, so this is good to a few per cent,
@@ -46,7 +46,6 @@ DISK_COLOUR: dict[str, tuple[float, float, float]] = {
     "mercury": (1.13, 1.0, 0.83),
     "venus": (0.97, 1.0, 0.97),
     "mars": (1.49, 1.0, 0.67),
-    "moon": (1.17, 1.0, 0.86),
     "sun": (1.0, 1.0, 1.0),
 }
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)  # how bright red, green and blue look (Rec. 709, linear light)

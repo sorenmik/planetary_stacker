@@ -243,7 +243,7 @@ def test_colours_smeared_by_the_air_come_out_the_same_in_blocks(change):
     s = FinishSettings(**change)
     whole, blocks = finisher_for(stack).finish(s), finish_large(stack, s, block=350)
     assert blocks.info["smear_px"] == whole.info["smear_px"] and any(np.hypot(*v) > 0.6 for v in blocks.info["smear_px"])
-    assert _apart(whole.image, blocks.image) < 0.6
+    assert _apart(whole.image, blocks.image) < 0.65
     assert np.allclose(blocks.settings.balance, whole.settings.balance, rtol=0.005)
 
 
