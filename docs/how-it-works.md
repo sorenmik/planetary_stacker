@@ -99,6 +99,40 @@ disk. The first step finds:
 107,965 frames. No recording of a real impact has been tried yet, only simulated ones. The search takes about 0.4 thousandths of a
 second for each frame, and does not change the stack.
 
+### The telescope's collimation
+
+A telescope out of collimation has coma: each star gets a tail to one side. The air smears a star too, but to all sides alike
+once many frames are added up. So what is lopsided in the average picture belongs to the telescope. This is measured only when
+you [ask for it](user-guide.md#14-is-the-telescope-in-collimation), and changes no picture.
+
+*A star out of focus* is a picture of the telescope's opening: a ring, with the shadow of the secondary mirror in its middle.
+Coma moves the shadow off the middle, by the same amount whatever the focus and the seeing are. The frames are added up with
+the middle of all their light on each other. Then the ring is worked out from the waves of the light in three colours, blurred
+as the air does it, and fitted: its place, its focus, coma, trefoil, astigmatism, the shadow and the air.
+
+*A star in focus* is fitted in the same way with the finest picture the telescope can make, and *a moon* with its own disk,
+whose size is known. The recording is cut into four parts, and each is measured alone. How far they differ says how sure the
+answer is.
+
+Measured on made-up recordings of a telescope of 280 mm, with noise and in 8 bits:
+
+| Coma put in | Seeing | Out of focus | In focus |
+|---|---|---|---|
+| 0 nm | 1.2″ | 0.5 nm | 0.8 nm |
+| 30 nm | 1.5″ | 28 nm, 2° off | 29 nm, 4° off |
+| 60 nm | 2.0″ | 56 nm, 1° off | 54 nm, right to 1° |
+| 45 nm | 3.0″ | 44 nm, 1° off | 52 nm, 16° off |
+
+On a moon the direction is as good, but the amount comes out 10 to 20 % too low.
+
+A ring shows how wide the shadow of the secondary mirror is. For a star in focus and a moon that matters, and has to be known.
+When it is not, 30 % is taken, 20 and 40 % are tried as well, and "give or take" gets larger by what that changes.
+
+**Large moons mislead.** Ganymede and Callisto have dark and bright places, and those are lopsided as well. In a real
+recording with a telescope of 280 mm Europa gave 4 to 10 nm, and Ganymede, in the same frames, 24 to 28 nm. With a map of
+Ganymede put into the fit, 3 nm were left of those. So only moons up to about three times the finest detail of the telescope
+are measured.
+
 ## 3. Laying the frames on each other
 
 First the whole frame is moved to its place. Then it is divided into small squares, the patches, and each is compared with a
@@ -427,6 +461,8 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 * The search for impacts was tried on simulated flashes only. On real recordings it was tried for false alarms.
 * Mono recordings through red, green and blue filters, and mosaics with the imager's list of tiles, were tried on simulated
   recordings only.
+* The check of the collimation was tried on made-up stars, and on four real recordings of Jupiter with a moon. No real recording
+  of a star was tried, and no telescope was collimated with it yet.
 * The results have not been compared with those of WinJUPOS yet.
 * Stacking on the graphics card was tried on one computer only, with an AMD Radeon 860M. Cards of NVIDIA and Intel, Linux and the
   Raspberry Pi are untested. It is off until you switch it on.

@@ -1,4 +1,6 @@
 """The command line: what it accepts, and what it says when something is wrong."""
+import json
+
 import pytest
 
 from planetary_stacker import __main__ as main
@@ -402,3 +404,35 @@ def test_derotating_red_green_and_blue_gives_a_colour_picture(tmp_path, capsys):
     assert main.main(["derotate", str(files["R"]), str(files["G"]), "-o", str(tmp_path / "grey"), "-q"]) == 0
     assert "through different filters (G, R), and are stacked as one" in capsys.readouterr().out
     assert not Stack.load(next((tmp_path / "grey").glob("*.stacker"))).colour
+
+
+# --- collimation ----------------------------------------------------------------------------------------------------------
+def test_the_collimation_of_a_star(monkeypatch, capsys, tmp_path):
+    from planetary_stacker.core import collimation
+    path, asked = _small_recording(tmp_path / "stars" / "vega.ser"), []
+
+    def check(_rec, _job, **typed):
+        asked.append(typed)
+        return collimation.Collimation("ring", "the star", 60.0, 90.0, 0.0, 0.0, 6.0, frames=500, notes=["A note"])
+
+    monkeypatch.setattr(collimation, "check", check)
+    assert main.main(["collimation", str(path), "--aperture", "280", "--obstruction", "34", "--object", "Star", "-q"]) == 0
+    assert asked == [{"aperture_mm": 280.0, "scale": None, "body": "star", "obstruction": pytest.approx(0.34)}]
+    text = capsys.readouterr().out
+    assert "Out of collimation: 60 nm" in text and "move it to the top" in text and "! A note" in text
+    assert main.main(["collimation", str(path), "--object", "jup", "--json"]) == 0
+    assert asked[-1]["body"] == "jupiter"
+    assert json.loads(capsys.readouterr().out)[0]["coma_nm"] == 60.0
+
+
+def test_the_collimation_says_what_is_missing(capsys, tmp_path):
+    path = _small_recording(tmp_path / "stars" / "vega.ser")
+    assert main.main(["collimation", str(path), "-q"]) == 1
+    assert "Type in its aperture. (--aperture)" in capsys.readouterr().err
+    assert main.main(["collimation", str(path), "-q", "--aperture", "280"]) == 1
+    assert "only 3 frames" in capsys.readouterr().err
+    assert main.main(["collimation", str(path), "--object", "Vega"]) == 1
+    assert "no planet" in capsys.readouterr().err
+    for wrong in (["--aperture", "0"], ["--obstruction", "90"], ["--scale", "nan"]):
+        with pytest.raises(SystemExit):
+            main.main(["collimation", str(path), *wrong])

@@ -232,6 +232,53 @@ def mosaic(a: argparse.Namespace) -> int:
     return 0
 
 
+def collimation(a: argparse.Namespace) -> int:
+    """Is the telescope in collimation? From a recording of a star out of focus (best) or in focus, or of a planet with a small moon
+    beside it."""
+    from .core.collimation import Missing, check, told
+    from .io.recording import open_recording
+    options = {"aperture_mm": "--aperture", "scale": "--scale", "object": "--object"}
+    body = _object(a.object)
+    failed, out = 0, []
+    for path in _recordings(a.files, lights=True):
+        progress = Progress(path.name, quiet=a.quiet or a.json)
+        try:
+            with open_recording(path) as rec:
+                c = check(rec, Job(progress), aperture_mm=a.aperture, scale=a.scale, body=body,
+                          obstruction=None if a.obstruction is None else a.obstruction / 100)
+        except (ValueError, OSError) as e:
+            why = _why(path, e) + (f" ({options[e.what]})" if isinstance(e, Missing) else "")
+            if progress.quiet:
+                print(f"{path.name}: {why}", file=sys.stderr, flush=True)
+            else:
+                progress.end(why)
+            out.append({"file": str(path), "error": str(e)})
+            failed += 1
+            continue
+        said = told(c)
+        out.append({"file": str(path), **c.to_json()})
+        progress.end(said[0])
+        if not a.json:
+            for line in said if a.quiet else said[1:]:
+                print(f"  {line}")
+            for n in c.notes:
+                print(f"  ! {n}")
+    if a.json:
+        print(json.dumps(out, indent=1))
+    return 1 if failed else 0
+
+
+def _object(name: str | None) -> str | None:
+    """What was typed as the object: a planet's key, or "star"."""
+    if name is None or name.strip().lower() == "star":
+        return name and "star"
+    from planetary_imager.bodies.catalog import by_name
+    body = by_name(name)
+    if body is None:
+        raise Problem(f"'{name}' is no planet. Write star, or a planet such as jupiter")
+    return body.key
+
+
 def try_(a: argparse.Namespace) -> int:
     """A small simulated night to try the program with: Jupiter, Saturn and the Moon, about 280 MB."""
     from . import tryit
@@ -244,7 +291,7 @@ def try_(a: argparse.Namespace) -> int:
 
 
 COMMANDS = {"info": info, "stack": stack, "finish": finish, "derotate": derotate, "night": night, "animate": animate,
-            "mosaic": mosaic, "try": try_}
+            "mosaic": mosaic, "collimation": collimation, "try": try_}
 
 
 # --- arguments ----------------------------------------------------------------------------------------------------------------
@@ -315,8 +362,29 @@ def add_commands(sub) -> None:
                    help="settings of the animation, for example seconds=5")
     p = command("mosaic", "recordings or stacks (.stacker, .tif, .png, .fits) of the tiles, or the imager's tiles.json")
     results(p, more=False), ask_ai(p)
+    p = command("collimation", "recordings (.ser, .avi) of a star, or of a planet with a moon beside it")
+    p.add_argument("--aperture", type=_above_zero, metavar="MM", help="the telescope's aperture (else: what the recording says)")
+    p.add_argument("--obstruction", type=_percent, metavar="PERCENT",
+                   help="how wide the shadow of its secondary mirror is, in percent of the aperture. A star out of focus shows it by itself")
+    p.add_argument("--scale", type=_above_zero, metavar="ARCSEC", help="arcsec per pixel (else: what the recording says)")
+    p.add_argument("--object", metavar="NAME", help="star, or the planet that the moon is beside (else: what the recording says)")
+    p.add_argument("--json", action="store_true", help="for other programs")
     p = command("try", None)
     p.add_argument("folder", nargs="?", metavar="FOLDER", help="where to put it (else: the program's own folder)")
+
+
+def _above_zero(text: str) -> float:
+    v = float(text)
+    if not 0 < v < math.inf:
+        raise argparse.ArgumentTypeError(f"a number above 0, not {text}")
+    return v
+
+
+def _percent(text: str) -> float:
+    v = float(text)
+    if not 0 <= v <= 70:
+        raise argparse.ArgumentTypeError(f"a number from 0 to 70, not {text}")
+    return v
 
 
 def run(a: argparse.Namespace) -> int:

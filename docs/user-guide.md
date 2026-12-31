@@ -22,6 +22,7 @@ You need no knowledge of stacking to begin. Everything has an automatic setting,
 11. [What the program never does](#11-what-the-program-never-does)
 12. [Words](#12-words)
 13. [A possible impact](#13-a-possible-impact)
+14. [Is the telescope in collimation?](#14-is-the-telescope-in-collimation)
 
 ## 1. First steps
 
@@ -479,6 +480,8 @@ Even steps in the smooth parts of the planet, like the skins of an onion, or a n
 * The recording was much longer than the rotation limit: see that **Split into smaller pieces for derotation** is on (**Stack**
   tab), and that the time of the recording is right.
 * Out of focus: all recordings of the night are then equally soft. That cannot be put right afterwards.
+* The telescope is out of collimation: that makes every night softer. [Check it](#14-is-the-telescope-in-collimation) with a
+  star.
 * **Show the patches on the picture**: many red patches mean that few frames were sharp there.
 
 ### Colour fringes: red on one side, blue on the other
@@ -662,6 +665,8 @@ In the menu behind **⚙**:
 * **Delete a recipe** is for those you saved. A recipe file that is damaged, or that needs a newer version of the program, is
   not in the list. The log names it.
 * **This is …** and **The time it was recorded…** correct what the files say.
+* **Check the collimation…** tells from a recording [whether the telescope is in
+  collimation](#14-is-the-telescope-in-collimation).
 * **Settings…** opens the program's own settings: **Measure a recording as soon as it is chosen**, **Save the files after
   stacking**, **Open the last night at the start**, **A sound when long work is done**, **Look for a newer version once a day**,
   **Object view: draw the planet beside the picture**, **Look for impacts on planets**, **Stack on the graphics card**, and
@@ -695,6 +700,7 @@ In the Windows download the commands belong to `planetary-stacker-cli.exe` in th
 | `planetary-stacker animate a.stacker b.stacker c.stacker` | An animation |
 | `planetary-stacker animate video.ser` | An animation of one long recording, cut into pieces |
 | `planetary-stacker mosaic FOLDER` | The tiles of a mosaic to one picture |
+| `planetary-stacker collimation star.ser` | [Is the telescope in collimation?](#14-is-the-telescope-in-collimation) |
 | `planetary-stacker try FOLDER` | Make the simulated night in this folder |
 
 Some examples:
@@ -709,6 +715,7 @@ Some examples:
     planetary-stacker night D:/captures --set make_pieces=true
     planetary-stacker animate stacked/ --set seconds=5 --set format=gif
     planetary-stacker animate long.ser --set piece=60 --set every=60
+    planetary-stacker collimation star.ser --aperture 280 --scale 0.11
 
 * `derotate` makes one colour picture of stacks through red, green and blue filters. The filter is read from the recording's
   name (`Jup_2130_R.ser`) when nothing else tells it. `animate` uses only the stacks of one filter.
@@ -719,7 +726,7 @@ Some examples:
   the settings. With `finish` and these settings instead of `--ai` you get the same picture again.
 * `piece=60` and `every=60` are seconds: a long recording is cut into pieces of one minute, and a new one begins every minute.
 * `--no-impacts` does not look for [impacts](#13-a-possible-impact).
-* `--json` prints the result for other programs (`info` and `stack`).
+* `--json` prints the result for other programs (`info`, `stack` and `collimation`).
 * `planetary-stacker stack --help` lists all settings of a command. `anim_text=none` writes no date and time in a night's
   animations.
 
@@ -746,6 +753,8 @@ A batch that was stopped goes on where it was. Finished work is not done again.
 | Seeing | How wide the air smears a star, in arc seconds. Small is good: 1″ is a very good night, 3″ a poor one |
 | Patch | A small square that is aligned on its own |
 | Limb | The edge of the planet's disk |
+| Collimation | How well the telescope's mirrors or lenses are in line. Screws put it right |
+| Coma | What a telescope out of collimation does to a star: its light gets a tail to one side. Counted in nm (millionths of a mm) |
 | Terminator | The line between day and night on the Moon or a planet |
 | Derotate | Turn pictures of a planet to one moment, so that recordings of many minutes can be added up |
 | Central meridian | The longitude in the middle of the disk |
@@ -783,5 +792,62 @@ No flash found does not mean that there was none: a faint one is lost in the tre
 the planet is not looked for. How it is done, and how faint a flash is still found, is in [How it
 works](how-it-works.md#flashes-of-impacts). If you do not want it, switch off **Look for impacts on planets** in the settings
 (⚙).
+
+## 14. Is the telescope in collimation?
+
+In a telescope out of collimation every star has a small tail to one side. A planet gets softer by it, and no program brings
+that back. The program can measure it from a recording, and says which way to turn.
+
+Planetary Imager has a Collimation tab, which shows the error live while you turn the screws, and can learn what each screw does.
+Use that at the telescope. The check here is for afterwards: it adds up a whole minute, says how large the error is and how
+sure that is, tells coma from trefoil, and works on recordings that you have already.
+
+**What to record.** The best is a star out of focus (a "donut"):
+
+1. Let the telescope cool down. Point it at a bright star that stands high, with everything in place as for the planets: the
+   same Barlow, filter and camera.
+2. Put the star in the middle of the picture, and turn the focuser until the star is a ring with a clear shadow in its middle.
+   In a telescope of 280 mm at 0.1″ in a pixel it should be 100 to 250 pixels wide.
+3. Choose the exposure and gain so that no part of the ring is white. Short exposures are best, 20 ms or less.
+4. Record for one minute.
+
+A star in focus will do too, when it is not white. So will a recording of Jupiter or Saturn that you have already, when a
+small moon stands clear of the planet. It is less exact. Large moons do not count, as their dark and bright places look like
+an error of the telescope: in a telescope of 280 mm Io and Europa are small enough, Ganymede and Callisto are too large.
+
+**Check it.** Click the recording on the timeline and choose **Check the collimation…** in the menu behind **⚙**. A window
+opens. Press **Check the collimation** in it. When the recording does not say how large the telescope is, or how much sky a
+pixel shows, type it in at **Aperture** and **Image scale**, and press again. **Obstruction** is how wide the shadow of the
+secondary mirror is, about 34 % in most Schmidt-Cassegrains. A ring shows it by itself. For a star in focus or a moon type it
+in if you know it. **Measure** is for recordings that do not say what they show, or say it wrongly.
+
+The first line has the answer:
+
+| Coma | What it means |
+|---|---|
+| Below 20 nm | In collimation. Nothing to do |
+| 20 to 40 nm | A little out. Hard to see in a picture |
+| 40 to 80 nm | Out of collimation. Fine detail loses contrast |
+| Above 80 nm | Far out. The picture is visibly softer |
+
+"Give or take" says how far off the number can be. When the parts of the recording do not agree, the program says that it
+cannot tell. The air changes from minute to minute, so check a second recording before you turn anything.
+
+**Turn the screws.** The arrow points to the narrow side of the ring.
+
+1. Put the star in the middle of the picture. Then move it with the mount in the direction of the arrow, about a quarter of
+   the picture. Do not turn the camera between recording and collimating.
+2. Turn the collimation screws until the star is back in the middle. Small turns, an eighth at a time. If the star goes the
+   wrong way, turn that screw back. In a Schmidt-Cassegrain these are the three screws in front of the secondary mirror. Never
+   loosen all three, or the mirror can fall off.
+3. Focus again, record a new minute and check that. **How to collimate** in the window opens this page.
+
+Two or three rounds are usual. A telescope that is far out is put roughly right by eye first.
+
+Trefoil is light with three corners. When there is much of it, the program says so. Collimating does not take it out. It comes
+from a mirror that is squeezed in its holder, or that has not cooled down yet.
+
+So far this was tried on made-up stars, and on four real recordings of Jupiter with a moon, not on a real recording of a star.
+How it is measured, and how exactly, is in [How it works](how-it-works.md#the-telescopes-collimation).
 
 How all this is done, and how well, is on the page [How it works](how-it-works.md).

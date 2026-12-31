@@ -140,6 +140,7 @@ src/planetary_stacker/
     agree.py        how well two pictures agree at each size of detail
     moons.py        moons beside the planet, followed by themselves
     impact.py       flashes of impacts on a planet
+    collimation.py, optics.py    is the telescope in collimation? From a star or a small moon; the optics behind it
     frames.py       frames made ready; the work shared out over threads; free memory
     gpu.py, gpu_chip.py, gpu_shaders.py    the stacking pass on the graphics card
   finish/
@@ -302,6 +303,12 @@ one place of it ([how](how-it-works.md#flashes-of-impacts)). What it finds is in
 place on the picture, brightness, and longitude and latitude once the outline is known. `long.py` joins what the pieces found and looks at the cuts
 again, unless the whole recording was measured before. `animate/flash.py` writes the small animation. The limit (7 times a cell's own flicker) was chosen on made-up flashes in real and simulated
 recordings: at 9 the search misses a third of those with 8 % of the disk's brightness, at 6 there are twice as many wrong candidates to look at.
+
+**Collimation.** `core/collimation.py` reads the coma of the telescope from a star out of focus, a star in focus or a small moon, only when it is asked
+to ([how](how-it-works.md#the-telescopes-collimation)). `core/optics.py` has the two fits. A star's frames are laid on each other by the middle of all
+their light, not by their sharpest speck: the model of the air is about that average, and with the other one 50 nm came out as 9 to 54. A moon is found
+through `analyse`, a stack and the orbits, and only one up to 3.1 wavelengths over the aperture is taken. A ring shows the telescope's obstruction. For
+the others 30 % is taken when nobody says it, 20 and 40 % are tried as well, and what that changes counts as doubt.
 
 **Every frame is moved once.** The move of the whole frame, the bending by the air, the colour shift and the enlargement are added up
 into one map, and the raw frame is resampled with it a single time.
@@ -561,6 +568,7 @@ in the [user guide](user-guide.md).
 | `picture.py`, `timeline.py`, `graphs.py`, `player.py` | Drawn by hand. The picture scales only the part that is seen, so 100 million pixels move smoothly |
 | `object_view.py` | The planet as it looked at the time of the picture (`geometry/facts.py` has the words). Drawn beside everything else, one at a time |
 | `batch_view.py`, `viewer.py`, `impact.py` | The table of the night, its finished pictures, the window to look at them, and the one that tells of a possible impact |
+| `collimation.py` | The window that checks the telescope's collimation, with the arrow |
 | `help_dialog.py`, `report_dialog.py`, `settings_dialog.py` | Help, *Report a problem*, settings |
 
 Rules for anything new in it: the same words, theme and widgets as the imager, plain English, a tooltip on every control, a control only on the
@@ -619,6 +627,8 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 | Turning every frame inside the stack, for long recordings | A ragged limb after half an hour | [Long recordings](#long-recordings). It can still be chosen on the command line |
 | Saturn's rings as a model: circles in their known plane, one brightness for each distance from the axis, fitted through the blur (least squares), taken out before sharpening and put back with clean edges, as the disk of a planet is | With the recording's own blur: the mark in the gap gone, the whole picture's error 4.1 to 3.5 % of the globe's brightness and 83.3 to 83.7 points on the bench's Saturn, but 74.4 to 72.2 points on the short one (gap 4.2 to 6.3 %), and finishing took 3 s for 1 s | The faint C ring beside a bright edge cannot be told from the wing of the blur, so the fit puts light into the gap whenever the blur's shape is a little off. The blur measured from the rings themselves had the right width to 5 % on drawn Saturns of 60 px and more, but too little wing (shape 1.07 for 0.92), and was 45 % too narrow on one of 35 px; the outline's size is 0.2 to 0.3 % off, a third of a pixel at the rings' edges |
 | Telling it the telescope's central obstruction (34 % on the bench), which it takes for none | Finished pictures 0.2 points better on average over eight recordings, from 2.0 worse (the Sun) to 1.7 better (Jupiter on an alt-az mount) | The blur is measured from the picture, whatever the telescope is. The imager does not ask for it |
+| Taking the telescope's coma out of the finished picture, measured on the planet itself | Up to 12 points better on the bench with a telescope far out of collimation, nothing to see by eye at the 20 to 45 nm of real telescopes | The planet alone told the coma clearly for one real telescope of seven. Collimating brings back contrast, software does not: hence the check of the collimation |
+| Smoothing the bending of the air over the two frames before and after | The bending 23 % closer to the truth, up to 5 points better in the detail of the stack | The finished pictures look the same, and they do so even with the true bending |
 | Twice as many frames as reckoned | Finished pictures 0.4 points worse on average | See `suggest_percent` |
 | *Ask the AI* taught again after the blur from the limb was made 5 % narrower: from nothing with 4,200 lessons, with 7,300, or the old networks going on with the new lessons | On 288 stacks of 96 recordings never seen 0.3 points worse, 0.4 worse, and the same (0.06 worse, ± 0.10). On the bench the first came to 74.4, the last to 74.5, the old ones to 74.6 | It moves the controls away from what was measured, so a small change of the measured blur alters little. The old networks stay |
 | For the trained noise remover: a network twice as large in each layer, or the second layer looked at px by px as the finest is | The same score on 200 simulated stacks (within 0.05 points), three times the time to ask | What it is told decides, not its size |
@@ -634,6 +644,7 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 |---|---|
 | `test_io_*`, `test_ready` | Every kind of file, whole and damaged; settings files and times; flats and darks; nothing replaced or half written |
 | `test_core*`, `test_gpu`, `test_moons`, `test_impact`, `test_long`, `test_singles` | Alignment and stacking against a known truth; the processor taking over from the card; moons; flashes of impacts, and what is none; long recordings and their pieces |
+| `test_collimation` | A known coma found again in made-up stars, in and out of focus; what cannot be measured is said |
 | `test_finish*`, `test_which`, `test_beyond_smear`, `test_ai`, `test_trained_noise` | Sharpening against a known truth, the hard cases, recipes; the AI only moves controls; the noise remover only takes away |
 | `test_geometry*`, `test_facts` | Every sign and convention against the imager's renderer; the outline; winds, moons, rings, filters |
 | `test_mosaic*`, `test_sun*` | Tiles, seams, the Moon's map; the Sun's edge, prominences and series |
@@ -677,6 +688,7 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **Saturn** | Its faint inner ring is often missing, and the edges of the rings have the largest errors. A model of the rings would need the blur's wings to a few per cent (section 15) |
 | **Moons** | Close to the limb they are left as they are. Saturn's are not drawn as points. The bench blurs a moon once more before it compares, and counts the recipe's stronger colours as an error: its number for moons says too little |
 | **Impacts** | No recording of a real one was tried. A satellite that shines up twice on its way is told as two possible impacts, and a light that comes or goes in the middle of the disk can be told as one. The Moon's dark side, where impacts flash too, is not looked at |
+| **Collimation** | No real recording of a star was tried. While one turns the screws, the imager's Collimation tab is there: its simulated ring is read alike here, and the two could share the fit |
 | **Long recordings** | The size of the pieces was tried on Jupiter only |
 | **A planet that is cut off all the time** | It gets no clean edge and is not derotated. Its outline could be fitted to the part of the limb that is there, with the size known from the scale and the date |
 | **Two places on the Moon** | After a jump of the mount only the place with the most frames becomes a picture |

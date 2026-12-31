@@ -453,6 +453,21 @@ def save_impacts(stack: Stack, path: Path, folder: Path, stem: str, job: Job) ->
     return list(made.files.values()), made.notes
 
 
+def collimation(path: Path, job: Job, **typed) -> Any:
+    """What the recording says of the telescope's collimation (core.collimation.Collimation), or in words why it does not."""
+    core = part("core.collimation", "Checking the collimation")
+    with open_file(path) as rec:
+        try:
+            return core.check(rec, job, **typed)
+        except core.CannotTell as e:
+            return str(e)
+
+
+def collimation_text(answer) -> list[str]:
+    """The answer in sentences: the first says it all."""
+    return part("core.collimation", "Checking the collimation").told(answer)
+
+
 def patch_rows(p) -> np.ndarray | None:
     """Patches in whatever form as rows of centre x, y, side, how good (0..1)."""
     if p is None:

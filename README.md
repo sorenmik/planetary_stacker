@@ -161,9 +161,10 @@ More: [user guide](docs/user-guide.md#batch)
 * **Live**: the recording that is being made right now, as a picture that gets better every ten seconds.
 * **The frames one by one**, in time or the sharpest first, to see what was used.
 * **Finished stacks of other programs**, such as AutoStakkert: open them to sharpen, colour and save them.
+* **Is the telescope in collimation?** Record a star out of focus: the program measures the coma and says [which way to turn](docs/user-guide.md#14-is-the-telescope-in-collimation).
 * **Every setting can be repeated**: a box for the exact number beside each slider, *Copy the settings*, recipes for each object, undo without limit.
 * **Faster with a graphics card**, when you switch it on: about four times on the laptop where it was measured, with the same picture.
-* **Without the window**: `planetary-stacker night FOLDER` and [seven more commands](docs/user-guide.md#10-the-command-line).
+* **Without the window**: `planetary-stacker night FOLDER` and [eight more commands](docs/user-guide.md#10-the-command-line).
 
 ---
 

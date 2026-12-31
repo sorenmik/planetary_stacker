@@ -27,6 +27,7 @@ from .. import report, update
 from . import backend
 from .batch_view import BatchView
 from .choose import ChooseView
+from .collimation import CollimationWindow
 from .help_dialog import HelpDialog
 from .impact import ImpactWindow
 from .live import Live
@@ -134,6 +135,7 @@ class MainWindow(QMainWindow):
         self.object_view = ObjectView(self)
         self._viewer: Viewer | None = None
         self._impact: ImpactWindow | None = None
+        self._collimation: CollimationWindow | None = None
         self.live = Live(self)
         self.choose_view = ChooseView()
         self.stage = QStackedWidget()
@@ -730,6 +732,7 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             a.setChecked(p is not None and p.object == key)
         m.addAction("The time it was recorded…", self.ask_time).setEnabled(p is not None and p.kind == "recording")
+        m.addAction("Check the collimation…", self.show_collimation).setEnabled(p is not None and p.kind == "recording")
         m.addSeparator()
         m.addAction("Settings…", self.show_settings)
 
@@ -894,6 +897,12 @@ class MainWindow(QMainWindow):
         if self._impact is None:
             self._impact = ImpactWindow(self)
         self._impact.tell(p, events, again)
+
+    def show_collimation(self) -> None:
+        """Whether the telescope is in collimation, from the recording in the picture."""
+        if self._collimation is None:
+            self._collimation = CollimationWindow(self)
+        self._collimation.open()
 
     def show_impact_frames(self, key: str) -> None:
         """The frames around the possible impacts of this recording, on the Quality tab. It is measured first if need be."""
@@ -1776,7 +1785,7 @@ class MainWindow(QMainWindow):
             return
         self._closing = True
         report.on_error = None
-        for w in (self._help, self._viewer, self._impact):
+        for w in (self._help, self._viewer, self._impact, self._collimation):
             if w is not None:
                 w.close()
         if self._impact is not None:

@@ -8,6 +8,12 @@ features, a new patch version fixes bugs and adds small things. Before 1.0.0 set
 between minor versions. The program shows its version in the window title, writes it into the files it saves, and
 (if allowed in the settings) tells you when a newer one is out.
 
+## 0.2.0 — unreleased
+
+- **Is the telescope in collimation?** *Check the collimation…* in the menu behind ⚙ measures it on a recording of a star out of focus, a
+  star in focus, or a planet with a small moon beside it. It says how far out the telescope is, and an arrow shows which way to move the star before
+  you turn the screws. On the command line: `planetary-stacker collimation star.ser`.
+
 ## 0.1.1 — 2026-12-30
 
 - **A meridian flip during a recording** no longer smears the picture. The frames from before and after it were added up, upright
