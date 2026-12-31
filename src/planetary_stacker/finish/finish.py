@@ -969,6 +969,7 @@ def _edge_model(p: dict, blurs: list[Blur], part: float = 0.5) -> tuple[np.ndarr
 
 
 HELD = 0.1  # how far past a strong edge's two sides the sharpened picture may go, of the step between them
+HIDDEN = 2.0  # how much deeper than it looks a dark spot narrower than the blur may be, in times of the depth that is seen
 
 
 def _held(sharp: np.ndarray, plain: np.ndarray, width: float, inside: np.ndarray) -> np.ndarray:
@@ -980,19 +981,24 @@ def _held(sharp: np.ndarray, plain: np.ndarray, width: float, inside: np.ndarray
     three times what the sharpening changes on average, or twice the usual step between darkest and brightest, whichever
     is more. Beside a strong edge that allowance is small against the step,
     and what goes further past the edge's own two sides than that and a tenth of the step is bent back (softly: nothing
-    is cut off flat)."""
+    is cut off flat).
+
+    A dark spot narrower than the blur, such as a moon's shadow, is no overshoot: the blur has filled it with light from all
+    around, and it is really darker than it looks. It may go deeper by twice the depth that is seen. Beside a straight or a
+    bulging edge there is no such spot, so the lines there are held as before."""
     out = np.empty_like(sharp)
     r = int(max(2, round(width)))
     box = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
     for c in range(sharp.shape[2]):
         v, was = sharp[..., c], cv2.GaussianBlur(np.ascontiguousarray(plain[..., c]), (0, 0), 0.8)
         top, low = cv2.dilate(was, box), cv2.erode(was, box)
+        spot = cv2.erode(top, box) - was  # how far each place lies below what is around a spot no wider than the box
         where = inside if inside.any() else np.ones(inside.shape, bool)
         # (on a surface that is all edges, craters and shadows, these are the ordinary detail: twice their usual step)
         usual = max(3.0 * 1.4826 * float(np.median(np.abs(v - plain[..., c])[where])),
                     2.0 * float(np.median((top - low)[where]))) + 1e-12
         room = usual + HELD * (top - low)
-        over, under = np.maximum(v - top - room, 0), np.maximum(low - room - v, 0)
+        over, under = np.maximum(v - top - room, 0), np.maximum(low - room - HIDDEN * spot - v, 0)
         out[..., c] = v - (over - over / (1 + over / room)) + (under - under / (1 + under / room))
     return out
 

@@ -251,6 +251,11 @@ from the stack. What is left has no step. That is sharpened. Then the disk is pu
 
 Measured, simulated: rings of 5 to 11 % of the disk's brightness shrink to about 1 %.
 
+A strong edge inside the planet, such as the edge of a polar cap, gets such lines too. They are held back there. But the shadow
+of a moon is no such line: it is a black spot smaller than the blur, and the blur has filled it with light. So a small dark
+spot may become darker than it is in the stack. On a simulated Jupiter the shadows of Io and Europa have 5 % of the brightness
+around them. The stack shows 54 and 61 %. The finished picture showed 22 and 11 %, and now it shows them black.
+
 ### Moons beside the planet
 
 A moon of Jupiter is a disk of a few pixels, hardly wider than the blur. Sharpening that is made for clouds turns it into a

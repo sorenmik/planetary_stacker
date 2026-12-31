@@ -385,7 +385,8 @@ The steps of `Finisher`:
    corrected by the detail itself (`Detail.trust`, `more`): its power follows a power law seen through the blur, fitted where the signal is
    far above the noise and mostly where the blur left more than a fifth (`MODEL_HOLDS`). What is real beyond that was blurred less than
    the model says, by up to 8 times. With that known, `DOUBT` can be 0.02. Where too few sizes are sure enough to know it, it stays at
-   0.04 (`DOUBT_ROUGH`).
+   0.04 (`DOUBT_ROUGH`). Lines beside a strong edge inside the object are bent back (`_held`), but a dark spot narrower than the
+   blur, a moon's shadow, may go deeper than it looks in the stack, by twice the depth that is seen (`HIDDEN`).
 5. **Take out the noise** that is left, layer by layer, colour noise more firmly than brightness noise.
 6. **Put the moons back**, each finished as a disk of its known size with the measured brightness and colour.
 7. **Colour and light**: the balance from the planet's known colour, then black, white, middle tones and local contrast. The

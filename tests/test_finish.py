@@ -664,3 +664,30 @@ def test_no_dark_line_beside_a_very_bright_patch(jupiter):
     away = np.ones(plain.shape, bool)
     away[25:95, 25:95] = False
     assert np.abs(held - sharp)[away].max() < 1e-3  # ordinary detail is not touched
+
+
+def test_a_moons_shadow_gets_dark_and_draws_no_ring(monkeypatch):
+    """A black spot smaller than the blur on a bright disk: half filled with light in the stack, black again when it is
+    sharpened. The guard against dark lines beside a bright patch must not keep it grey."""
+    from planetary_stacker.finish import finish
+    yy, xx = np.mgrid[:160, :160]
+    true = np.full((160, 160), 0.6, np.float32)
+    true[np.hypot(xx - 50, yy - 50) < 4.0] = 0.0  # the shadow, 8 px wide
+    true[90:140, 90:140] = 1.2  # and a bright patch, for the lines that must stay away
+    k = np.hypot(np.fft.fftfreq(160)[:, None], np.fft.rfftfreq(160)[None])
+    otf = np.exp(-2.0 * (np.pi * 3.8 * k) ** 2)  # a blur 9 px wide
+    plain = np.fft.irfft2(np.fft.rfft2(true) * otf, s=true.shape).astype(np.float32)
+    sharp = np.fft.irfft2(np.fft.rfft2(plain) * otf / (otf * otf + 0.04 ** 2), s=true.shape).astype(np.float32)
+
+    def guarded():
+        return finish._held(sharp[..., None], plain[..., None], 9.0, np.ones(true.shape, bool))[..., 0]
+
+    held = guarded()
+    assert plain[50, 50] > 0.3 and sharp[50, 50] < 0.1
+    assert held[50, 50] == pytest.approx(sharp[50, 50], abs=0.02)
+    ring = (np.hypot(xx - 50, yy - 50) > 8) & (np.hypot(xx - 50, yy - 50) < 25)
+    assert held[ring].max() < 0.7 and held[ring].min() > 0.5
+    monkeypatch.setattr(finish, "HIDDEN", 0.0)
+    before = guarded()
+    assert before[50, 50] > 0.15  # (grey without the room for small dark spots)
+    assert np.abs(held - before)[80:, 60:].max() < 0.005  # and beside the patch nothing is let through that was held

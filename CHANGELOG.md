@@ -19,6 +19,7 @@ between minor versions. The program shows its version in the window title, write
 - **Sharper by itself.** The automatic sharpening threw away fine detail that is really in the recording, because it took it for a
   pattern of the camera. On a real Jupiter it now shows detail down to 0.53″ instead of 0.62″. When you moved **Sharpness** to the
   right to make up for this, try 0 again.
+- **The shadow of a moon on Jupiter is black**, no longer grey. What keeps dark lines away from strong edges took it for one of them.
 
 ## 0.1.1 — 2026-12-30
 
