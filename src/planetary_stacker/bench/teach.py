@@ -4,6 +4,8 @@
     $P make out/ai/data --count 1200 --seed 1        draw, spoil, finish with many settings, score: one .npz for each process
     $P record out/ai/recorded --count 300 --seed 1   the same with whole recordings, stacked by the program (teach_recorded.py)
     $P learn out/ai/data out/ai/recorded             teach the networks, write finish/ai.npz
+      (then once more make and record, with another --seed and --ask finish/ai.npz: what the networks would choose themselves is
+      tried too; and learn from all lessons together)
     $P test                                          how much nearer to the truth the AI comes, on stacks it has never seen
 
 A truth is a planet of the test bench (scenes.py: the imager's globes with invented fine detail) or a piece of the Moon, at any
@@ -23,6 +25,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,6 +48,7 @@ GREY = 0.25  # so many planets are recorded through one filter ...
 COLOURED = 0.4  # ... and so many Moons with a colour camera
 WAVES = {"R": 0.62, "G": 0.53, "B": 0.46, "": 0.55}  # um
 LOOKS = 48  # settings tried on each stack
+ASKED = 12  # so many of them are what networks taught before would choose, or near it (make --ask)
 
 
 @dataclass
@@ -338,51 +342,68 @@ def _tries(rng: np.random.Generator, colours: bool) -> list[dict]:
     return out[:LOOKS]
 
 
+def _asked(rng: np.random.Generator, x: np.ndarray, net: ai.Nets, colours: bool) -> list[dict]:
+    """What networks taught before would choose for the stack with the features x, more and less careful, and places near it.
+    They look for the best of many guesses, and find the one that they think too well of. Here they learn what it really brings."""
+    out: list[dict] = []
+    for doubt in (0.0, 1.0, ai.DOUBT):
+        best, _ = ai.best_moves(x, net, colours, doubt)
+        out.append(best)
+        for _ in range(ASKED // 3 - 1):
+            out.append({n: float(np.clip(best.get(n, 0.0) + rng.normal(0, 0.08) * (hi - lo), lo, hi))
+                        for n, (lo, hi, _) in ai.MOVES.items() if colours or n != "saturation"})
+    return out
+
+
 def taste(rng: np.random.Generator, look: FinishSettings) -> FinishSettings:
     """The program's recipe, or somebody's own: paler, stronger, darker. The AI comes as near to that look as it can."""
     if rng.random() < 0.55:
         return look
     return replace(look, saturation=round(float(np.clip(look.saturation * math.exp(rng.normal(0, 0.18)), 0.5, 2.2)), 2),
                    local_contrast=round(float(np.clip(look.local_contrast + rng.normal(0, 0.12), 0, 0.7)), 2),
-                   gamma=round(20 * float(np.clip((look.gamma or light.GAMMA) * math.exp(rng.normal(0, 0.12)), 1, 2.4))) / 20,
+                   gamma=round(20 * float(np.clip((look.gamma or light.GAMMA) * math.exp(rng.normal(0, 0.16)), 0.5, 2.4))) / 20,
                    strength=round(float(np.clip(look.strength + rng.normal(0, 0.15), -0.6, 0.6)), 2))
 
 
-def lesson(seed: int) -> dict | None:
+def lesson(seed: int, ask: ai.Nets | None = None) -> dict | None:
     """One stack: its features, the settings tried (as moves), and how many points each came nearer than the recipe's."""
     rng = np.random.default_rng(seed)
     key = str(rng.choice([k for k, _ in PLANETS], p=[p for _, p in PLANETS]))
     truth = draw(rng, key)
-    return tried(rng, seed, key, truth, spoil(rng, truth))
+    return tried(rng, seed, key, truth, spoil(rng, truth), ask)
 
 
-def tried(rng: np.random.Generator, seed: int, key: str, truth: Truth, stack: Stack) -> dict:
-    """The lesson that this stack gives."""
+def tried(rng: np.random.Generator, seed: int, key: str, truth: Truth, stack: Stack, ask: ai.Nets | None = None) -> dict:
+    """The lesson that this stack gives. ask: networks whose own choice is tried too."""
     look = taste(rng, recipe.built_in(stack.meta.get_value("object")).finish)
     f = finisher_for(stack)
     start = f.finish(look)
     aim = Aim(truth, look, start.image.ndim == 3)
     base, parts = aim.score(start.image)
+    known = ai.features(stack, start)
     moves = _tries(rng, start.image.ndim == 3)
+    if ask is not None:
+        moves[-ASKED:] = _asked(rng, known, ask, start.image.ndim == 3)
     y = np.zeros(len(moves), np.float32)
     x = np.zeros((len(moves), len(ai.NAMES)), np.float32)
     for i, m in enumerate(moves):
         x[i] = [m.get(n, 0.0) for n in ai.NAMES]
         y[i] = aim.score(f.finish(ai.typed(start, m, look)).image)[0] - base
-    return {"seed": seed, "key": key, "features": ai.features(stack, start), "moves": x, "gain": y, "base": base,
+    return {"seed": seed, "key": key, "features": known, "moves": x, "gain": y, "base": base,
             "parts": [parts.get(k, np.nan) for k in ("detail", "tone", "colour", "sky")]}
 
 
-def _lessons(seeds: list[int], file: str) -> str:
+def _lessons(seeds: list[int], file: str, ask: Path | None = None) -> str:
     cv2.setNumThreads(1)
+    net = ai.Nets.load(ask) if ask else None
     got = []
     for s in seeds:
         try:
             if "recorded" in Path(file).parent.name:
                 from .teach_recorded import lessons
-                got += lessons(s, Path(file).parent)
+                got += lessons(s, Path(file).parent, net)
             else:
-                got.append(lesson(s))
+                got.append(lesson(s, net))
         except (ValueError, ArithmeticError, cv2.error, np.linalg.LinAlgError) as e:
             print(f"lesson {s}: {e!r}", file=sys.stderr, flush=True)
     if got:
@@ -390,7 +411,7 @@ def _lessons(seeds: list[int], file: str) -> str:
     return f"{file}: {len(got)}"
 
 
-def make(folder: Path, count: int, seed: int, workers: int, piece: int = 24) -> None:
+def make(folder: Path, count: int, seed: int, workers: int, piece: int = 24, ask: Path | None = None) -> None:
     """(In a folder with "recorded" in its name: lessons from whole recordings.)"""
     folder.mkdir(parents=True, exist_ok=True)
     todo = [(list(range(s, min(s + piece, seed * 100000 + count))), str(folder / f"{s}.npz"))
@@ -398,13 +419,13 @@ def make(folder: Path, count: int, seed: int, workers: int, piece: int = 24) -> 
     todo = [v for v in todo if not Path(v[1]).exists()]
     began = time.monotonic()
     with ProcessPoolExecutor(workers) as pool:
-        for i, said in enumerate(pool.map(_lessons, *zip(*todo))):
+        for i, said in enumerate(pool.map(partial(_lessons, ask=ask), *zip(*todo))):
             print(f"{i + 1}/{len(todo)}  {said}  {time.monotonic() - began:.0f} s", flush=True)
 
 
 # --- learning -----------------------------------------------------------------------------------------------------------------
 HIDDEN = (96, 64)
-NETWORKS = 5
+NETWORKS = 10
 WHOLE = 1.5  # a lesson from a whole recording counts so many times: that is what the program will meet
 
 
@@ -548,14 +569,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--count", type=int, default=1200)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--workers", type=int, default=6)
+    p.add_argument("--ask", type=Path, help="networks (.npz) whose own choice is tried too")
     p = sub.add_parser("record")
     p.add_argument("folder", type=Path)
     p.add_argument("--count", type=int, default=300)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--workers", type=int, default=6)
+    p.add_argument("--ask", type=Path)
     p = sub.add_parser("learn")
     p.add_argument("folders", type=Path, nargs="+")
-    p.add_argument("--rounds", type=int, default=60)
+    p.add_argument("--rounds", type=int, default=120)
     p.add_argument("--file", type=Path, default=ai.FILE)
     p = sub.add_parser("test")
     p.add_argument("--count", type=int, default=120)
@@ -563,10 +586,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int, default=6)
     got = a.parse_args(argv)
     if got.what == "make":
-        make(got.folder, got.count, got.seed, got.workers)
+        make(got.folder, got.count, got.seed, got.workers, ask=got.ask)
     elif got.what == "record":
         folder = got.folder if "recorded" in got.folder.name else got.folder.with_name(got.folder.name + "-recorded")
-        make(folder, got.count, got.seed, got.workers, 4)
+        make(folder, got.count, got.seed, got.workers, 4, got.ask)
     elif got.what == "learn":
         learn(got.folders, got.rounds, got.file)
     else:

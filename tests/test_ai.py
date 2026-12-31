@@ -172,3 +172,18 @@ def test_from_the_command_line(stack, tmp_path, capsys):
     again, _ = finish("hand", *settings)
     assert again == made
     assert finish("plain")[0] != made or not ai.suggest(stack).changed
+
+
+def test_its_lessons_have_the_looks_of_the_recipes_and_what_it_would_choose_itself():
+    from planetary_stacker.bench import teach
+    rng = np.random.default_rng(1)
+    for obj in ("jupiter", "mars", "moon"):
+        look = built_in(obj).finish
+        gammas = [teach.taste(rng, look).gamma for _ in range(200)]
+        assert min(gammas) < look.gamma - 0.05 and max(gammas) > look.gamma + 0.05, obj  # (darker and brighter than the recipe)
+    net = ai.nets()
+    for colours in (True, False):
+        asked = teach._asked(rng, net.middle, net, colours)
+        assert len(asked) == teach.ASKED < teach.LOOKS
+        assert all(ai.MOVES[n][0] <= v <= ai.MOVES[n][1] for m in asked for n, v in m.items())
+        assert colours or not any("saturation" in m for m in asked)

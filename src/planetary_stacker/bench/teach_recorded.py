@@ -3,10 +3,11 @@
 The quick lessons of `teach.py` spoil a true picture as a stack is spoiled. That is a shortcut: what the real program leaves in a
 stack is not quite the same. Here a recording is made frame by frame with a random telescope, air, camera and object
 (simulate.py; written by the imager's own code), stacked by the program as every other, with different shares of its frames, and
-the finished pictures are compared with the truth that lies beside the recording. Slow: a minute or two for each lesson.
+the finished pictures are compared with the truth that lies beside the recording. Slow: about a minute for each recording.
 """
 from __future__ import annotations
 
+import copy
 import math
 import shutil
 from dataclasses import replace
@@ -18,7 +19,7 @@ import cv2
 import numpy as np
 
 from .. import pipeline
-from ..finish import recipe
+from ..finish import ai, recipe
 from ..finish.blur import ARCSEC
 from ..finish.which import finisher_for
 from ..model import Stack, StackSettings
@@ -29,6 +30,7 @@ from .simulate import Geometry, Sensor, Shot, make_recording
 OBJECTS = (("jupiter", 0.32), ("saturn", 0.17), ("mars", 0.17), ("moon", 0.28), ("venus", 0.03), ("uranus", 0.03))
 BIGGEST = {"saturn": 62.0}  # the globe's radius, px
 STACKS = 3  # of each recording
+LOOKS = 2  # lessons from each stack, each with a look of its own: next to the recording itself they cost no time
 
 
 def _shot(rng: np.random.Generator, key: str) -> Shot:
@@ -125,7 +127,7 @@ def forget(rng: np.random.Generator, stack: Stack) -> None:
         stack.meta.pop(name, None)
 
 
-def lessons(seed: int, folder: Path) -> list[dict]:
+def lessons(seed: int, folder: Path, ask: ai.Nets | None = None) -> list[dict]:
     rng = np.random.default_rng(seed)
     key = str(rng.choice([k for k, _ in OBJECTS], p=[p for _, p in OBJECTS]))
     place = folder / f"recording-{seed}"
@@ -140,8 +142,10 @@ def lessons(seed: int, folder: Path) -> list[dict]:
             stack, _ = pipeline.stack_file(place / made["ser"], asked)
             plain = finisher_for(stack).finish(recipe.built_in(key).finish)
             there = truth_on(stack, truth, plain.image)
-            forget(rng, stack)
-            out.append(teach.tried(rng, seed * 10 + i, key, there, stack))
+            for _ in range(LOOKS):
+                known = replace(stack, meta=copy.deepcopy(stack.meta))
+                forget(rng, known)
+                out.append(teach.tried(rng, seed * 10 + i, key, there, known, ask))
     finally:
         shutil.rmtree(place, ignore_errors=True)  # (made here a moment ago)
     return out

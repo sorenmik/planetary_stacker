@@ -402,14 +402,15 @@ numbers, each one that the control can show.
 
 It has learned like this. A simulated stack is finished with 48 different settings, and each result is compared with the truth
 finished in the look of the recipe. The network learns how many points each setting wins or loses. For your stack it is asked
-about many settings, and the best answer counts. There are five networks, taught apart from each other. Where they do not agree,
-the controls stay near the recipe.
+about many settings, and the best answer counts. There are ten networks, taught apart from each other. Where they do not agree,
+the controls stay near the recipe. In half of the lessons, some of the 48 settings are those that networks taught before would
+have chosen. That shows them where they hope for too much.
 
-On 288 simulated stacks, from 96 recordings that it had never seen, the finished picture went from 71.3 to 74.9 points of 100 on
-average: 53 % got better, 34 % stayed the same, and 13 % got worse, by 8.6 points at most. Uranus (9.0), the Moon (6.2) and Mars
-(5.2) gain most, Saturn 3.3. Jupiter gains almost nothing (0.2): there the recipe is already near the best that these controls can
-do. On the 11 recordings of the test bench it made little difference: the average went from 74.4 to 74.6. So look at the result,
-and press **Undo** when you like the recipe better.
+On 288 simulated stacks, from 96 recordings that it had never seen, the finished picture went from 72.9 to 75.7 points of 100 on
+average: 56 % got better, 38 % stayed the same, and 6 % got worse, by 10.2 points at most. Uranus (5.8), the Moon (4.7) and Saturn
+(3.3) gain most, Mars (0.8) and Jupiter (0.7) little. For Jupiter the recipe is already near the best that these controls can do.
+On the 11 recordings of the test bench it made little difference: the average went from 75.9 to 76.0. So look at the result, and
+press **Undo** when you like the recipe better.
 
 It holds back in two cases. Where it expects to win less than one point, the recipe's settings stay. And on a stack that is very
 different from all it has learned from, it goes only a part of the way, or leaves the controls where they are, and says so.

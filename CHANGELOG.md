@@ -27,6 +27,8 @@ between minor versions. The program shows its version in the window title, write
 - **The shadow of a moon on Jupiter is black**, no longer grey. What keeps dark lines away from strong edges took it for one of them.
 - **The Moon is sharper.** Recordings of the Moon that do not say how good the seeing was, such as those of other programs, came out
   too soft. Those with the seeing measured by Planetary Imager do not change.
+- **Ask the AI** has learned the new look and the new sharpening. On simulated recordings it had never seen it makes 6 % of the
+  pictures worse, where the old one now made 24 % worse. It gains most on the Moon, Saturn and Uranus, and little on Jupiter and Mars.
 
 ## 0.1.1 — 2026-12-30
 
