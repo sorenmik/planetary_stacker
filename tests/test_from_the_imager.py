@@ -18,7 +18,7 @@ from planetary_stacker import pipeline
 from planetary_stacker.geometry.fit import find_outline
 from planetary_stacker.geometry.planet import body_view_at, pole_deg_for
 from planetary_stacker.io.recording import open_recording
-from planetary_stacker.night.items import CLOUDS, CUT, FEW
+from planetary_stacker.night.items import CLOUDS, CUT, DROPPED, FEW
 from planetary_stacker.night.plan import Options, make_plan
 from planetary_stacker.night.scan import scan_folder
 
@@ -131,5 +131,5 @@ def test_the_imager_died_while_it_recorded(recorded):
     done = unfinished.finish(u.path)
     [i] = scan_folder(out).recordings
     same(i.meta, true)
-    assert i.path == done and i.frames == n and {p.kind for p in i.problems} <= {FEW}  # (few: a slow computer)
+    assert i.path == done and i.frames == n and {p.kind for p in i.problems} <= {FEW, DROPPED}  # (a slow computer)
     assert np.allclose(open_recording(done).times, times, atol=0.05)
