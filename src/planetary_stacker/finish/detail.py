@@ -22,6 +22,12 @@ import cv2
 import numpy as np
 
 LIMIT = 0.143
+# What the halves share falsely, a camera's pattern above all, is about as strong at every size. So it is measured at the finest
+# sizes, from FLOOR_FROM cycles per px on, where the blur leaves nothing (its transfer below FLOOR_OTF), and so many times that
+# much is taken off everywhere
+FLOOR_FROM, FLOOR_OTF, FLOOR_TAKEN = 0.35, 0.02, 1.5
+MODEL_HOLDS = 0.2  # where the blur leaves less than this its model gets doubtful, and such a size counts for less
+MOST_THROUGH = 8.0  # so many times more contrast than the blur's model says may have come through it, see `trust`
 
 
 @dataclass
@@ -41,6 +47,8 @@ class Detail:
     info: dict = field(default_factory=dict)
     real: np.ndarray | None = None  # `signal` without what the halves share falsely, see `trust`
     cut_halves: float | None = None  # `cut` before `trust`: where the halves stop agreeing, false agreement included
+    more: np.ndarray | None = None  # so many times more contrast came through the blur than its model says, see `trust`
+    known: float = 0.0  # 0..1: how well `trust` could find `more`. 0: too few sizes are sure enough to say anything
 
     @property
     def period_px(self) -> np.ndarray:
@@ -69,14 +77,26 @@ class Detail:
             return self.agreement
         return np.clip(self.real / np.maximum(self.signal + 2 * self.noise, 1e-30), 0, 1)
 
-    def trust(self, otf: np.ndarray, most: float = 3.0, sure: float = 30.0) -> None:
-        """Mark what the halves share but cannot be real detail. otf: the blur's transfer at each ring.
+    def through(self, k: np.ndarray, otf: np.ndarray) -> np.ndarray:
+        """The blur's transfer at the frequencies k (otf: by its model), with what `trust` found to have come through too."""
+        return otf if self.more is None else otf * np.interp(k, self.freq, self.more).astype(np.float32)
 
-        Two halves of one recording share more than the planet: the camera's fixed pattern, the pattern of the colour
-        filter, small errors of the alignment that both halves made alike. These agree perfectly and are no detail. They show
-        as a floor: the agreement stays up at sizes where the blur cannot have left anything. So the power of the real
-        detail is taken to follow a power law seen through the blur, C * k ** -a * otf ** 2, fitted where the signal is
-        `sure` times above the noise (no floor matters there), and nothing is trusted beyond `most` times that."""
+    def trust(self, otf: np.ndarray, most: float = 3.0, sure: float = 30.0, halo: float = 0.0) -> None:
+        """Mark what the halves share but cannot be real detail. otf: the blur's transfer at each ring; halo: the part of the
+        light that haze spreads wide, which makes `otf` lower by as much at every size.
+
+        Two halves of one recording share more than the planet: the camera's fixed pattern and the pattern of the colour
+        filter. These agree perfectly and are no detail. They show as a floor: the signal does not fall any more towards the
+        finest sizes, where the blur cannot have left anything. That floor is measured there and taken off.
+
+        The power of the real detail follows a power law seen through the blur, C * k ** -a * otf ** 2, fitted where the
+        signal is `sure` times above the noise (no floor matters there), and mostly where the blur left much. What is within
+        `most` times that is real, floor or no floor. And where more is real than that, the blur let more through than its
+        model says (a stack of sharp and less sharp frames has a narrow core in a wide blur, and the limb shows the wide
+        one): `more` says how much, for the sharpening.
+
+        (Until 2026 nothing beyond `most` times the model was trusted. Stacks of the first and the second half in time of
+        seven real recordings showed that this was wrong: they agreed there as well as the halves did.)"""
         k, s, n = self.freq.astype(np.float64), np.asarray(self.signal, np.float64), np.asarray(self.noise, np.float64)
         o2 = np.maximum(np.asarray(otf, np.float64), 1e-8) ** 2
         # (how sure a ring is goes from 0 to 1 without a step: a stack that differs a little gives a picture that differs
@@ -84,20 +104,32 @@ class Detail:
         t = sureness(s, n, sure) * (o2 > 1e-5)
         t[0] = 0.0  # the slow changes were taken out of the first ring
         t[1:] = np.minimum.accumulate(t[1:])
-        self.cut_halves = self.cut
+        self.cut_halves, self.more, self.known = self.cut, None, 0.0
         ok = t > 0
         if t.sum() < 3.5:
             self.real = np.maximum(s, 0)
             return
         x, y, w = np.log(k[ok]), np.log(s[ok] / o2[ok]), np.sqrt(self.modes[ok]) * t[ok]
+        left = np.asarray(otf, np.float64) / max(1.0 - halo, 0.1)  # by the blur alone, without the haze
+        w = w * np.clip(left[ok] / MODEL_HOLDS, 0, 1)
         slope, const = np.polyfit(x, y, 1, w=w)
         slope = float(np.clip(slope, -4.5, -2.0))
         const = float(np.sum(w * (y - slope * x)) / w.sum())
         model = np.exp(const + slope * np.log(k)) * o2
         s0 = np.maximum(s, 0)
-        self.real = t * s0 + (1 - t) * np.minimum(s0, most * model)
-        self.info["object_slope"] = -slope
+        far = (k > FLOOR_FROM) & (np.asarray(otf) < FLOOR_OTF)
+        floor = max(float(np.median(s[far])), 0.0) if far.sum() >= 4 else 0.0
+        self.real = t * s0 + (1 - t) * np.maximum(np.minimum(s0, most * model), s0 - FLOOR_TAKEN * floor)
+        self.info["object_slope"], self.info["floor"] = -slope, floor
         self.cut = _cut(self)
+        smooth = np.convolve(np.concatenate([self.real[:1], self.real, self.real[-1:]]), [0.25, 0.5, 0.25], mode="valid")
+        more = np.clip(np.sqrt(np.maximum(smooth, 1e-30) / np.maximum(model, 1e-30)), 1.0, MOST_THROUGH)
+        # (where the blur leaves much its model is right; and beyond the finest real detail nothing says how much came through)
+        more = 1.0 + (more - 1.0) * np.clip((0.3 - left) / 0.2, 0, 1)
+        if self.cut:
+            more[k > self.cut] = 1.0
+        self.known = float(np.clip((t.sum() - 3.5) / 2.5, 0, 1))
+        self.more = np.maximum.accumulate(more) ** self.known
 
     @property
     def snr(self) -> np.ndarray:
@@ -118,8 +150,8 @@ class Detail:
     @property
     def limit_from(self) -> str:
         """What sets the finest real detail: "halves" (the two halves stop agreeing there) or "blur" (the halves agree on
-        finer detail still, but it is too strong to have come through the blur: the camera's pattern or a trace of the
-        alignment that both halves share, see `trust`)."""
+        finer detail still, but the blur let none of it through and it is as strong at every size, as a camera's pattern is,
+        see `trust`)."""
         if self.real is None or not self.cut:
             return "halves"
         return "blur" if self.cut_halves is None or self.cut < 0.9 * self.cut_halves else "halves"

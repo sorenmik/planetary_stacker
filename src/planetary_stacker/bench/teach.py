@@ -165,9 +165,9 @@ def spoil(rng: np.random.Generator, truth: Truth, quiet: list | None = None) -> 
     noise = level * float(np.exp(rng.uniform(math.log(0.0006), math.log(0.03))))
     shot = float(rng.uniform(0.2, 0.95))
     soft = float(rng.choice((0.0, 0.4, 0.55, 0.75)))
-    # what both halves have although it is not on the planet: the camera's pattern, smeared by the planet's wandering, and what
-    # the reference's own noise did to the alignment. It does not become less with more frames, so in a good stack it is the
-    # larger part: on real Jupiters it is 4 to 8 times the noise at sizes finer than the blur lets through
+    # what both halves have although it is not on the planet: the camera's pattern, smeared by the planet's wandering. It does
+    # not become less with more frames, so in a good stack it is the larger part. (It is stronger here than in reality. On real
+    # Jupiters 4 to 8 times the noise was once taken for such a pattern, but it was the planet, see `Detail.trust`)
     pattern = np.zeros(seen.shape, np.float32)
     if rng.random() < 0.65:
         fine = float(np.exp(rng.uniform(math.log(0.5), math.log(0.42 * truth.limit_px + 0.6))))

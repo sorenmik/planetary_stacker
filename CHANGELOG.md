@@ -16,6 +16,9 @@ between minor versions. The program shows its version in the window title, write
 - **Jupiter is no longer too yellow.** The automatic white balance now gives a planet its known colour as the screen shows it, and
   **Saturation** makes the belts stronger without tinting the whole planet. Saturn and Mars come out less orange too. Pictures made
   earlier look different when they are opened and finished again.
+- **Sharper by itself.** The automatic sharpening threw away fine detail that is really in the recording, because it took it for a
+  pattern of the camera. On a real Jupiter it now shows detail down to 0.53″ instead of 0.62″. When you moved **Sharpness** to the
+  right to make up for this, try 0 again.
 
 ## 0.1.1 — 2026-12-30
 

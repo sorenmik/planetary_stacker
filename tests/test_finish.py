@@ -9,7 +9,8 @@ import pytest
 
 from planetary_stacker.finish import colour, detail, disk, light, trial, wavelets
 from planetary_stacker.finish.blur import Blur, aperture_otf, freq_grid, from_spectrum
-from planetary_stacker.finish.finish import NOISE_BY_LAYER, Finisher, _colour_by_layer, finish, keep_weight
+from planetary_stacker.finish.finish import (DOUBT, DOUBT_ROUGH, NOISE_BY_LAYER, Finisher, _colour_by_layer, doubt_of, finish,
+                                              keep_weight)
 from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
 
 TRUE_BLUR = Blur(3.0, 5 / 3, (0.30, 0.35, 0.40), 0.3)  # a telescope with a secondary mirror, and some seeing
@@ -93,6 +94,52 @@ def test_shared_patterns_are_not_taken_for_detail():
     assert d.detail_px > 5 and d.cut_halves != d.cut  # but a blur of 6 px cannot have left that
     w = keep_weight(d, np.array([0.02, 0.4], np.float32))
     assert w[0] > 0.9 and w[1] < 0.05
+
+
+def _through_two_blurs(strong: float = 0.05, noise: float = 0.0002) -> tuple[np.ndarray, list[np.ndarray], Blur]:
+    """Detail seen through a stack's blur: sharp and less sharp frames together. (truth, halves, the wide blur alone)"""
+    rng = np.random.default_rng(6)
+    scene = rng.standard_normal((240, 240)).astype(np.float32)
+    natural = np.fft.irfft2(np.fft.rfft2(scene) / np.maximum(freq_grid(scene.shape), 1e-3) ** 1.4, s=scene.shape)
+    truth = (natural / natural.std() * strong).astype(np.float32)
+    seen = 0.3 * trial.blurred(truth, Blur(5.0)) + 0.7 * trial.blurred(truth, Blur(7.0))
+    return truth, [seen + noise * rng.standard_normal(seen.shape).astype(np.float32) for _ in range(2)], Blur(7.0)
+
+
+def test_detail_that_came_through_the_narrow_middle_of_the_blur_is_kept():
+    truth, (a, b), wide = _through_two_blurs()
+    window = disk.soft_window(np.ones(truth.shape, bool), 4, 12)
+    d = detail.compare(a, b, window)
+    k = d.freq.astype(np.float32)
+    d.trust(wide.otf(k))
+    assert d.limit_from == "halves" and d.cut == pytest.approx(d.cut_halves, rel=0.1)  # all of it is real
+    assert d.known == 1.0 and np.all(np.diff(d.more) >= 0) and d.more[0] == pytest.approx(1.0, abs=0.05)
+    # what the program says came through is nearer to what did than the wide blur alone, where that has left little
+    really = 0.3 * Blur(5.0).otf(k) + 0.7 * wide.otf(k)
+    fine = (wide.otf(k) < 0.1) & (k < d.cut)
+    off = [np.abs(np.log(v[fine] / really[fine])).mean() for v in (d.through(k, wide.otf(k)), wide.otf(k))]
+    assert fine.sum() > 5 and off[0] < 0.5 * off[1]
+    # and the sharpened picture is nearer to the truth
+    grid = freq_grid(truth.shape)
+    keep, otf = keep_weight(d, grid), wide.otf(grid)
+
+    def error(o: np.ndarray, doubt: float) -> float:
+        sharp = np.fft.irfft2(np.fft.rfft2((a + b) / 2) * keep * o / (o * o + doubt * doubt), s=truth.shape)
+        return float(np.sqrt((((sharp - truth) * window) ** 2).mean()))
+
+    assert error(d.through(grid, otf), doubt_of(d)) < 0.93 * error(otf, DOUBT_ROUGH)
+
+
+def test_the_sharpening_stays_careful_where_the_detail_says_too_little():
+    _, (a, b), wide = _through_two_blurs(strong=0.002, noise=0.001)
+    d = detail.compare(a, b, disk.soft_window(np.ones(a.shape, bool), 4, 12))
+    k = d.freq.astype(np.float32)
+    d.trust(wide.otf(k))
+    assert d.known == 0.0 and d.more is None and doubt_of(d) == DOUBT_ROUGH
+    assert np.array_equal(d.through(k, wide.otf(k)), wide.otf(k))
+    assert doubt_of(d, 0.5) == pytest.approx(DOUBT_ROUGH / 2) and doubt_of(d, -0.5) == DOUBT_ROUGH
+    d.known = 1.0
+    assert doubt_of(d) == DOUBT
 
 
 def test_outline_and_blur_are_found_on_the_limb(jupiter):

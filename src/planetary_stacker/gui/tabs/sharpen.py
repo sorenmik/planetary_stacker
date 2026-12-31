@@ -370,10 +370,10 @@ class SharpenTab(Tab):
     # -- what is shown -----------------------------------------------------------------------
     @staticmethod
     def _how_sharp(finest: str, careful: bool, from_blur: bool) -> str:
-        """from_blur: the halves agree on finer detail too, but it cannot have come through the blur."""
+        """from_blur: the halves agree on finer detail too, but that is the camera's pattern."""
         if from_blur:
             return (f"As sharp as the frames allow: the blur let nothing finer than {finest} through. What the two halves of "
-                    "the frames still share there is the pattern of the camera or a trace of the aligning, so it stays out."
+                    "the frames still share there is the pattern of the camera, so it stays out."
                     if careful else
                     f"The blur let nothing finer than {finest} through: sharpened this much, part of what you see is noise and "
                     "the pattern of the camera.")

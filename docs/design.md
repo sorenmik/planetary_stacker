@@ -319,8 +319,8 @@ The frames go to the halves in turn, in stretches of half a second. Frames taken
 bends them alike, and both halves would otherwise agree on what the air did. Each half has its own reference. The stack is the two
 together, so the test costs no light.
 
-The halves cannot see what both have: a dust shadow, a stripe of the sensor. `finish/detail.py` looks for agreement that is finer than
-the blur lets through, and corrects for it.
+The halves cannot see what both have: a dust shadow, a stripe of the sensor. Such a pattern is about as strong at every size, so
+`finish/detail.py` measures it at the finest sizes, where the blur has left nothing, and takes one and a half times that off everywhere.
 
 ### How many frames
 
@@ -381,7 +381,11 @@ The steps of `Finisher`:
    (`LIMB_BLUR`): on 21 simulated stacks of Jupiter and Mars that wins 1.1 points of 100 on average (2.8 at best, 0.6 lost at worst). At 8 %
    it wins as much, but loses more in poor seeing. Saturn's blur comes from the seeing of the frames and is right as it is.
 4. **Sharpen** with a Wiener filter: each size is brought back as far as the blur made it weak, and kept by the share of it that is real.
-   The fitted disk is taken out before and put back with a clean edge, so no ring can grow there.
+   The fitted disk is taken out before and put back with a clean edge, so no ring can grow there. How much came through the blur is
+   corrected by the detail itself (`Detail.trust`, `more`): its power follows a power law seen through the blur, fitted where the signal is
+   far above the noise and mostly where the blur left more than a fifth (`MODEL_HOLDS`). What is real beyond that was blurred less than
+   the model says, by up to 8 times. With that known, `DOUBT` can be 0.02. Where too few sizes are sure enough to know it, it stays at
+   0.04 (`DOUBT_ROUGH`).
 5. **Take out the noise** that is left, layer by layer, colour noise more firmly than brightness noise.
 6. **Put the moons back**, each finished as a disk of its known size with the measured brightness and colour.
 7. **Colour and light**: the balance from the planet's known colour, then black, white, middle tones and local contrast. The
@@ -633,6 +637,7 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 | Taking the telescope's coma out of the finished picture, measured on the planet itself | Up to 12 points better on the bench with a telescope far out of collimation, nothing to see by eye at the 20 to 45 nm of real telescopes | The planet alone told the coma clearly for one real telescope of seven. Collimating brings back contrast, software does not: hence the check of the collimation |
 | Smoothing the bending of the air over the two frames before and after | The bending 23 % closer to the truth. Worth as much as 15 to 50 % more frames in simulated recordings, 0 to 14 % in seven real ones with 30 to 70 frames a second, 43 % in one with 92. Not more with drizzle | Nobody sees the difference, and up to three times as many frames have to be aligned. To be looked at again with more real recordings at 100 and more frames a second |
 | Drizzle for one-colour recordings: each raw pixel dropped at its place on the finer grid | 0.2 to 0.6 points *less* detail in the stack than enlarging each frame, at 0.30″ and 0.45″ per pixel | Probably because thousands of frames that wander have all the places in between already |
+| Trusting nothing that is more than three times stronger than the blur's model lets through, as a guard against the camera's pattern (until December 2026) | The finished pictures of 13 simulated recordings had 74.3 points instead of 76.1. In seven real recordings it cut off detail that the first and the second part in time, stacked apart, both show | What it took for a pattern was the planet, seen through the narrow middle of the blur. Against a strong pattern that is not even at all sizes it did protect: the lessons of the AI have one in two stacks of three, and there the new rule is 0.4 ± 0.2 points worse. No real recording showed one |
 | Twice as many frames as reckoned | Finished pictures 0.4 points worse on average | See `suggest_percent` |
 | *Ask the AI* taught again after the blur from the limb was made 5 % narrower: from nothing with 4,200 lessons, with 7,300, or the old networks going on with the new lessons | On 288 stacks of 96 recordings never seen 0.3 points worse, 0.4 worse, and the same (0.06 worse, ± 0.10). On the bench the first came to 74.4, the last to 74.5, the old ones to 74.6 | It moves the controls away from what was measured, so a small change of the measured blur alters little. The old networks stay |
 | For the trained noise remover: a network twice as large in each layer, or the second layer looked at px by px as the finest is | The same score on 200 simulated stacks (within 0.05 points), three times the time to ask | What it is told decides, not its size |

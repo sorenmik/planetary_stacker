@@ -195,8 +195,8 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
     if auto or part > 0:
         keep = f_.keep_weight(d, k, float(sh["strength_used"]))
         for c in range(nc):
-            otf = blurs[c].otf(k, c)
-            doubt = f_.DOUBT * 2.0 ** (-2.0 * min(s.strength, 1.0)) if s.strength > 0 else f_.DOUBT
+            otf = d.through(k, blurs[c].otf(k, c))
+            doubt = f_.doubt_of(d, s.strength)
             table.append(keep * otf / (otf * otf + doubt * doubt))
     gains: dict[tuple, list] = {}
 

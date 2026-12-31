@@ -40,8 +40,9 @@ from .together import together as _together
 # The blur is known only roughly, and worst where it has left least. With `doubt` the filter is otf / (otf^2 + doubt^2)
 # instead of 1 / otf: the same where much is left, at most 1 / (2 * doubt) where the blur left `doubt` of the contrast, and
 # falling again beyond. Without it, whatever a stack holds that is sharper than its blur (dust shadows, fixed pattern,
-# seams) is made a hundred times stronger.
-DOUBT = 0.04
+# seams) is made a hundred times stronger. DOUBT holds where the detail itself has shown how much came through the blur
+# (`Detail.known` 1), DOUBT_ROUGH where only the blur's model says it (0).
+DOUBT, DOUBT_ROUGH = 0.02, 0.04
 # The sharpening filter has already weighed every detail size by how much of it is noise. What is left to do place by place
 # is mostly in the finest layers; in the coarser ones a second weighing costs real detail (measured against the truth).
 NOISE_BY_LAYER = (1.0, 0.7, 0.3)
@@ -95,6 +96,12 @@ def _pairs(v: list) -> list[tuple]:
 def _padded_shape(shape: tuple[int, int]) -> tuple[int, int]:
     H, W = cv2.getOptimalDFTSize(shape[0] + 2 * PAD), cv2.getOptimalDFTSize(shape[1] + 2 * PAD)
     return H, W + W % 2
+
+
+def doubt_of(d: detail_.Detail, strength: float = 0.0) -> float:
+    """How far the blur is trusted in the sharpening, see DOUBT. strength: above 0 it is trusted further."""
+    doubt = DOUBT_ROUGH * (DOUBT / DOUBT_ROUGH) ** d.known
+    return doubt * 2.0 ** (-2.0 * min(strength, 1.0)) if strength > 0 else doubt
 
 
 def keep_weight(d: detail_.Detail, k: np.ndarray, strength: float = 0.0, half: bool = False) -> np.ndarray:
@@ -291,10 +298,10 @@ class Finisher:
                 blurs = [replace(base, seeing=math.sqrt(max(spec.seeing, 0.5) * base.seeing), source="detail and seeing")] * nc
         p["blurs"] = blurs
         ring_k = d.freq.astype(np.float32)
-        d.trust(blurs[mid].otf(ring_k, mid))
+        d.trust(blurs[mid].otf(ring_k, mid), halo=blurs[mid].halo)
         for c, dc in enumerate(p["detail_c"]):
             if dc is not d:
-                dc.trust(blurs[c].otf(ring_k[:len(dc.freq)], c))
+                dc.trust(blurs[c].otf(ring_k[:len(dc.freq)], c), halo=blurs[c].halo)
         few = np.asarray(st.weight) < 0.7 * float(np.median(st.weight))
         p["few"] = few if few.any() else None
         p["img"], p["a"], p["b"] = img, a, b
@@ -403,13 +410,13 @@ class Finisher:
             sharp, nz = np.empty_like(img), np.empty_like(img)
             h, w = img.shape[:2]
             gains = []
-            doubt = DOUBT * 2.0 ** (-2.0 * min(s.strength, 1.0)) if s.strength > 0 else DOUBT
+            doubt = doubt_of(d, s.strength)
 
             def back(c: int, which: int, into: np.ndarray) -> None:
                 into[..., c] = np.fft.irfft2(fwd[c][which] * gains[c][index], s=shape)[PAD:PAD + h, PAD:PAD + w]
 
             for c in range(nc):
-                otf = blurs[c].otf(table_k, c)
+                otf = d.through(table_k, blurs[c].otf(table_k, c))
                 gains.append(keep * otf / (otf * otf + doubt * doubt))
             _together([lambda c=c: back(c, 1, nz) for c in range(nc)]
                       + ([] if s.method == "richardson-lucy" else [lambda c=c: back(c, 0, sharp) for c in range(nc)]))
@@ -644,7 +651,7 @@ class Finisher:
             begin = sh["layers"]
             if s.layers is None:
                 layers = begin
-            if layers == begin:
+            if _as_shown(layers) == _as_shown(begin):  # (exactly Auto's picture, also from the numbers in the boxes)
                 past = sh["past"]
             else:
                 a0, a1 = (np.array([v[0] for v in w]) - 1.0 for w in (begin, layers))
@@ -907,8 +914,8 @@ def _edge_start(p: dict, blurs: list[Blur]) -> dict:
     width = max(2.0, blurs[mid].fwhm(mid))
     first = np.empty_like(img)
     for c in range(nc):
-        otf = blurs[c].otf(k, c)
-        first[..., c] = _filtered(np.ascontiguousarray(img[..., c]), keep * otf / (otf * otf + DOUBT * DOUBT))
+        otf = d.through(k, blurs[c].otf(k, c))
+        first[..., c] = _filtered(np.ascontiguousarray(img[..., c]), keep * otf / (otf * otf + doubt_of(d) ** 2))
     lum = cv2.GaussianBlur(first.mean(axis=2), (0, 0), 0.8)
     reach = int(max(2, round(width)))
     inside_level = cv2.dilate(lum, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1)))
@@ -1060,6 +1067,11 @@ def _gaps(beyond: np.ndarray, bright: np.ndarray, reach: float) -> np.ndarray:
     gap[np.concatenate([sky[0], sky[-1], sky[:, 0], sky[:, -1]])] = False
     gap[0] = False
     return (cv2.dilate(gap[sky].astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & (beyond > 0)
+
+
+def _as_shown(layers: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The layers as the boxes in the window show them."""
+    return [(round(float(a), 2), round(float(d), 2)) for a, d in layers]
 
 
 def _six(layers: list | None) -> list[tuple[float, float]]:

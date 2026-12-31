@@ -182,9 +182,14 @@ of a half, agrees half with the truth.
 
 The picture you get is made from both halves together. Nothing is thrown away for the test.
 
-**What it cannot see.** A dust shadow or a stripe of the camera is in both halves, so the halves agree on it. The program looks
-for this and corrects for it. On a real Jupiter the halves claimed detail of 0.5″. Corrected it was 1.1″. A flat, and a planet
-that wanders over the sensor a little, are the better cure.
+**What it cannot see.** A dust shadow or a stripe of the camera is in both halves, so the halves agree on it. Such a pattern is
+about as strong at every size, down to the finest, where the blur has left nothing of the planet. There the program measures it,
+and takes it off everywhere. A flat, and a planet that wanders over the sensor a little, are the better cure.
+
+The program used to be stricter: it believed nothing that was much stronger than the measured blur should have let through.
+That was wrong. Seven real recordings were cut in two in the middle, the first part and the second were stacked apart, and
+they agreed on that detail as well as the two halves did. On one Jupiter the program had stopped at 0.62″, and the planet was
+there down to 0.57″.
 
 Stacks of other programs come without halves. The program then takes the finest grain of the picture for its noise. That is a
 guess, and it says so. On the simulated recordings the pictures came out as good as with halves.
@@ -217,6 +222,15 @@ of it, the change lies between 2 points less and 2 points more. No real recordin
 Then each size of detail is made as strong again as the blur made it weak, but only as far as it is real. If half of what is
 there is noise, half is kept. Where the two halves stop agreeing, nothing is made stronger. This is called a Wiener filter. The
 program has nothing to guess: the blur and the noise are both measured.
+
+A stack holds sharp frames and less sharp ones. So its blur has a narrow middle that lets fine detail through, and the
+planet's edge shows mostly the wide part. How much more came through is read from the detail itself: a planet's detail
+grows weaker towards the fine sizes at an even pace, and what is stronger than that pace and the blur together was blurred
+less. So it is sharpened less. Where the stack is too small or too noisy to read this, the program is more careful
+everywhere.
+
+On 13 simulated recordings the finished pictures went from 74.3 to 76.1 points of 100 with this. Twelve became better, by
+4.0 points at most, and one stayed the same.
 
 Whether the strength is right can be tested directly. One half is sharpened and compared with the other half, which it has never
 seen. Too soft or too sharp, and the difference grows. On simulated planets the strength that the program chose was the best one

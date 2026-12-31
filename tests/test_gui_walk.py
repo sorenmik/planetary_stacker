@@ -916,7 +916,7 @@ def test_by_hand_what_would_change_nothing_is_grey(app, window):
     before = p.after.copy()
     w.sharpen._how(False)
     assert ready(app, w) and not p.finish_settings.auto
-    assert np.abs(p.after.astype(int) - before.astype(int)).max() <= 1, "By hand begins with the picture that Auto made"
+    assert np.array_equal(p.after, before), "By hand begins with the picture that Auto made"
     assert not w.sharpen.strength.isEnabled() and not w.sharpen.blur.isEnabled()
     assert "layers" in w.sharpen.strength.toolTip()
     w.shortcuts.sharper()
