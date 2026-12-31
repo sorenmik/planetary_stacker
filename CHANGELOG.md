@@ -24,6 +24,8 @@ between minor versions. The program shows its version in the window title, write
 - **Sharper by itself.** The automatic sharpening threw away fine detail that is really in the recording, because it took it for a
   pattern of the camera. On a real Jupiter it now shows detail down to 0.53″ instead of 0.62″. When you moved **Sharpness** to the
   right to make up for this, try 0 again.
+- **No second rim on Jupiter.** Weeks away from opposition the Sun lights a planet a little from the side, and the sharpening made a dark and
+  a bright line inside the edge of that. The edge is now worked out with the Sun where it stood on that day.
 - **The shadow of a moon on Jupiter is black**, no longer grey. What keeps dark lines away from strong edges took it for one of them.
 - **The Moon is sharper.** Recordings of the Moon that do not say how good the seeing was, such as those of other programs, came out
   too soft. Those with the seeing measured by Planetary Imager do not change.

@@ -54,6 +54,8 @@ LAYER_SIZES = (1, 2, 4, 8, 16, 32)  # px: the detail each of the six layers hold
 # Saturn's globe looks 0.90 to 0.93 as high as wide. An outline flatter than this is that of the rings as well
 GLOBE = 0.85
 LIMB_BLUR = 0.95  # of the blur that the limb says is taken: on the bench that brings the pictures nearest to the truth, in haze too
+RIND_DEG, RIND_FINE = 10.0, 0.4  # degrees along the limb, blurs across it: so long and so thin a line there is no detail
+NO_GROUND = ("jupiter", "uranus", "neptune")  # (on Mars the edge of a dark plain can run along the limb; Saturn has its rings)
 MARGIN = 2.0  # blurs: how far inside a fitted limb the halves are compared (nearer, its misfit is taken for detail)
 FAINT_IN_GAP = 0.15  # of the object's brightness: fainter pieces in a gap that the object encloses are no part of it
 SKY_LEAST = 2e-3  # of the object's brightness: what is fainter in the sky far from the object is taken for sky
@@ -128,6 +130,21 @@ def keep_weight(d: detail_.Detail, k: np.ndarray, strength: float = 0.0, half: b
         cut = d.cut * (1.0 + 0.5 * max(0.0, strength))
         out = out * np.where(k > cut, np.exp(-((k - cut) / (0.3 * cut)) ** 2), 1.0)
     return out.astype(np.float32)
+
+
+def _sun_of(stack: Stack) -> tuple[float, float] | None:
+    """How far from the side the Sun shone on the planet, and from where, for the disk model (`disk.Limb.sun`). None: that is
+    not known (no time, or no planet)."""
+    body = stack.meta.get_value("object")
+    if not stack.time or stack.surface or body not in ("mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"):
+        return None
+    from ..geometry.planet import PlanetView
+    try:
+        view = PlanetView.for_time(body, stack.time, stack.outline)
+    except (ValueError, OverflowError, OSError):  # (a file with an impossible date)
+        return None
+    right, up = (view._to_disk @ view.bv.sun_body)[:2]
+    return math.radians(view.phase_angle), math.atan2(up, right if view.outline.mirrored else -right)
 
 
 def _as_wide(blurs: list[Blur], want: float, mid: int) -> list[Blur]:
@@ -231,7 +248,7 @@ class Finisher:
                 limb = disk.fit_limb(img, outline, base, use=free, sky=sky_at) if free.mean() > 0.6 else None
         else:
             outline = None if surface else disk.find_outline(lum, st.outline)
-            limb = disk.fit_disk(img, outline, base, sky_at) if outline is not None else None
+            limb = disk.fit_disk(img, outline, base, sky_at, _sun_of(st)) if outline is not None else None
         job.step(0.5)
         p["ringed"] = ringed
         p["outline"], p["limb"], p["surface"] = (limb.outline if limb else globe if ringed else outline), limb, surface
@@ -239,6 +256,11 @@ class Finisher:
             sharp = limb.sharp(lum.shape)
             p["model_sharp"], p["model_blur"] = sharp, limb.through(sharp)
             guess = limb.blur.fwhm(min(1, nc - 1))
+            if st.meta.get_value("object") in NO_GROUND:
+                # the telescope's true blur is never quite the model's: a thin line along the limb is left, of which sharpening
+                # would make a second rim. Nothing in the clouds follows the limb so finely, so it is the model's
+                p["model_blur"] += limb.along_limb(img - p["model_blur"], min(3.0 * guess, 0.4 * limb.outline.radius),
+                                                   2.0 * guess, RIND_DEG, RIND_FINE * guess)
         else:
             guess = base.fwhm(min(1, nc - 1))
         # the halves compared inside the lit part, well away from its edge

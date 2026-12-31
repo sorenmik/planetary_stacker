@@ -15,6 +15,7 @@ from planetary_stacker.finish import disk, trial
 from planetary_stacker.finish.blur import Blur, from_telescope
 from planetary_stacker.finish.finish import LIMB_BLUR, Finisher, _away, _lines_beside, _sky_kept
 from planetary_stacker.finish.which import finisher_for
+from planetary_stacker.geometry.planet import PlanetView
 from planetary_stacker.jobs import Job, Stopped
 from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
 
@@ -204,6 +205,68 @@ def test_a_disk_lit_from_the_side_ends_in_the_dark(key, when, most):
     image = f.finish(FinishSettings()).image
     night = cv2.dilate((truth.mean(axis=2) > 0.01).astype(np.uint8), np.ones((9, 9))) == 0
     assert image[night].max() * 255 < 3.0  # no light where there is none
+
+
+@pytest.mark.parametrize("wrong", [{}, {"mirrored": True}, {"turn": 180.0}])
+def test_the_model_is_lit_from_where_the_sun_stood(wrong):
+    """Jupiter seven weeks before opposition: 9 degrees from the side. The side that fades out must not draw the outline in,
+    whatever the stack says of north and of a mirror in the way."""
+    truth, o, stack = _stack()
+    stack = replace(stack, time=datetime(2026, 12, 20, 21, tzinfo=timezone.utc).timestamp())
+    given = replace(o, mirrored=wrong.get("mirrored", o.mirrored), pole_deg=(o.pole_deg + wrong.get("turn", 0.0)) % 360)
+    limb = Finisher(replace(stack, outline=given)).prepared()["limb"]
+    view = PlanetView.for_time("jupiter", stack.time, o)
+    assert limb.sun is not None and math.degrees(limb.sun[0]) == pytest.approx(view.phase_angle, abs=0.01)
+    # the direction as it lies on the picture
+    e1, e2 = disk._axes(limb.outline)
+    x, y = math.cos(limb.sun[1]) * e1 + math.sin(limb.sun[1]) * e2
+    assert math.cos(math.atan2(x, -y) - math.radians(view.sun_deg)) > 0.99
+    assert math.hypot(limb.outline.cx - o.cx, limb.outline.cy - o.cy) < 0.15 and abs(limb.outline.radius - o.radius) < 0.6
+    plain = Finisher(replace(stack, time=None)).prepared()["limb"]
+    assert plain.sun is None and math.hypot(plain.outline.cx - o.cx, plain.outline.cy - o.cy) > 1.0
+
+
+def test_a_recording_with_a_wrong_time_is_not_lit_from_the_side():
+    """At opposition the Sun is right behind us; the file says November, when it shone from 10 degrees beside."""
+    truth, o, stack = _stack(when=(2027, 2, 11))
+    wrong = replace(stack, time=datetime(2026, 11, 20, tzinfo=timezone.utc).timestamp())
+    assert PlanetView.for_time("jupiter", wrong.time, o).phase_angle > 9
+    assert Finisher(wrong).prepared()["limb"].sun is None
+    never = replace(stack, time=1e15)
+    assert Finisher(never).prepared()["limb"].sun is None
+
+
+def _rim_lines(f: Finisher) -> float:
+    """How strong thin lines are along the limb of the sharpened picture, a part of the disk's brightness."""
+    f.linear(FinishSettings())
+    p = f._without_moons(True, True)
+    sh = next(v[1] for v in f._cache.values() if isinstance(v[1], dict) and "sharp" in v[1])
+    rest, limb = (sh["sharp"] - sh["model"]).mean(axis=2) / p["level"], p["limb"]
+    wide = limb.blur.fwhm(1)
+    line = limb.along_limb(rest[..., None], 2.0 * wide, 0.5 * wide, 6.0, 0.8 * wide)
+    return float(np.sqrt((disk.unwrap(line[..., 0], limb.outline, np.arange(-1.5 * wide, 0, 0.5)) ** 2).mean()))
+
+
+def test_a_lopsided_blur_leaves_no_second_rim(monkeypatch):
+    """A telescope that is a little out of collimation throws a part of the light to one side. The model's blur is round: what
+    it leaves over is a thin line along the limb, not a second rim to sharpen. A moon's shadow close to the limb stays."""
+    truth, o, stack = _stack(radius=110, when=(2027, 2, 11))
+    y, x = np.mgrid[0:truth.shape[0], 0:truth.shape[1]]
+    at = o.cx - 0.84 * o.radius, o.cy
+    truth = truth * np.clip(np.hypot(x - at[0], y - at[1]) - 4.0, 0, 1)[..., None].astype(np.float32)
+
+    def thrown(v: np.ndarray) -> np.ndarray:
+        shift = np.array([[1, 0, 4.0], [0, 1, 2.0]], np.float32)
+        return 0.75 * v + 0.25 * cv2.warpAffine(v, shift, v.shape[1::-1], borderMode=cv2.BORDER_REPLICATE)
+    stack = trial.observed(thrown(truth), WINGS, 0.002, outline=o, scale=stack.scale, meta=stack.meta)
+    f = Finisher(stack)
+    lines, x = _rim_lines(f), f.linear(FinishSettings())[0]
+    monkeypatch.setattr("planetary_stacker.finish.finish.NO_GROUND", ())
+    f = Finisher(stack)
+    assert lines < 0.75 * _rim_lines(f)
+    spot = int(round(at[1])), int(round(at[0])) + 1
+    kept, was = (float(v[spot].mean() / v[spot[0], spot[1] + 30].mean()) for v in (x, f.linear(FinishSettings())[0]))
+    assert kept < was + 0.03
 
 
 def test_a_bright_polar_cap_does_not_bend_the_limb():

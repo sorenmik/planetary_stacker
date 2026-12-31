@@ -257,6 +257,21 @@ from the stack. What is left has no step. That is sharpened. Then the disk is pu
 
 Measured, simulated: rings of 5 to 11 % of the disk's brightness shrink to about 1 %.
 
+**The disk is lit from where the Sun stood.** At opposition the Sun shines on Jupiter from right behind us. Two or three months
+earlier or later it shines from up to 11.6° beside us. Then one side of the disk ends sharply and the other fades out within a
+few pixels. A disk drawn the same all the way round does not fit that, and sharpening made a second, dark line inside the edge
+of what was left over. The date of the recording says how far from the side the Sun shone. From which side is read from the
+picture, because the picture may be turned or mirrored. If the picture shows no such light, the date is taken to be wrong, and
+the disk is drawn as at opposition.
+
+No telescope blurs exactly as the program reckons, so a thin line along the edge can still be left. On Jupiter, Uranus and
+Neptune a line that is finer than the blur and follows the edge over 10° and more is not taken for a cloud. It is taken out
+before sharpening. On Mars it stays, as the edge of a dark plain can lie there.
+
+Measured: on Jupiters of six real nights the lines along the edge became 34 to 72 % weaker, and about 70 % where the Sun shone
+from 8° or more beside us. On simulated Jupiters the disk's middle is found to 0.1 pixels instead of 2, and the picture near the
+sunlit edge is a fifth closer to the truth.
+
 A strong edge inside the planet, such as the edge of a polar cap, gets such lines too. They are held back there. But the shadow
 of a moon is no such line: it is a black spot smaller than the blur, and the blur has filled it with light. So a small dark
 spot may become darker than it is in the stack. On a simulated Jupiter the shadows of Io and Europa have 5 % of the brightness
