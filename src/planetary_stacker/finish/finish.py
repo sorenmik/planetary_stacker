@@ -33,7 +33,7 @@ from ..model import FinishSettings, Picture, Stack
 from . import colour as colour_
 from . import detail as detail_
 from . import disk, light, moons as moons_, smear as smear_, trained_noise, wavelets
-from .blur import Blur, freq_grid, from_frames, from_spectrum, from_telescope
+from .blur import FALLS, MOON_FALLS, Blur, freq_grid, from_frames, from_spectrum, from_telescope
 from .together import irfft2, rfft2
 from .together import together as _together
 
@@ -265,7 +265,9 @@ class Finisher:
         job.step(0.8)
         d = p["detail"]
         mid = min(1, nc - 1)
-        spec = from_spectrum(d.freq, d.signal, d.noise, d.modes, base)
+        # (a surface that nothing is said about is the Moon: the Sun is finished in its own way, planets are told by their disk)
+        moon = st.meta.get_value("object") == "moon" or (surface and st.meta.get_value("object") is None)
+        spec = from_spectrum(d.freq, d.signal, d.noise, d.modes, base, slope=MOON_FALLS if moon else FALLS)
         p["blur_spectrum"] = spec
         # Saturn with open rings: the part of the globe's limb that no ring crosses. Not where the recording has the seeing: on
         # the bench that comes closer

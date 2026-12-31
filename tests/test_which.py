@@ -53,7 +53,8 @@ def test_a_line_without_frames_along_the_edge_is_filled_in():
             getattr(st, k)[part] = 0
     pic, usual = pipeline.finish_stack(st, FinishSettings()).image, pipeline.finish_stack(whole, FinishSettings()).image
     for edge in (np.s_[:2, 1:-1], np.s_[1:-40, -1:]):  # (these were black)
-        assert pic[edge].min() > 0.5 * usual[edge].min() and np.abs(pic[edge] - usual[edge]).mean() < 0.1
+        assert pic[edge].min() > 0.5 * usual[edge].min()
+        assert np.abs(pic[edge] - usual[edge]).mean() < 0.8 * usual[edge].std()  # (any other ground would be 1.1 apart)
     assert not pic[71, 71] and not pic[-20:, :20].any()
     tif = pipeline.for_other_programs(st)
     assert tif[:2].min() > 0.2 and tif[:-40, -1].min() > 0.2 and tif[71, 71] < 0.02

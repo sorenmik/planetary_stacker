@@ -165,6 +165,33 @@ def test_blur_from_the_detail_alone():
     assert found is not None and found.fwhm() == pytest.approx(5.0, rel=0.3)
 
 
+def test_the_moons_fine_detail_is_not_taken_for_a_narrow_blur():
+    """The Moon has more fine detail than a planet. Taken for a planet, a recording of it that does not say how good the seeing
+    was got too little blur, and a picture that was too soft."""
+    from planetary_stacker.finish.blur import MOON_FALLS
+    rng = np.random.default_rng(5)
+    k = np.maximum(freq_grid((400, 420)), 1 / 400)
+    ground = np.fft.irfft2(np.fft.rfft2(rng.standard_normal((400, 420))) * k ** (-MOON_FALLS / 2), s=(400, 420))
+    truth = np.clip(0.35 + 0.08 * ground / ground.std(), 0.0, None).astype(np.float32)
+
+    def finished(name):
+        meta = Meta()
+        if name:
+            meta.put("object", name, "typed in")
+        stack = trial.observed(truth, Blur(4.0, 2.0), noise=0.001, meta=meta)
+        stack.surface = True
+        f = Finisher(stack)
+        off = f.linear(FinishSettings())[0].reshape(truth.shape)[40:-40, 40:-40]
+        true = truth[40:-40, 40:-40]
+        fine = [v - cv2.GaussianBlur(v, (0, 0), 2.0) for v in (off, true)]
+        return f.prepared()["blurs"][0].fwhm(), float((fine[0] * fine[1]).sum() / (fine[1] ** 2).sum())
+
+    moon, unnamed, planet = finished("moon"), finished(None), finished("jupiter")
+    assert moon[0] == pytest.approx(4.0, rel=0.1) and unnamed == moon
+    assert planet[0] < 0.92 * moon[0]
+    assert moon[1] > planet[1] + 0.05  # and more of the true fine contrast is there
+
+
 # ---------------------------------------------------------------- the whole
 def test_auto_brings_the_picture_closer_to_the_truth_at_every_size(jupiter):
     truth, outline, stack, f = jupiter

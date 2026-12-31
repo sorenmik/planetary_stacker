@@ -20,6 +20,11 @@ import numpy as np
 
 WAVELENGTH_UM = {"R": 0.62, "G": 0.53, "B": 0.46, "L": 0.55, "IR": 0.80, "CH4": 0.889, "Ha": 0.656, "UV": 0.36}
 ARCSEC = math.pi / 180 / 3600
+# How fast the power of the real detail falls with its fineness, k ** -this: of a planet's clouds and ground, and of the Moon,
+# whose craters and shadows have more fine detail. (NASA's maps of the Moon give 2.2 to 3.3 from place to place and light to
+# light; seven stacks of the Moon gave 2.4 when blur and fall were searched together. With less than 2.4, simulated Moons come
+# still nearer to the truth, but in real ones the shadows next to bright ground become darker than black)
+FALLS, MOON_FALLS = 3.0, 2.4
 
 
 def freq_grid(shape: tuple[int, int]) -> np.ndarray:
@@ -241,14 +246,14 @@ def nelder_mead(f, x0: list[float], step: list[float], iters: int = 200, tol: fl
 
 
 def from_spectrum(freq: np.ndarray, signal: np.ndarray, noise: np.ndarray, modes: np.ndarray, base: Blur,
-                  slope: float = 3.0, sure: float = 30.0) -> Blur | None:
+                  slope: float = FALLS, sure: float = 30.0) -> Blur | None:
     """The air's part of the blur from how fast the real detail (what both halves show) fades towards small sizes.
 
     Pictures of surfaces and cloud bands have a power that falls about as k ** -slope (slope near 3: Ruderman 1994 for natural
-    scenes); what falls faster than that is taken to be the blur. Rough (it rests on the assumed slope), so it is the last
-    resort where there is no limb, and a check on the limb's answer where there is one. Only sizes where the signal is `sure`
-    times above the noise are used: what two halves share falsely (see detail.Detail.trust) is weak and does not count there.
-    None when too few sizes carry that much detail."""
+    scenes; the Moon's is MOON_FALLS); what falls faster than that is taken to be the blur. Rough (it rests on the assumed
+    slope), so it is the last resort where there is no limb, and a check on the limb's answer where there is one. Only sizes
+    where the signal is `sure` times above the noise are used: what two halves share falsely (see detail.Detail.trust) is weak
+    and does not count there. None when too few sizes carry that much detail."""
     # how sure each size is, 0..1 without a step, and only up to the first size without real detail
     snr = np.maximum(signal, 0).astype(np.float64) / np.maximum(noise, 1e-30)
     t = np.clip(np.log(np.maximum(snr, 1e-9) / (0.5 * sure)) / math.log(4.0), 0.0, 1.0) * (freq > 0.01)

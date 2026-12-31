@@ -207,6 +207,12 @@ how fast the detail fades towards the fine sizes. When it is read from the edge,
 than the edge says. On 21 simulated recordings of Jupiter and Mars that came nearer to the truth: by 1.1 points of 100 on
 average and by 2.8 at best. Three of them lost something, 0.6 points at most.
 
+A piece of the Moon has no such edge. When the recording says how good the seeing was, the program uses that. Planetary Imager
+writes it down when it has measured it. Otherwise only the fading of the detail is left, and then the program has to know how
+fast the detail would fade without any blur. The Moon, with its craters and shadows, has more fine detail than a planet. When
+it was taken for a planet, its pictures came out too soft. Measured on two simulated recordings without the seeing: 57.7 and
+62.0 points of 100 before, 67.6 and 73.6 now. With the seeing they get 83. So for the Moon it is worth measuring the seeing.
+
 Thin cloud, haze, dew and dust do something else: they spread a part of the light far around the planet, as a glow. The glow
 is wide and weak, the blur narrow. So the edge is fitted twice, once with the blur alone and once with a glow beside it. How
 much glow there is, is read from the light outside the edge, beyond the reach of the blur. Where there is glow and the fit
