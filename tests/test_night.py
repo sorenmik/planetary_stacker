@@ -622,7 +622,7 @@ def test_the_test_recordings():
     assert len(s.items) == 8 and 60 < s.interval_s < 63 and {i.object for i in s.items} == {"jupiter"}
     assert len(n.sequences) == 1 and not n.filter_sets and not n.mosaics and not n.calibration
     of = {i.name: i for i in n.recordings}
-    borodog = [i for k, i in of.items() if "borodog" in k and i.path.suffix == ".ser"]
+    borodog = [i for k, i in of.items() if "borodog" in k and i.path.suffix == ".ser" and i.object == "jupiter"]
     assert len(borodog) == 2 and all(kinds(i) == {TIMES} for i in borodog)
     unnamed = {i.path.name for i in n.recordings if i.object is None}  # nothing in these says what they show (it is the Moon)
     assert unnamed <= {"8bit_mono.ser", "16bit_mono.ser"}

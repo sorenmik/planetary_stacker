@@ -407,11 +407,26 @@ to the numbers of his:
 | How much the colours differ (Lab) | 4.4 to 6.0 | 4.0 | 6.1 |
 | Contrast of the belts (7 to 14 % of the radius) | 2.7 to 3.4 | 2.4 | 3.0 |
 
-The same gamma fits Saturn and the Moon. Mars gets 1.0 and no stronger colours, or its dark plains turn blue. The Moon's average is grey, as
-in 25 of his 29 pictures of 2026. The colours of the Sun in H-alpha follow three of his of July 2026. What is not copied: his sky beside
-the Sun is dark red, ours black, as the program takes the scattered light away. The bench sees no difference in the look (within 0.6 points on
-13 simulated recordings), but for Saturn, where more local contrast shifts the rings against the globe and costs 2 points: it stays at 0.2.
-*Ask the AI* was taught with the old look. With the new one it still wins, but less on Saturn and Mars.
+The same gamma fits Saturn and the Moon. The Moon's average is grey, as in 25 of his 29 pictures of 2026. The colours of the Sun in H-alpha
+follow three of his of July 2026. What is not copied: his sky beside the Sun is dark red, ours black, as the program takes the scattered
+light away. The bench sees no difference in the look (within 0.6 points on 13 simulated recordings), but for Saturn, where more local contrast
+shifts the rings against the globe and costs 2 points: it stays at 0.2.
+
+**Mars** has a gamma of 0.8, and its colours are made stronger around grey: around its average the dark plains turn blue and the deserts stay
+pale. It is also the only planet with something white on it. A balance that gives the known average at a low gamma turns a white polar cap
+strongly blue (Lab b -24 to -48). So the balance is made for a gamma nearer to the screen's (`BETWEEN`), and the colours are weakened until the
+average is right again (`eased`). Measured on a recording of 10 December 2022 (11 inch, 9 minutes) against his picture of the same side ten
+days before, turned onto it as a sphere:
+
+| Detail of | 0.4″ | 0.8″ | 1.6″ |
+|---|---|---|---|
+| Alike (correlation), our automatic picture from 40 % of the frames | 0.62 | 0.81 | 0.84 |
+| The same from 67 % of the frames | 0.62 | 0.81 | 0.84 |
+| The picture sharpened by hand that came with the recording | 0.56 | 0.77 | 0.80 |
+
+So the fine detail is real, the automatic sharpness is right (0.4 more changes these numbers by 0.02 at most), and more frames bring nothing.
+
+*Ask the AI* was taught with the old look. With the new one it still wins, but less on Saturn, and on Mars nothing that is sure.
 
 `Finisher` keeps the result of every step and repeats only what a changed setting needs. That is what makes the sliders live.
 
@@ -710,7 +725,7 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | | What is missing |
 |---|---|
 | **Comparison with other programs** | The bench can score their results (`bench others`) and `geometry/compare.py` prepares one with WinJUPOS. Somebody has to run them by hand |
-| **More real recordings** | Mono through R, G and B filters, mosaics with the imager's list, a modern Mars, a dated Saturn, planets low in the sky. These parts were tried on simulated recordings only |
+| **More real recordings** | Mono through R, G and B filters, mosaics with the imager's list, Mars with a large polar cap, a dated Saturn, planets low in the sky. These parts were tried on simulated recordings only |
 | **The graphics card elsewhere** | Tried on one AMD chip. NVIDIA, Intel, Linux and the Raspberry Pi are open. So is measuring the frames on the card |
 | **Row and column noise** | Not found in the recording itself, so stripes need a flat |
 | **Enlarging** | Never chosen by itself. The *Stack* tab only tells when it is worth a try |

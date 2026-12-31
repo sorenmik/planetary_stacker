@@ -11,6 +11,7 @@ from planetary_stacker.finish import colour, detail, disk, light, trial, wavelet
 from planetary_stacker.finish.blur import Blur, aperture_otf, freq_grid, from_spectrum
 from planetary_stacker.finish.finish import (DOUBT, DOUBT_ROUGH, NOISE_BY_LAYER, Finisher, _colour_by_layer, doubt_of, finish,
                                               keep_weight)
+from planetary_stacker.finish.recipe import built_in
 from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
 
 TRUE_BLUR = Blur(3.0, 5 / 3, (0.30, 0.35, 0.40), 0.3)  # a telescope with a secondary mirror, and some seeing
@@ -371,6 +372,25 @@ def test_stronger_colours_keep_the_average_and_the_brightness():
     # a planet without coloured detail: the slider still does something
     assert colour.average(means, [1.0, 1.0, 1.0], "uranus") is None and colour.average(means, None, "jupiter") is None
     assert colour.average([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], "jupiter") is None
+
+
+
+def test_a_polar_cap_on_mars_stays_white_and_the_desert_gets_its_colour(monkeypatch):
+    # the balance made for a low gamma turned everything white on Mars blue: caps, clouds
+    known, gamma = np.array(colour.disk_colour("mars")), built_in("mars").finish.gamma
+
+    def seen() -> tuple[np.ndarray, float]:  # the desert's colour as the eye gets it, and how blue a white cap is (1: white)
+        bal = np.array(colour.balance(known, "mars", gamma=gamma)[0])
+        both = np.array([[known, [1.6, 1.6, 1.6]]]) * bal
+        both = colour.saturate(both, colour.eased("mars", gamma), colour.average(known, bal, "mars"))
+        desert, cap = both[0] ** (colour.SCREEN / gamma)
+        return desert / desert[1], cap[2] / cap[0]
+    desert, blue = seen()
+    assert np.allclose(desert, known, rtol=0.06) and blue < 2
+    monkeypatch.setattr(colour, "BETWEEN", 1.0)
+    desert, before = seen()
+    assert np.allclose(desert, known, rtol=0.01) and before > 3.5
+    assert colour.eased("jupiter", 0.9) == colour.eased(None, 0.9) == 1.0
 
 
 def test_light_that_glows_out_on_one_side_does_not_move_a_colour(jupiter):

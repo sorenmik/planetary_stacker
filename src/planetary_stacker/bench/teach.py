@@ -251,9 +251,11 @@ class Aim:
         img = truth.image
         if img.ndim == 3:
             means = np.array([float(img[..., c][truth.on].sum()) for c in range(3)])
-            bal = colour.balance(means, truth.key, gamma=light.gamma_of(look.gamma, truth.outline is None))[0]
+            gamma = light.gamma_of(look.gamma, truth.outline is None)
+            bal = colour.balance(means, truth.key, gamma=gamma)[0]
             img = np.maximum(img * np.array(bal, np.float32), 0)
-            img = colour.saturate(img.astype(np.float32), float(look.saturation), colour.average(means, bal, truth.key))
+            img = colour.saturate(img.astype(np.float32), float(look.saturation) * colour.eased(truth.key, gamma),
+                                  colour.average(means, bal, truth.key))
         self.flat = img.ndim == 2
         white = light.white_level(img, truth.on)
         gamma = light.gamma_of(look.gamma, truth.outline is None)

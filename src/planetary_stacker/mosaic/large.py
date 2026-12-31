@@ -325,11 +325,12 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
     job.step(0.87, "Light")
     lift = float(s.black) - float(black.mean()) if s.black is not None else 0.0
     stays = colour_.average(means, used.balance, stack.meta.get_value("object")) if nc == 3 else None
+    amount = float(s.saturation) * colour_.eased(stack.meta.get_value("object"), gamma)
 
     def coloured(v: np.ndarray) -> np.ndarray:
         # (the order of Finisher.finish: black, the colours, and only then what is white)
         v = np.asarray(v, np.float32) - np.float32(lift)
-        return colour_.saturate(v, float(s.saturation), stays) if v.ndim == 3 else v
+        return colour_.saturate(v, amount, stays) if v.ndim == 3 else v
 
     white = float(s.white) if s.white else _white(out, level - lift, light, coloured)
 

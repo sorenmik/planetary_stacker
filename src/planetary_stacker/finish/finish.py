@@ -739,12 +739,13 @@ class Finisher:
         if s.even_limb > 0 and limb is not None:
             dark = np.dstack([limb.darkening(lit.shape, c) for c in range(p["nc"])])
             x = x / np.power(dark if x.ndim == 3 else dark[..., 0], float(s.even_limb))
+        gamma, amount = light.gamma_of(s.gamma, p["surface"]), float(s.saturation)
         if x.ndim == 3:
-            stays = colour_.average(p["means"], used.balance, self.stack.meta.get_value("object"))
-            x = colour_.saturate(x, float(s.saturation), stays)
-        key = (key, s.black, s.even_limb, s.saturation)
+            body = self.stack.meta.get_value("object")
+            amount *= colour_.eased(body, gamma)
+            x = colour_.saturate(x, amount, colour_.average(p["means"], used.balance, body))
+        key = (key, s.black, s.even_limb, amount)
         white = float(s.white) if s.white else self._step("white", key, lambda: light.white_level(x, lit))
-        gamma = light.gamma_of(s.gamma, p["surface"])
         screen = light.tone(x, white, gamma)
         if s.local_contrast > 0:
             size = p["outline"].radius if p["outline"] is not None else 0.25 * min(lit.shape)

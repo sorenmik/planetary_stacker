@@ -18,9 +18,9 @@ between minor versions. The program shows its version in the window title, write
   opened and finished again.
 - **A new look for every target**, measured on the pictures of one of the best planetary photographers. The middle tones are darker,
   the planet's edge fades into the sky, and the belts have clearer colours and more contrast. Saturn's globe is warmer and its rings
-  are grey. The Moon is grey and no longer brown, with deep shadows. The Sun in H-alpha goes from deep orange to cream, and its edge
-  is darker. To get the old look of Jupiter back, set **Gamma** 1.35, **Saturation** 1.3 and **Local contrast** 0.3. Your own
-  recipes do not change.
+  are grey. Mars has orange deserts and dark plains, and its polar caps and clouds are no longer blue. The Moon is grey and no longer
+  brown, with deep shadows. The Sun in H-alpha goes from deep orange to cream, and its edge is darker. To get the old look of Jupiter
+  back, set **Gamma** 1.35, **Saturation** 1.3 and **Local contrast** 0.3. Your own recipes do not change.
 - **Sharper by itself.** The automatic sharpening threw away fine detail that is really in the recording, because it took it for a
   pattern of the camera. On a real Jupiter it now shows detail down to 0.53″ instead of 0.62″. When you moved **Sharpness** to the
   right to make up for this, try 0 again.

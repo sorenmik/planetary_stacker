@@ -10,7 +10,7 @@ and a wrong white balance in the capture program all drop out, since only the ra
 Planets are finished with less, for more contrast, and that makes every colour stronger: Jupiter's faint yellow came out twice
 as strong as it is. So the ratio aimed at is the one that gives the known colour after the gamma of the picture (`on_screen`).
 And colours made stronger are made so around the planet's average colour (`average`), not around grey: the belts and the spots
-stand out more, the planet as a whole keeps its colour.
+stand out more, the planet as a whole keeps its colour. (Not on Mars and the planets without coloured detail: `WHOLE_DISK`.)
 
 **Where the numbers come from** (blue about 460 nm, green 530 nm, red 620 nm, each as a band of some 50 nm):
 
@@ -50,8 +50,14 @@ DISK_COLOUR: dict[str, tuple[float, float, float]] = {
 }
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)  # how bright red, green and blue look (Rec. 709, linear light)
 SCREEN = 2.2  # the gamma of a picture that a screen shows as it is
-# hardly any coloured detail: stronger colours can only mean the colour of the whole disk
-ONE_COLOUR = ("mercury", "venus", "uranus", "neptune")
+# Stronger colours mean the colour of the whole disk here: these have hardly any coloured detail. And Mars: around its
+# average, the dark plains would turn blue and the deserts stay pale
+WHOLE_DISK = ("mercury", "venus", "uranus", "neptune", "mars")
+# There are white things on it, polar caps and clouds. A balance made for the gamma of the picture turns them blue, the balance
+# of sunlight keeps them white, but thin clouds brownish. So it gets one in between (`_aimed`), and its colours are made weaker
+# instead (`eased`)
+WITH_WHITE = ("mars",)
+BETWEEN = 0.35  # 0: as in sunlight, 1: as for the gamma of the picture. Measured on a real Mars, see section 7 of the design
 
 
 def disk_colour(obj: str | None) -> tuple[float, float, float] | None:
@@ -63,18 +69,34 @@ def on_screen(ratio: tuple[float, float, float], gamma: float) -> tuple[float, .
     return tuple(float(v) ** (gamma / SCREEN) for v in ratio)
 
 
+def _aimed(obj: str | None, gamma: float) -> float:
+    """The gamma that the balance is made for."""
+    return SCREEN * (gamma / SCREEN) ** BETWEEN if (obj or "").strip().lower() in WITH_WHITE else gamma
+
+
+def eased(obj: str | None, gamma: float) -> float:
+    """What a saturation is multiplied by, so that 1 gives the known colour on the screen: for an object of WITH_WHITE less than
+    1 with a low gamma, for all others 1."""
+    target = disk_colour(obj)
+    if target is None or _aimed(obj, gamma) == gamma:
+        return 1.0
+    given, shown = (np.array(v) / float(np.dot(v, LUMA)) - 1.0 for v in (on_screen(target, _aimed(obj, gamma)),
+                                                                        on_screen(target, gamma)))
+    return float(np.dot(given, shown) / np.dot(given, given))
+
+
 def balance(means: np.ndarray, obj: str | None, noise: np.ndarray | float = 0.0,
             gamma: float = SCREEN) -> tuple[list[float], str]:
     """Factors for red, green and blue that give the object's light (means: its red, green, blue added up over the lit part,
     sky taken out) the object's known colour; and where the aim came from. The brightness stays about the same.
-    gamma: of the picture that is made with them, see `on_screen`.
+    gamma: of the picture that is made with them, see `on_screen`; not for an object of WITH_WHITE, see `eased`.
     An unknown object: the average becomes grey ("grey world"), the best guess without knowledge.
     noise: what the noise of a pixel would add up to in the same way. A colour that is far weaker than the others and has less
     light than noise (a red filter before a colour camera) is left as it is: made as bright as it should be, only its noise
     would be seen, all over the sky too."""
     target = disk_colour(obj)
     source = "the object's known colour" if target else "the average is taken as grey"
-    t = np.array(on_screen(target or (1.0, 1.0, 1.0), gamma), np.float64)
+    t = np.array(on_screen(target or (1.0, 1.0, 1.0), _aimed(obj, gamma)), np.float64)
     m = np.asarray(means, np.float64)
     lost = (m <= noise) & (m < 0.1 * m.max())
     m = np.where(lost, 0.0, np.maximum(m, 1e-12))
@@ -85,8 +107,8 @@ def balance(means: np.ndarray, obj: str | None, noise: np.ndarray | float = 0.0,
 
 def average(means: np.ndarray, factors: list[float] | None, obj: str | None) -> np.ndarray | None:
     """The average colour of the balanced object, with brightness 1: what `saturate` leaves as it is. means: as for `balance`;
-    factors: the balance used. None: grey, for an object without coloured detail and one without light."""
-    if factors is None or (obj or "").strip().lower() in ONE_COLOUR:
+    factors: the balance used. None: grey, for the objects in WHOLE_DISK and one without light."""
+    if factors is None or (obj or "").strip().lower() in WHOLE_DISK:
         return None
     c = np.maximum(np.asarray(means, np.float64) * np.asarray(factors, np.float64), 0.0)
     lum = float(np.dot(c, LUMA))
