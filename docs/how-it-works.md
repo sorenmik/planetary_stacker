@@ -265,6 +265,11 @@ Nothing on a planet is white, so "make the white white" does not work. But the c
 measurements. The program sets red, green and blue so that the whole disk has this colour, as seen in sunlight. That is good to
 a few per cent. Your taste may differ, and **By hand** is there for it.
 
+What counts is the colour on the screen. Planets are finished with a lower gamma than a screen expects, as that gives more
+contrast, but it also makes every colour stronger. The program reckons with that. A **Saturation** above 1 makes the belts and
+spots differ more in colour, and the average colour of the planet stays. Mercury, Venus, Uranus and Neptune have hardly any
+coloured detail, so there the whole disk gets the stronger colour.
+
 The air also spreads the colours: blue stands a little higher than red. The three colours are laid on each other by the planet's
 edge and by the detail they show. The edge alone can be wrong: light that spreads to one side in one colour moves the edge, but
 not the clouds. Inside each colour the spread is a small blur in one direction. With a colour camera the program takes out a part

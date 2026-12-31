@@ -384,7 +384,10 @@ The steps of `Finisher`:
    The fitted disk is taken out before and put back with a clean edge, so no ring can grow there.
 5. **Take out the noise** that is left, layer by layer, colour noise more firmly than brightness noise.
 6. **Put the moons back**, each finished as a disk of its known size with the measured brightness and colour.
-7. **Colour and light**: the balance from the planet's known colour, then black, white, middle tones and local contrast.
+7. **Colour and light**: the balance from the planet's known colour, then black, white, middle tones and local contrast. The
+   balance aims at the known colour as a screen shows it after the picture's gamma (`colour.on_screen`), and stronger colours are
+   made around the planet's average colour, not around grey (`colour.average`). Before, Jupiter came out twice as yellow as it is
+   (Lab b 11 for 4.7). The bench could not see that: it fits gamma and each colour's brightness before it compares.
 
 `Finisher` keeps the result of every step and repeats only what a changed setting needs. That is what makes the sliders live.
 

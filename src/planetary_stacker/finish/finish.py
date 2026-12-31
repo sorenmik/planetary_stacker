@@ -621,7 +621,8 @@ class Finisher:
             if s.balance is not None:
                 bal, bal_from = [float(v) for v in s.balance], "typed in"
             else:
-                bal, bal_from = colour_.balance(p["means"], self.stack.meta.get_value("object"), p["means_noise"])
+                bal, bal_from = colour_.balance(p["means"], self.stack.meta.get_value("object"), p["means_noise"],
+                                                light.gamma_of(s.gamma, p["surface"]))
         else:
             bal, bal_from = [1.0], "one colour"
         balv = np.array(bal, np.float32)
@@ -729,10 +730,12 @@ class Finisher:
         if s.even_limb > 0 and limb is not None:
             dark = np.dstack([limb.darkening(lit.shape, c) for c in range(p["nc"])])
             x = x / np.power(dark if x.ndim == 3 else dark[..., 0], float(s.even_limb))
-        x = colour_.saturate(x, float(s.saturation)) if x.ndim == 3 else x
+        if x.ndim == 3:
+            stays = colour_.average(p["means"], used.balance, self.stack.meta.get_value("object"))
+            x = colour_.saturate(x, float(s.saturation), stays)
         key = (key, s.black, s.even_limb, s.saturation)
         white = float(s.white) if s.white else self._step("white", key, lambda: light.white_level(x, lit))
-        gamma = float(s.gamma) if s.gamma else (light.GAMMA_SURFACE if p["surface"] else light.GAMMA)
+        gamma = light.gamma_of(s.gamma, p["surface"])
         screen = light.tone(x, white, gamma)
         if s.local_contrast > 0:
             size = p["outline"].radius if p["outline"] is not None else 0.25 * min(lit.shape)

@@ -49,7 +49,9 @@ class ColourTab(Tab):
         c.add(self.smear_note)
 
         c = self.card("Saturation")
-        self.saturation = Slider(0, 2.5, 1, "Left end: grey. In the middle: as they were recorded.", 0.01)
+        self.saturation = Slider(0, 2.5, 1, "Left end: grey. 1: as they were recorded. Above 1 belts and spots get stronger "
+                                            "colours, and the planet's average colour stays as the white balance sets it.",
+                                 0.01)
         self.saturation.moved.connect(lambda x: self.session.change("Saturation",
                                                                     finish={"saturation": round(x, 2)}))
         c.add(note("Grey"), self.saturation, note("Strong"), self.saturation.number(), stretch=(0, 1, 0, 0))

@@ -53,6 +53,11 @@ def white_level(img: np.ndarray, lit: np.ndarray, headroom: float = 0.92) -> flo
     return max(float(np.percentile(vals, 99.97)), 1e-9) / headroom
 
 
+def gamma_of(asked: float | None, surface: bool) -> float:
+    """The gamma of the picture: the one asked for, or the usual one."""
+    return float(asked) if asked else (GAMMA_SURFACE if surface else GAMMA)
+
+
 def tone(img: np.ndarray, white: float, gamma: float) -> np.ndarray:
     """Linear light to screen values 0..1."""
     # (as one colour: OpenCV would take a plain number for the first colour only)

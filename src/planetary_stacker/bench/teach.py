@@ -251,11 +251,12 @@ class Aim:
         img = truth.image
         if img.ndim == 3:
             means = np.array([float(img[..., c][truth.on].sum()) for c in range(3)])
-            img = np.maximum(img * np.array(colour.balance(means, truth.key)[0], np.float32), 0)
-            img = colour.saturate(img.astype(np.float32), float(look.saturation))
+            bal = colour.balance(means, truth.key, gamma=light.gamma_of(look.gamma, truth.outline is None))[0]
+            img = np.maximum(img * np.array(bal, np.float32), 0)
+            img = colour.saturate(img.astype(np.float32), float(look.saturation), colour.average(means, bal, truth.key))
         self.flat = img.ndim == 2
         white = light.white_level(img, truth.on)
-        gamma = float(look.gamma or (light.GAMMA_SURFACE if truth.outline is None else light.GAMMA))
+        gamma = light.gamma_of(look.gamma, truth.outline is None)
         screen = light.tone(img, white, gamma)
         if look.local_contrast > 0:
             size = truth.outline.radius if truth.outline is not None else 0.25 * min(truth.on.shape)

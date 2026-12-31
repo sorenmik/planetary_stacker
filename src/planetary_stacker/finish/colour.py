@@ -6,6 +6,12 @@ is its reflectivity (geometric albedo) at those wavelengths, for a camera that s
 that the light added up over the disk has that ratio. The camera's own colour response, the air's reddening near the horizon
 and a wrong white balance in the capture program all drop out, since only the ratio counts.
 
+**As the screen shows it.** A screen shows light as it is when the picture was made with a gamma of about 2.2 (`SCREEN`).
+Planets are finished with less, for more contrast, and that makes every colour stronger: Jupiter's faint yellow came out twice
+as strong as it is. So the ratio aimed at is the one that gives the known colour after the gamma of the picture (`on_screen`).
+And colours made stronger are made so around the planet's average colour (`average`), not around grey: the belts and the spots
+stand out more, the planet as a whole keeps its colour.
+
 **Where the numbers come from** (blue about 460 nm, green 530 nm, red 620 nm, each as a band of some 50 nm):
 
 * Jupiter, Saturn (the globe), Uranus, Neptune: Karkoschka (1998, Icarus 133, 134), "Methane, ammonia, and temperature
@@ -44,22 +50,32 @@ DISK_COLOUR: dict[str, tuple[float, float, float]] = {
     "sun": (1.0, 1.0, 1.0),
 }
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)  # how bright red, green and blue look (Rec. 709, linear light)
+SCREEN = 2.2  # the gamma of a picture that a screen shows as it is
+# hardly any coloured detail: stronger colours can only mean the colour of the whole disk
+ONE_COLOUR = ("mercury", "venus", "uranus", "neptune")
 
 
 def disk_colour(obj: str | None) -> tuple[float, float, float] | None:
     return DISK_COLOUR.get((obj or "").strip().lower())
 
 
-def balance(means: np.ndarray, obj: str | None, noise: np.ndarray | float = 0.0) -> tuple[list[float], str]:
+def on_screen(ratio: tuple[float, float, float], gamma: float) -> tuple[float, ...]:
+    """The red : green : blue in linear light that looks like `ratio` once the picture is made with this gamma."""
+    return tuple(float(v) ** (gamma / SCREEN) for v in ratio)
+
+
+def balance(means: np.ndarray, obj: str | None, noise: np.ndarray | float = 0.0,
+            gamma: float = SCREEN) -> tuple[list[float], str]:
     """Factors for red, green and blue that give the object's light (means: its red, green, blue added up over the lit part,
     sky taken out) the object's known colour; and where the aim came from. The brightness stays about the same.
+    gamma: of the picture that is made with them, see `on_screen`.
     An unknown object: the average becomes grey ("grey world"), the best guess without knowledge.
     noise: what the noise of a pixel would add up to in the same way. A colour that is far weaker than the others and has less
     light than noise (a red filter before a colour camera) is left as it is: made as bright as it should be, only its noise
     would be seen, all over the sky too."""
     target = disk_colour(obj)
     source = "the object's known colour" if target else "the average is taken as grey"
-    t = np.array(target or (1.0, 1.0, 1.0), np.float64)
+    t = np.array(on_screen(target or (1.0, 1.0, 1.0), gamma), np.float64)
     m = np.asarray(means, np.float64)
     lost = (m <= noise) & (m < 0.1 * m.max())
     m = np.where(lost, 0.0, np.maximum(m, 1e-12))
@@ -68,15 +84,27 @@ def balance(means: np.ndarray, obj: str | None, noise: np.ndarray | float = 0.0)
     return [float(v) for v in np.where(lost, 1.0, f)], source + ("; a colour without light is left as it is" if lost.any() else "")
 
 
-def saturate(img: np.ndarray, amount: float) -> np.ndarray:
-    """Colours stronger (above 1) or weaker (0: grey), the brightness kept. Linear light in and out."""
+def average(means: np.ndarray, factors: list[float] | None, obj: str | None) -> np.ndarray | None:
+    """The average colour of the balanced object, with brightness 1: what `saturate` leaves as it is. means: as for `balance`;
+    factors: the balance used. None: grey, for an object without coloured detail and one without light."""
+    if factors is None or (obj or "").strip().lower() in ONE_COLOUR:
+        return None
+    c = np.maximum(np.asarray(means, np.float64) * np.asarray(factors, np.float64), 0.0)
+    lum = float(np.dot(c, LUMA))
+    return c / lum if lum > 0 else None
+
+
+def saturate(img: np.ndarray, amount: float, around: np.ndarray | None = None) -> np.ndarray:
+    """Colours stronger (above 1) or weaker (0: grey), the brightness kept. Linear light in and out.
+    around: the colour that stays when the others get stronger (`average`); None: grey."""
     if img.ndim == 2 or abs(amount - 1.0) < 1e-6:
         return img
+    stays = np.ones(3) if around is None or amount < 1.0 else np.asarray(around, np.float64)
     if img.dtype != np.float32:
-        lum = (img @ LUMA)[..., None]
+        lum = (img @ LUMA)[..., None] * stays
         return np.maximum(lum + amount * (img - lum), 0.0)
-    # each colour: amount * itself + (1 - amount) * the brightness
-    m = (amount * np.eye(3) + (1.0 - amount) * np.asarray(LUMA, np.float64)[None, :]).astype(np.float32)
+    # each colour: amount * itself + (1 - amount) * what a place of this brightness has in the colour that stays
+    m = (amount * np.eye(3) + (1.0 - amount) * stays[:, None] * np.asarray(LUMA, np.float64)[None, :]).astype(np.float32)
     return cv2.max(cv2.transform(img, m), 0.0)
 
 

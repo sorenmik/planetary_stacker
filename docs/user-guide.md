@@ -334,7 +334,8 @@ warns when a version shows more than the frames contain.
   **Green** and **Blue**. **Align red and blue to green** takes away a red rim on one side and a blue one on the other.
   **Correct dispersion within each colour** sharpens what the air has spread inside each colour, low in the sky. The line
   below says how much that is in blue.
-* **Saturation**: how strong the colours are, from grey to strong.
+* **Saturation**: how strong the colours are, from grey to strong. Above 1 the belts and spots get stronger colours, and the
+  planet's average colour stays as the white balance sets it. To change that one, set **White balance** to **By hand**.
 * **Levels**: **Black point** and **White point** say what becomes black and white. **Gamma** makes the dark parts brighter
   without burning out the bright ones. By itself the program takes the sky for black, or a shadow on the Moon. A plain in full
   sunlight has neither, and is left as bright as it is. If it looks flat, as it does in haze, raise **Black point** a little.

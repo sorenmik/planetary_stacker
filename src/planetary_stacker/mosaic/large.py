@@ -158,12 +158,14 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
     cut = replace(stack, image=filled(stack.image[piece], here), half_a=filled(stack.half_a[piece], here),
                   half_b=filled(stack.half_b[piece], here),
                   weight=np.where(here, stack.weight[piece], 0).astype(np.float32), outline=None)
-    if nc == 3 and s.balance is None:
+    gamma = light.gamma_of(s.gamma, bool(stack.surface) or sky is None)  # (as Finisher.prepared tells a surface)
+    if nc == 3:
         bright = disk.lit_mask((whole - black).mean(axis=2))[0]
         means = np.array([float((whole[..., c] - black[c])[bright].sum()) for c in range(nc)])
-        noise = 0.5 * (cut.half_a - cut.half_b)[here].std(axis=0) * bright.sum()
-        bal, bal_from = colour_.balance(means, stack.meta.get_value("object"), noise)
-        asked = replace(s, balance=bal)
+        if s.balance is None:
+            noise = 0.5 * (cut.half_a - cut.half_b)[here].std(axis=0) * bright.sum()
+            bal, bal_from = colour_.balance(means, stack.meta.get_value("object"), noise, gamma)
+            asked = replace(s, balance=bal)
     one = f_.Finisher(cut)
     _, used, info = one.linear(asked, job.part(0.0, 0.1))
     if bal_from is not None:
@@ -322,14 +324,14 @@ def finish_large(stack: Stack, settings: FinishSettings | None = None, job: Job 
                 out[ya:yb, xa:xb] += v[..., 0] * m if nc == 1 else v * m[..., None]
     job.step(0.87, "Light")
     lift = float(s.black) - float(black.mean()) if s.black is not None else 0.0
+    stays = colour_.average(means, used.balance, stack.meta.get_value("object")) if nc == 3 else None
 
     def coloured(v: np.ndarray) -> np.ndarray:
         # (the order of Finisher.finish: black, the colours, and only then what is white)
         v = np.asarray(v, np.float32) - np.float32(lift)
-        return colour_.saturate(v, float(s.saturation)) if v.ndim == 3 else v
+        return colour_.saturate(v, float(s.saturation), stays) if v.ndim == 3 else v
 
     white = float(s.white) if s.white else _white(out, level - lift, light, coloured)
-    gamma = float(s.gamma) if s.gamma else light.GAMMA_SURFACE if p["surface"] else light.GAMMA
 
     def toned(v: np.ndarray) -> np.ndarray:
         return light.tone(coloured(v), white, gamma)

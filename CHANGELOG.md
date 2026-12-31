@@ -13,6 +13,9 @@ between minor versions. The program shows its version in the window title, write
 - **Is the telescope in collimation?** *Check the collimation…* in the menu behind ⚙ measures it on a recording of a star out of focus, a
   star in focus, or a planet with a small moon beside it. It says how far out the telescope is, and an arrow shows which way to move the star before
   you turn the screws. On the command line: `planetary-stacker collimation star.ser`.
+- **Jupiter is no longer too yellow.** The automatic white balance now gives a planet its known colour as the screen shows it, and
+  **Saturation** makes the belts stronger without tinting the whole planet. Saturn and Mars come out less orange too. Pictures made
+  earlier look different when they are opened and finished again.
 
 ## 0.1.1 — 2026-12-30
 

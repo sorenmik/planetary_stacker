@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from planetary_stacker.finish import colour, detail, disk, trial, wavelets
+from planetary_stacker.finish import colour, detail, disk, light, trial, wavelets
 from planetary_stacker.finish.blur import Blur, aperture_otf, freq_grid, from_spectrum
 from planetary_stacker.finish.finish import NOISE_BY_LAYER, Finisher, _colour_by_layer, finish, keep_weight
 from planetary_stacker.model import FinishSettings, Meta, Outline, Stack
@@ -236,7 +236,8 @@ def test_colour_comes_from_the_object_and_shifted_colours_are_laid_back(jupiter)
     lin, used, info = f.linear(FinishSettings())
     lit = f.prepared()["lit"]
     sums = np.array([lin[..., c][lit].sum() for c in range(3)])
-    assert sums / sums[1] == pytest.approx(colour.disk_colour("jupiter"), rel=0.03)
+    aim = colour.on_screen(colour.disk_colour("jupiter"), used.gamma or light.GAMMA)
+    assert sums / sums[1] == pytest.approx(aim, rel=0.03)
     assert info["balance_from"] == "the object's known colour"
     assert colour.balance([2.0, 1.0, 0.5], None)[1] == "the average is taken as grey"
     # the air near the horizon: red one way, blue the other and further
@@ -258,6 +259,44 @@ def test_colour_comes_from_the_object_and_shifted_colours_are_laid_back(jupiter)
     alone = colour.channel_shifts(one, outlines=[disk.find_outline(np.ascontiguousarray(one[..., c])) for c in range(3)])
     assert alone[2] == pytest.approx((1.6, 0.0), abs=0.15) and abs(alone[0][0]) < 0.15
     assert f.prepared(align_colours=False)["shifts"][2] == (0.0, 0.0)
+
+
+def test_the_planet_has_its_known_colour_on_the_screen_whatever_the_gamma_and_the_saturation(jupiter):
+    truth, outline, stack, f = jupiter
+    lit = f.prepared()["lit"]
+    known = np.array(colour.disk_colour("jupiter"))
+
+    def seen(s: FinishSettings) -> tuple[np.ndarray, float]:
+        """The average colour as a screen shows it (green 1), and how much the places differ in colour from it."""
+        light_ = np.maximum(f.finish(s).image[lit], 0) ** colour.SCREEN
+        mean = light_.mean(axis=0)
+        return mean / mean[1], float(np.std(light_[:, 0] / mean[0] - light_[:, 2] / mean[2]))
+
+    for gamma in (1.0, 1.35, 2.2):
+        for amount in (1.0, 1.3, 2.0):
+            assert seen(FinishSettings(gamma=gamma, saturation=amount))[0] == pytest.approx(known, rel=0.03), (gamma, amount)
+    plain, strong = (seen(FinishSettings(gamma=1.35, saturation=v))[1] for v in (1.0, 2.0))
+    assert strong > 1.5 * plain  # (the belts do get stronger colours)
+    grey = f.finish(FinishSettings(saturation=0.0)).image[lit]
+    assert np.abs(grey - grey.mean(axis=1, keepdims=True)).max() < 1e-4
+    # the numbers of an automatic picture, typed in, make the same picture
+    asked = FinishSettings(gamma=1.35, saturation=1.3)
+    auto = f.finish(asked)
+    assert np.array_equal(f.finish(replace(asked, balance=auto.settings.balance)).image, auto.image)
+
+
+def test_stronger_colours_keep_the_average_and_the_brightness():
+    img = np.random.default_rng(3).uniform(0.2, 0.8, (40, 50, 3)).astype(np.float32) * np.float32([1.0, 0.9, 0.6])
+    means = img.reshape(-1, 3).sum(axis=0)
+    stays = colour.average(means, [1.0, 1.0, 1.0], "jupiter")
+    out = colour.saturate(img, 1.4, stays)
+    assert out.reshape(-1, 3).mean(axis=0) == pytest.approx(img.reshape(-1, 3).mean(axis=0), rel=2e-3)
+    assert np.allclose(out @ colour.LUMA, img @ colour.LUMA, atol=2e-3)
+    assert np.allclose(colour.saturate(img.astype(np.float64), 1.4, stays), out, atol=1e-5)
+    assert np.allclose(colour.saturate(img, 0.5, stays), colour.saturate(img, 0.5))  # weaker: towards grey
+    # a planet without coloured detail: the slider still does something
+    assert colour.average(means, [1.0, 1.0, 1.0], "uranus") is None and colour.average(means, None, "jupiter") is None
+    assert colour.average([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], "jupiter") is None
 
 
 def test_light_that_glows_out_on_one_side_does_not_move_a_colour(jupiter):
