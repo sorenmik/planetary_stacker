@@ -103,8 +103,14 @@ def test_the_key_and_what_stops_it(app, window, jupiter):
     assert ready(app, w) and p.finish_settings.local_contrast == 0.77 and w.recipe_box.currentText() == "By hand"
     w.show_tab(w.sharpen)
     assert not w.sharpen.ai_note.isVisible() and w.sharpen.blur.badge.text() == "AI"
-    w.sharpen.ai_b.click()  # asked again: the same answer
-    assert pump(app, 0.2, lambda: w.work.idle() and p.finish_settings == first)
+    before = p.advice
+    w.sharpen.ai_b.click()  # asked again: it sets its own controls, and what was changed by hand stays
+    assert pump(app, 0.2, lambda: w.work.idle() and p.advice is not before)
+    again = p.finish_settings
+    assert again == p.advice.settings and again.local_contrast == 0.77 and w.recipe_box.currentText() == "Set by the AI"
+    assert (again.saturation, again.gamma) == (first.saturation, first.gamma)
+    w.sharpen.ai_b.click()  # and once more: the same answer
+    assert pump(app, 0.2, lambda: w.work.idle() and p.advice.settings == again) and p.finish_settings == again
     w.session.set_object([p], "sun")
     w.show_tab(w.sharpen)
     assert ready(app, w)

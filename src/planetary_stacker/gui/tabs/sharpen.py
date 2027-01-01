@@ -46,10 +46,10 @@ MOONS = ("A moon is hardly wider than the blur, and the planet's sharpening make
          "clouds.")
 
 
-ASK_AI = ("An AI looks at the stack and sets the controls, here and on the Colour tab: sharpness, blur, noise, contrast, "
-          "colours, black and white. It never touches the picture. That is made from the controls as always, so the same "
-          "numbers set by hand give exactly the same picture, and you can change each of them afterwards.\nIt runs on this "
-          "computer, nothing is sent anywhere.\nKey: A")
+ASK_AI = ("An AI looks at the stack and sets Sharpness, Blur and Denoise all here, and the Black point on the Colour tab: a darker "
+          "sky takes haze away. Colours, gamma, contrast and white stay as you have them.\nIt never touches the picture. That is "
+          "made from the controls as always, so the same numbers set by hand give exactly the same picture, and you can change "
+          "each of them afterwards.\nIt runs on this computer, nothing is sent anywhere.\nKey: A")
 
 
 class SharpenTab(Tab):
@@ -453,8 +453,8 @@ class SharpenTab(Tab):
             name = backend.part("finish.numbers", "The settings").NAME
             rows = "".join(f"<tr><td>{name[k]}</td><td align='right'>&nbsp;&nbsp;{old}</td><td>&nbsp;→&nbsp;</td>"
                            f"<td align='right'><b>{new}</b></td></tr>" for k, old, new in p.advice.changed)
-            self.ai_note.setText("The AI has set these controls, here and on the Colour tab. The rest is as the recipe has "
-                                 f"it.{' ' + p.advice.note if p.advice.note else ''}<table cellspacing='0'>{rows}</table>" if rows else
+            self.ai_note.setText("The AI has set these controls. The black point is on the Colour tab. Everything else stays as "
+                                 f"it was.{' ' + p.advice.note if p.advice.note else ''}<table cellspacing='0'>{rows}</table>" if rows else
                                  "The AI would leave the controls where the recipe has them."
                                  + (f" {p.advice.note}" if p.advice.note else ""))
 

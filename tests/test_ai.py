@@ -93,6 +93,25 @@ def test_what_it_leaves_alone(stack):
     assert (s.even_limb, s.clean_limb, s.balance, s.linked) == (0.4, False, [1.1, 1.0, 0.9], True)
 
 
+def test_it_leaves_the_look_alone(stack, monkeypatch):
+    """Sharpness, blur, noise and a darker sky are its business; colours, gamma, contrast and white are not."""
+    net = ai.nets()
+    x = ai.features(stack, Finisher(stack).finish(built_in("jupiter").finish))
+    for seed in range(12):  # (stacks of all kinds: the features of this one, far and near)
+        moves, _ = ai.best_moves(x + np.random.default_rng(seed).normal(0, 1, len(x)).astype(np.float32) * net.spread, net)
+        assert set(moves) <= {"strength", "blur", "denoise", "black"} and moves.get("black", 0) >= 0
+    look = replace(built_in("jupiter").finish, saturation=1.23, gamma=1.15, local_contrast=0.07)
+    monkeypatch.setattr(ai, "best_moves", lambda *a: ({"strength": 0.2, "black": 0.03}, 4.0))
+    said = ai.suggest(stack, look)
+    s = said.settings
+    assert (s.saturation, s.gamma, s.local_contrast) == (1.23, 1.15, 0.07) and s.black > said.start.black + 0.01
+    assert s.black + s.white == pytest.approx(said.start.black + said.start.white, abs=2e-4) and said.white_asked is None
+    assert {n for n, *_ in said.changed} == {"strength", "black"}
+    # a white that the user typed stays at its level, whatever black becomes
+    s = ai.suggest(stack, replace(look, black=0.06, white=0.9)).settings
+    assert s.black + s.white == pytest.approx(0.96, abs=2e-4) and s.black != 0.06
+
+
 def test_the_others_of_a_night_follow(stack, advice):
     darker = replace(stack, image=stack.image * 0.6, half_a=stack.half_a * 0.6, half_b=stack.half_b * 0.6)
     s = ai.suggest(darker, moves=advice.moves).settings
@@ -105,15 +124,16 @@ def test_it_is_careful_with_what_it_does_not_know(stack, advice, monkeypatch):
     net = ai.nets()
     x = ai.features(stack, Finisher(stack).finish(built_in("jupiter").finish))
     assert net.strange(net.middle) == 0 and net.strange(np.stack([x, x])).shape == (2,)
-    monkeypatch.setattr(ai, "best_moves", lambda *a: ({"strength": 0.4, "gamma": 0.2}, 4.0))
+    monkeypatch.setattr(ai, "best_moves", lambda *a: ({"strength": 0.4, "denoise": 0.2}, 4.0))
     said = {}
     for much in (0.0, 1.0, 5.0):
         monkeypatch.setattr(ai.Nets, "strange", lambda self, x, much=much: much)
         said[much] = ai.suggest(stack)
-    assert said[0.0].moves == {"strength": 0.4, "gamma": 0.2} and not said[0.0].note
+    assert said[0.0].moves == {"strength": 0.4, "denoise": 0.2} and not said[0.0].note
     assert 0.1 < said[1.0].moves["strength"] < 0.3 and "part of the way" in said[1.0].note
     assert not said[5.0].moves and not said[5.0].changed and "left them alone" in said[5.0].note
-    assert "unlike" in pipeline.finished(stack, built_in("jupiter"), ai=True)[2][0]
+    notes = pipeline.finished(stack, built_in("jupiter"), ai=True)[2]
+    assert "unlike" in notes[0] and notes[1].startswith("The AI has left the controls where the recipe has them. ")
 
 
 def test_what_it_has_not_learned(stack, monkeypatch):
@@ -156,8 +176,8 @@ def test_numbers_for_files_and_pages(stack, advice):
     s = replace(advice.settings, psf_fwhm=0.6000002895, black=0.012349285185337067)
     assert "psf_fwhm=0.6 " in numbers.as_options(s) and "black=0.012349285185337067" in numbers.as_options(s)
     said = ai.told(s, stack)
-    assert said.startswith("The AI has set the controls: Sharpness ") and "Blur 0.60″" in said and "Saturation" in said
-    assert "colours" not in ai.told(s, replace(stack, image=stack.image[..., 1]))
+    assert said.startswith("The AI has set the controls: Sharpness ") and "Blur 0.60″" in said and "Black point" in said
+    assert "Saturation" not in said and "Gamma" not in said  # (not its business)
 
 
 def test_from_the_command_line(stack, tmp_path, capsys):
@@ -182,8 +202,6 @@ def test_its_lessons_have_the_looks_of_the_recipes_and_what_it_would_choose_itse
         gammas = [teach.taste(rng, look).gamma for _ in range(200)]
         assert min(gammas) < look.gamma - 0.05 and max(gammas) > look.gamma + 0.05, obj  # (darker and brighter than the recipe)
     net = ai.nets()
-    for colours in (True, False):
-        asked = teach._asked(rng, net.middle, net, colours)
-        assert len(asked) == teach.ASKED < teach.LOOKS
-        assert all(ai.MOVES[n][0] <= v <= ai.MOVES[n][1] for m in asked for n, v in m.items())
-        assert colours or not any("saturation" in m for m in asked)
+    asked = teach._asked(rng, net.middle, net)
+    assert len(asked) == teach.ASKED < teach.LOOKS
+    assert all(ai.FREE[n][0] <= v <= ai.FREE[n][1] for m in asked for n, v in m.items())

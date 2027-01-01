@@ -308,10 +308,10 @@ joined without the map.
   setting of the picture as text, by the names of the controls. When it says **By hand**, set **Sharpness** and **Blur** first,
   with **Auto**, and then the layers.
 
-**Ask the AI** (key A) sets eight controls: **Sharpness**, **Blur** and **Denoise all** here, and **Local contrast**,
-**Saturation**, **Gamma**, **Black point** and **White point** on the **Colour** tab. A small network has learned from
-thousands of simulated stacks which settings bring a picture nearest to the truth. It begins at your recipe, so a recipe with
-pale colours stays pale.
+**Ask the AI** (key A) sets four controls: **Sharpness**, **Blur** and **Denoise all** here, and **Black point** on the
+**Colour** tab: a darker sky takes haze away. A small network has learned from thousands of simulated stacks which settings bring
+a picture nearest to the truth. The look stays yours: **Saturation**, **Gamma**, **Local contrast** and **White point** stay as
+you or the recipe have set them.
 
 * It never touches the picture. The picture is made from the controls, as always. If you set the same controls to the same
   numbers by hand, you get exactly the same picture.

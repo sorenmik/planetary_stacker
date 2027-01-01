@@ -1,9 +1,9 @@
 """An AI that sets the controls. It never touches the picture.
 
 A small neural network looks at what is known about a stack (how much detail its two halves agree on, the noise, the blur, how
-bright and colourful the picture is) and says where the controls of the Sharpen and Colour tabs should stand: sharpness, blur,
-noise out, local contrast, strength of the colours, middle tones, black and white. The picture is then made from these numbers
-alone, by the same code as always. So whoever sets the controls to the same numbers by hand gets the same picture, bit for bit,
+bright and colourful the picture is) and says where four controls should stand: sharpness, blur, noise out, and how dark the sky
+is (the black point, which takes haze away). The look is not its business: strength of the colours, middle tones, local contrast
+and white stay as the recipe or the user has them. The picture is then made from these numbers alone, by the same code as always. So whoever sets the controls to the same numbers by hand gets the same picture, bit for bit,
 and every number can be changed afterwards. That is also why each number is one that its control can show (`STEPS`).
 
 **What it has learned.** `bench/teach.py` draws planets and pieces of the Moon whose true look is known, spoils them
@@ -32,7 +32,7 @@ from .colour import LUMA
 
 FILE = Path(__file__).with_name("ai.npz")
 NAME = "Set by the AI"  # in place of the recipe's name, in the window and in the project file
-# what the AI sets, and the steps in which the control shows it
+# the steps in which the controls show their numbers
 STEPS = {"strength": 0.02, "psf_fwhm": 0.02, "denoise": 0.05, "local_contrast": 0.01, "saturation": 0.01, "gamma": 0.05,
          "black": 0.0001, "white": 0.0001, "balance": 0.01}
 KINDS = ("jupiter", "saturn", "mars", "venus", "uranus", "moon", "")
@@ -43,6 +43,9 @@ FREQS = tuple(float(v) for v in np.geomspace(0.02, 0.5, 11))
 MOVES = {"strength": (-1.0, 1.0, 0.04), "blur": (-0.5, 0.4, 0.04), "denoise": (-1.0, 1.0, 0.1), "local": (-0.3, 0.5, 0.03),
          "saturation": (-0.4, 0.6, 0.04), "gamma": (-0.4, 0.6, 0.05), "black": (-0.03, 0.15, 0.005), "white": (-0.3, 0.3, 0.02)}
 NAMES = tuple(MOVES)
+# The networks have learned what all of these bring, but only these are moved: the others make the look, and that was chosen (on the
+# pictures of a master, or by the user). The sky is only made darker: a lighter one shows grey.
+FREE = {n: MOVES[n] for n in ("strength", "blur", "denoise")} | {"black": (0.0, *MOVES["black"][1:])}
 
 
 @dataclass
@@ -53,6 +56,7 @@ class Advice:
     moves: dict = field(default_factory=dict)
     changed: list = field(default_factory=list)  # (setting, what the recipe gave, what the AI chose), as the controls show it
     note: str = ""  # why it was careful, for the user
+    white_asked: float | None = None  # the white that the user had typed, which stays; None: what was found on the picture
 
 
 # --- what the network is told about a stack -----------------------------------------------------------------------------------
@@ -215,17 +219,16 @@ def nets() -> Nets | None:
 
 
 # --- the best settings --------------------------------------------------------------------------------------------------------
-DOUBT = 2.0  # where the networks do not agree, so many times their spread is taken off
+DOUBT = 1.0  # where the networks do not agree, so many times their spread is taken off
 EFFORT = 0.10  # points that moving a control from one end of its usual range to the other must bring
-LEAST = 1.0  # points of 100: with less to win, the recipe's settings stay (on unseen recordings such small steps won nothing)
+LEAST = 0.3  # points of 100: with less to win, the recipe's settings stay
 STRANGE = (0.7, 1.3)  # (`Nets.strange`) from here on it goes only a part of the way; and from here on it moves nothing
 
 
-def best_moves(x: np.ndarray, net: Nets, colours: bool = True, doubt: float = DOUBT) -> tuple[dict, float]:
+def best_moves(x: np.ndarray, net: Nets, doubt: float = DOUBT) -> tuple[dict, float]:
     """The moves that the networks think best for a stack, and the points they expect from them. One control after the other is
     tried at every place, until none of them wants to move."""
-    names = [n for n in NAMES if colours or n != "saturation"]
-    grid = {n: np.append(np.arange(MOVES[n][0], MOVES[n][1] + 1e-6, MOVES[n][2]), 0.0).astype(np.float32) for n in names}
+    grid = {n: np.append(np.arange(lo, hi + 1e-6, step), 0.0).astype(np.float32) for n, (lo, hi, step) in FREE.items()}
     reach = np.array([MOVES[n][1] - MOVES[n][0] for n in NAMES], np.float32)
 
     def worth(m: np.ndarray) -> np.ndarray:
@@ -233,20 +236,19 @@ def best_moves(x: np.ndarray, net: Nets, colours: bool = True, doubt: float = DO
         return g.mean(axis=0) - doubt * g.std(axis=0) - EFFORT * np.abs(m / reach).sum(axis=1)
     starts = [np.zeros(len(NAMES), np.float32)]
     rng = np.random.default_rng(0)  # (always the same: the same stack gets the same answer)
-    lo, hi = (np.array([MOVES[n][i] for n in NAMES], np.float32) for i in (0, 1))
-    some = rng.uniform(0.6 * lo, 0.6 * hi, (400, len(NAMES))).astype(np.float32)
-    if not colours:
-        some[:, NAMES.index("saturation")] = 0
+    some = np.zeros((400, len(NAMES)), np.float32)
+    for n, (lo, hi, _) in FREE.items():
+        some[:, NAMES.index(n)] = rng.uniform(0.6 * lo, 0.6 * hi, len(some))
     starts += list(some[np.argsort(-worth(some))[:3]])
     found = []
     for now in starts:
         value = float(worth(now[None])[0])
         for _ in range(12):
             before = value
-            for n in names:
+            for n, places in grid.items():
                 k = NAMES.index(n)
-                tries = np.repeat(now[None], len(grid[n]), axis=0)
-                tries[:, k] = grid[n]
+                tries = np.repeat(now[None], len(places), axis=0)
+                tries[:, k] = places
                 w = worth(tries)
                 if w.max() > value + 1e-4:
                     value, now = float(w.max()), tries[int(np.argmax(w))]
@@ -261,7 +263,7 @@ def best_moves(x: np.ndarray, net: Nets, colours: bool = True, doubt: float = DO
 
 
 # --- for the rest of the program ----------------------------------------------------------------------------------------------
-SETS = ("strength", "psf_fwhm", "denoise", "local_contrast", "saturation", "gamma", "black", "white")  # what the user reads about
+SETS = ("strength", "psf_fwhm", "denoise", "black")  # what the user reads about
 
 
 def told(settings: FinishSettings, stack: Stack) -> str:
@@ -286,8 +288,8 @@ def can_say(stack: Stack | None) -> str:
 
 
 def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job=None, moves: dict | None = None) -> Advice:
-    """The controls for this stack. look: the recipe for the object, which says how colourful and hard the user likes it, and
-    all that the AI leaves alone. The same stack and the same recipe always give the same answer. finisher: one that has the
+    """The controls for this stack. look: the recipe for the object, with the look that the user likes and all else that the AI
+    leaves alone. The same stack and the same recipe always give the same answer. finisher: one that has the
     stack already. moves: do not ask, take these (for the recordings of one night: the same steps away from what is found on
     each). CannotSay."""
     from ..jobs import Job
@@ -297,14 +299,17 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
     job = job or Job()
     look = look or recipe.built_in(stack.meta.get_value("object")).finish
     # (what belongs to one picture alone is found anew)
-    asked = replace(look, auto=True, method="wiener", layers=None, psf_fwhm=None, black=None, white=None)
+    asked = replace(look, auto=True, method="wiener", layers=None, psf_fwhm=None, black=None)
     f = finisher or finisher_for(stack)
     start = f.finish(asked, job.part(0.0, 0.9))
+    if look.white is not None and look.black is not None:  # (white counts from black: its level stays where the user put it)
+        asked = replace(asked, white=max(look.black + look.white - float(start.settings.black or 0.0), 1e-4))
+        start = f.finish(asked)
     job.step(0.9, "Asking the AI")
     gain, note = 0.0, ""
     if moves is None:
         x = features(stack, start)
-        moves, gain = best_moves(x, nets(), start.image.ndim == 3)
+        moves, gain = best_moves(x, nets())
         if gain < LEAST:
             moves, gain = {}, 0.0
         part = float(np.clip((STRANGE[1] - nets().strange(x)) / (STRANGE[1] - STRANGE[0]), 0, 1))
@@ -317,4 +322,4 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
     changed = [(n, numbers.shown(n, was, stack), numbers.shown(n, settings, stack)) for n in SETS
                if getattr(was, n) != getattr(settings, n)]
     job.step(1.0)
-    return Advice(settings, start.settings, gain, moves, changed, note)
+    return Advice(settings, start.settings, gain, moves, changed, note, asked.white)

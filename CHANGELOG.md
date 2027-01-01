@@ -40,8 +40,11 @@ between minor versions. The program shows its version in the window title, write
   towards their edge, and the side towards the Sun is a little brighter. The dark and bright regions of a moon are shown when the
   recording holds them, which needs a moon clearly wider than the blur: Ganymede or Callisto in good seeing. On a real Ganymede
   they agree with the spacecraft's map of that side. Nothing is taken from a map, and a smaller moon stays plain.
-- **Ask the AI** has learned the new look and the new sharpening. On simulated recordings it had never seen it makes 6 % of the
-  pictures worse, where the old one now made 24 % worse. It gains most on the Moon, Saturn and Uranus, and little on Jupiter and Mars.
+- **Ask the AI leaves the look alone.** It now sets only **Sharpness**, **Blur**, **Denoise all** and the **Black point**, which takes haze
+  away. Saturation, gamma, local contrast and the white point stay as you or the recipe have set them. Until now it changed them too, which
+  made Saturn too bright and Mars pale.
+- **Ask the AI** has learned the new sharpening. On simulated recordings it had never seen it makes 6 % of the pictures worse, where the
+  old one now made 24 % worse. It gains most on the Moon and on hazy recordings, and little on Jupiter.
 
 ## 0.1.1 — 2026-12-30
 

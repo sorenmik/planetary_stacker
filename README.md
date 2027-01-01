@@ -91,7 +91,7 @@ and is left alone. No bright or dark ring grows around the planet. You can chang
 
 ![Six versions of the same Jupiter beside each other, from the softest to the sharpest. Those that show noise as detail say so](docs/readme/eye.webp)
 
-* **Ask the AI** lets a small network set the controls: sharpness, blur, noise, contrast, colours and brightness. It never touches the picture.
+* **Ask the AI** lets a small network set sharpness, blur, noise and how dark the sky is. Your colours and contrast stay, and it never touches the picture.
   Whoever sets the same numbers by hand gets the same picture, bit for bit.
 * **By hand** there are deconvolution and six layers, as in RegiStax.
 

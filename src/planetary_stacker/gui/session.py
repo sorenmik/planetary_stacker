@@ -850,7 +850,9 @@ class Session(QObject):
         ai, r, now = backend.part("finish.ai", "The AI"), self.recipe_of(p), p.finish_settings
         usual = r.finish if r is not None else FinishSettings()
         # (it begins at the recipe every time, so that it says the same when it is asked again. What it never sets stays as it is)
-        look = replace(now, **{k: getattr(usual, k) for k in ai.SETS})
+        look = replace(now, strength=usual.strength, denoise=usual.denoise)
+        if p.advice is not None and (now.black, now.white) == (p.advice.settings.black, p.advice.settings.white):
+            look = replace(look, black=None, white=p.advice.white_asked)  # (numbers that the AI wrote down: nobody chose them)
         engine = p.look = p.look or backend.Look(p.stack)
 
         def done(advice) -> None:
@@ -867,7 +869,7 @@ class Session(QObject):
     def _what_ai_did(p: Piece) -> str:
         name = backend.part("finish.numbers", "The settings").NAME
         what = ", ".join(f"{name[k]} {new}" for k, _old, new in p.advice.changed)
-        said = (f"{p.title}: the AI has set {what}. Everything else is as the recipe has it" if what else
+        said = (f"{p.title}: the AI has set {what}. Everything else stays as it was" if what else
                 f"{p.title}: the AI would leave all controls where the recipe has them")
         return f"{said}. {p.advice.note}" if p.advice.note else said
 

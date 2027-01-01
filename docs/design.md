@@ -444,14 +444,17 @@ and found by itself. The user's recipes are small JSON files, kept with the tele
 Neither draws anything. How they were taught and how well they do is in
 [How it works](how-it-works.md#12-the-two-trained-networks).
 
-* **Ask the AI** (`ai.py`) gets 73 numbers about the stack, never the picture. It scores many settings and moves eight controls. Ten networks
-  have to agree. It holds back where they do not, where there is less than one point of 100 to win, and on stacks unlike those it has
-  learned from. It has to be taught again when the look or the automatic sharpening changes much: after the changes of December 2026 the
-  first networks won 1.6 points on 288 stacks of 96 recordings never seen, and made 24 % of them worse, Jupiter by 0.7 points on average. The
-  new ones win 2.8 (1.2 more, ± 0.3) and make 6 % worse. Whoever takes the best of many guesses takes one that is thought too well of. So in
-  the later half of the lessons a quarter of the settings are those that networks taught on the first half would choose themselves (`--ask` in
-  `teach.py`). Without that, the same lessons win 0.3 points less (± 0.2, on 498 stacks), make 9 % worse, and lose 29 points at worst instead
-  of 10.
+* **Ask the AI** (`ai.py`) gets 73 numbers about the stack, never the picture. It scores many settings and moves four controls: sharpness,
+  blur, noise and black, which it only raises (`FREE`). Ten networks have to agree. It holds back where they do not, where there is less
+  than 0.3 points of 100 to win, and on stacks unlike those it has learned from. The look is left to the recipe: the networks know all eight
+  controls, and moving them all wins 2.8 points instead of 2.5, but it undid the look (a real Saturn's globe came to a Lab L of 77, where
+  the recipe gives 71 and the pictures it was measured on have 70 to 73). Without black only 1.1 points are left: most of the gain is haze
+  taken out. It has to be taught again when the look or the automatic sharpening changes much: after the changes of December 2026 the first
+  networks won 1.6 points on 288 stacks of 96 recordings never seen, and made 24 % of them worse, Jupiter by 0.7 points on average. The new
+  ones, moving all eight, win 2.8 (1.2 more, ± 0.3) and make 6 % worse. Whoever takes the best of many guesses takes one that is thought too
+  well of. So in the later half of the lessons a quarter of the settings are those that networks taught on the first half would choose
+  themselves (`--ask` in `teach.py`). Without that, the same lessons win 0.3 points less (± 0.2, on 498 stacks), make 9 % worse, and lose 29
+  points at worst instead of 10.
 * **The trained noise remover** (`trained_noise.py`, off by default) multiplies each layer, place by place, by a number from 0 to 1. So it can
   only take away. A picture made with it says so in the file.
 
@@ -706,7 +709,8 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 | At the limb: a blur whose width changes slowly with the direction (up to four waves round the disk), as a telescope out of collimation has | In three real recordings the limb asks for it, 20 % wider on one side and 25 % narrower on the other. But in simulated ones with a round blur it finds 20 to 70 % as well, and the limb of Mars comes out up to three times further from the truth | Belts, plains and a cap at the limb look like another blur. The thin line it leaves is taken out by itself |
 | Twice as many frames as reckoned | Finished pictures 0.4 points worse on average | See `suggest_percent` |
 | *Ask the AI* taught again only because the blur from the limb was made 5 % narrower: from nothing with 4,200 lessons, with 7,300, or the old networks going on with the new lessons | On 288 stacks of 96 recordings never seen 0.3 points worse, 0.4 worse, and the same (0.06 worse, ± 0.10). On the bench the first came to 74.4, the last to 74.5, the old ones to 74.6 | It moves the controls away from what was measured, so a small change of the measured blur alters little |
-| *Ask the AI* more careful, or less: 1, 3 or 4 times the spread between its networks taken off instead of 2, or nothing done below 2 points instead of 1 | On 210 stacks of 70 recordings the more careful ones win 0.2 to 0.4 points less, the less careful one the same with more pictures made worse | Taught on its own choices, it already knows well enough how much it wins |
+| *Ask the AI* with white free too, beside sharpness, blur, noise and black | On the same 288 stacks 3.0 points instead of 2.5 | It makes a real Saturn as much too bright as all eight controls do |
+| *Ask the AI* more careful, or less, when it moved eight controls: 1, 3 or 4 times the spread between its networks taken off instead of 2, or nothing done below 2 points instead of 1 | On 210 stacks of 70 recordings the more careful ones win 0.2 to 0.4 points less, the less careful one the same with more pictures made worse | Taught on its own choices, it already knows well enough how much it wins |
 | For the trained noise remover: a network twice as large in each layer, or the second layer looked at px by px as the finest is | The same score on 200 simulated stacks (within 0.05 points), three times the time to ask | What it is told decides, not its size |
 | For the trained noise remover: not asking where a layer is far stronger than its noise | Not possible | It takes away there too: down to a tenth of a layer that is 50 times as strong as the noise |
 

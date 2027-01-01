@@ -75,8 +75,8 @@ class BatchTab(Tab):
                    "counts for the picture that is open only, also after “Apply to the whole night”. “Save as recipe…” on "
                    "the Sharpen tab makes it the recipe, and “Run batch” then makes the finished pictures again with it."))
         self.ai = check("Let the AI set the controls",
-                        "As “Ask the AI” on the Sharpen tab: it sets sharpness, blur, noise, contrast, colours, black and white, "
-                        "and never touches the picture. With one look for each object it is asked about the best recording, and "
+                        "As “Ask the AI” on the Sharpen tab: it sets sharpness, blur, noise and the black point, and never touches "
+                        "the picture. The look stays as the recipe has it. With one look for each object it is asked about the best recording, and "
                         "the others follow. The Sun keeps its recipe.", s.ai, lambda on: self._set("ai", on))
         c.add(self.ai)
 

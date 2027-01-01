@@ -342,16 +342,16 @@ def _tries(rng: np.random.Generator, colours: bool) -> list[dict]:
     return out[:LOOKS]
 
 
-def _asked(rng: np.random.Generator, x: np.ndarray, net: ai.Nets, colours: bool) -> list[dict]:
+def _asked(rng: np.random.Generator, x: np.ndarray, net: ai.Nets) -> list[dict]:
     """What networks taught before would choose for the stack with the features x, more and less careful, and places near it.
     They look for the best of many guesses, and find the one that they think too well of. Here they learn what it really brings."""
     out: list[dict] = []
-    for doubt in (0.0, 1.0, ai.DOUBT):
-        best, _ = ai.best_moves(x, net, colours, doubt)
+    for doubt in (0.0, ai.DOUBT, 2 * ai.DOUBT):
+        best, _ = ai.best_moves(x, net, doubt)
         out.append(best)
         for _ in range(ASKED // 3 - 1):
             out.append({n: float(np.clip(best.get(n, 0.0) + rng.normal(0, 0.08) * (hi - lo), lo, hi))
-                        for n, (lo, hi, _) in ai.MOVES.items() if colours or n != "saturation"})
+                        for n, (lo, hi, _) in ai.FREE.items()})
     return out
 
 
@@ -383,7 +383,7 @@ def tried(rng: np.random.Generator, seed: int, key: str, truth: Truth, stack: St
     known = ai.features(stack, start)
     moves = _tries(rng, start.image.ndim == 3)
     if ask is not None:
-        moves[-ASKED:] = _asked(rng, known, ask, start.image.ndim == 3)
+        moves[-ASKED:] = _asked(rng, known, ask)
     y = np.zeros(len(moves), np.float32)
     x = np.zeros((len(moves), len(ai.NAMES)), np.float32)
     for i, m in enumerate(moves):
@@ -541,7 +541,7 @@ def examine(seed: int) -> tuple | None:
     f = finisher_for(stack)
     start = f.finish(look)
     aim = Aim(truth, look, start.image.ndim == 3)
-    moves, hoped = ai.best_moves(ai.features(stack, start), ai.nets(), start.image.ndim == 3)
+    moves, hoped = ai.best_moves(ai.features(stack, start), ai.nets())
     after = f.finish(ai.typed(start, moves, look))
     return seed, key, aim.score(start.image)[0], aim.score(after.image)[0], hoped, moves
 
