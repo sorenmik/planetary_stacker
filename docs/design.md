@@ -421,7 +421,25 @@ shifts the rings against the globe and costs 2 points: it stays at 0.2.
 **Mars** has a gamma of 0.8, and its colours are made stronger around grey: around its average the dark plains turn blue and the deserts stay
 pale. It is also the only planet with something white on it. A balance that gives the known average at a low gamma turns a white polar cap
 strongly blue (Lab b -24 to -48). So the balance is made for a gamma nearer to the screen's (`BETWEEN`), and the colours are weakened until the
-average is right again (`eased`). Measured on a recording of 10 December 2022 (11 inch, 9 minutes) against his picture of the same side ten
+average is right again (`eased`).
+
+A colour camera's filters overlap, so its deserts and plains come out nearly alike: in the raw light of the real recording below, red
+against green differs by only 3 % between them. A stronger saturation lifts both. So each place's colour is strengthened by how strong it is
+already, as a part of the average (`deserts`): the average stays about the same, and white stays white. Its strongest colours come to at
+most 1.5 times the average, as in his pictures (1.3 to 1.6), and a recording that is there already is left alone (a real one of 2007 has
+1.8).
+
+| Mars (Lab) | His six newest | Before | Now |
+|---|---|---|---|
+| How much the colours differ | 8.7 to 14.1 | 6.2 | 9.0 |
+| The deserts' strongest red / yellow (95 %) | 23 to 32 / 35 to 42 | 20 / 31 | 23 / 36 |
+| Average red / yellow | 13 to 21 / 19 to 30 | 15 / 26 | 17 / 28 |
+| Brightness in the middle | 45 to 67 | 68 | 67 |
+
+His plains are greyer or greener still. A full colour matrix would bring that, but it makes the noise four times as strong, and its numbers
+would hold for one camera only. *Ask the AI* does as well on Mars as before (1.3 points on 24 simulated stacks).
+
+The sharpness was measured on a recording of 10 December 2022 (11 inch, 9 minutes) against his picture of the same side ten
 days before, turned onto it as a sphere:
 
 | Detail of | 0.4″ | 0.8″ | 1.6″ |

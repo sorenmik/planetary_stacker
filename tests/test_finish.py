@@ -393,6 +393,49 @@ def test_a_polar_cap_on_mars_stays_white_and_the_desert_gets_its_colour(monkeypa
     assert colour.eased("jupiter", 0.9) == colour.eased(None, 0.9) == 1.0
 
 
+def test_the_deserts_of_mars_stand_out_from_its_dark_plains():
+    # the filters of a colour camera overlap: what it sees is nearer to grey, and deserts and plains come out nearly alike
+    known = np.array(colour.disk_colour("mars"))
+    desert, plain, cap = known * (1.15, 1.0, 0.85), 0.5 * known * (0.75, 1.0, 1.2), np.array([1.5, 1.5, 1.5])
+    mars = np.zeros((200, 200, 3), np.float32)
+    mars[20:180, 20:180] = desert
+    mars[110:160, 20:180] = plain
+    mars[20:40, 80:120] = cap
+    on = mars[..., 1] > 0
+
+    def seen(overlap: float, amount: float = 1.5, obj: str = "mars"):
+        camera = (1 - overlap) * np.eye(3) + overlap / 3
+        img = (mars @ camera.T.astype(np.float32)).astype(np.float32)
+        means = img[on].sum(axis=0)
+        bal = colour.balance(means, obj, gamma=0.8)[0]
+        img = (img * np.array(bal)).astype(np.float32)
+        return img, colour.deserts(img, amount, means, bal, obj, 80.0)
+
+    def strong(img, y, x):  # how far from grey
+        v = img[y, x] / float(img[y, x] @ colour.LUMA)
+        return float(np.abs(v - 1).max())
+    img, places = seen(0.5)
+    out = colour.saturate(img, places)
+    assert places[80, 60] > 1.03 and places[135, 100] < 0.8 and places[30, 100] < 0.5
+    assert strong(out, 80, 60) / strong(out, 135, 100) > 1.25 * strong(img, 80, 60) / strong(img, 135, 100)
+    assert strong(out, 30, 100) < 0.5 * strong(img, 30, 100)  # the cap: whiter than before
+    assert np.allclose(out @ colour.LUMA, img @ colour.LUMA, rtol=1e-4)
+    was, now = img[on].mean(axis=0), out[on].mean(axis=0)
+    assert np.allclose(was / was[1], now / now[1], rtol=0.06)  # the planet as a whole keeps its colour
+    # the more the saturation is moved up from 1, the more of it: no jump in the slider
+    few = seen(0.5, 1.01)[1]
+    assert seen(0.5, 1.0)[1] is None and seen(0.5, 0.5)[1] is None and np.abs(few - 1).max() < 0.03
+    # a camera that tells the two apart well enough gets none of it, and no other planet does
+    apart = mars.copy()
+    apart[40:110, 20:100] = known * (1.6, 1.0, 0.4)
+    means = apart[on].sum(axis=0)
+    bal = colour.balance(means, "mars", gamma=0.8)[0]
+    assert colour.deserts((apart * np.array(bal)).astype(np.float32), 1.5, means, bal, "mars", 80.0) is None
+    assert seen(0.5, obj="jupiter")[1] is None and seen(0.5, obj="saturn")[1] is None
+    assert colour.deserts(img[..., 1], 1.5, means, bal, "mars", 80.0) is None  # (grey)
+    assert colour.deserts(np.zeros_like(img), 1.5, means, bal, "mars", 80.0) is None  # (no light)
+
+
 def test_light_that_glows_out_on_one_side_does_not_move_a_colour(jupiter):
     """In one colour the light of the disk spreads to one side (a telescope out of line, the air). That moves the colour's limb,
     but not its clouds, nor the moons beside the planet: it must not be laid on green by its limb alone."""

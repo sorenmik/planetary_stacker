@@ -10,7 +10,8 @@ and a wrong white balance in the capture program all drop out, since only the ra
 Planets are finished with less, for more contrast, and that makes every colour stronger: Jupiter's faint yellow came out twice
 as strong as it is. So the ratio aimed at is the one that gives the known colour after the gamma of the picture (`on_screen`).
 And colours made stronger are made so around the planet's average colour (`average`), not around grey: the belts and the spots
-stand out more, the planet as a whole keeps its colour. (Not on Mars and the planets without coloured detail: `WHOLE_DISK`.)
+stand out more, the planet as a whole keeps its colour. (Not on Mars and the planets without coloured detail: `WHOLE_DISK`. On Mars the deserts get
+the stronger colours, and the dark plains and white things do not: `deserts`.)
 
 **Where the numbers come from** (blue about 460 nm, green 530 nm, red 620 nm, each as a band of some 50 nm):
 
@@ -58,6 +59,10 @@ WHOLE_DISK = ("mercury", "venus", "uranus", "neptune", "mars")
 # instead (`eased`)
 WITH_WHITE = ("mars",)
 BETWEEN = 0.35  # 0: as in sunlight, 1: as for the gamma of the picture. Measured on a real Mars, see section 7 of the design
+# Mars: the filters of a colour camera overlap, so its deserts and its dark plains come out nearly alike in colour. How strong the
+# colour of the deserts is, as a part of the average, in the pictures that the look was measured on (1.3 to 1.6); and the
+# most that is done to get there (`deserts`): 1 squares the differences
+DESERT, MOST = 1.5, 1.0
 
 
 def disk_colour(obj: str | None) -> tuple[float, float, float] | None:
@@ -115,9 +120,42 @@ def average(means: np.ndarray, factors: list[float] | None, obj: str | None) -> 
     return c / lum if lum > 0 else None
 
 
-def saturate(img: np.ndarray, amount: float, around: np.ndarray | None = None) -> np.ndarray:
+def deserts(img: np.ndarray, amount: float, means: np.ndarray, factors: list[float] | None, obj: str | None,
+            radius: float) -> np.ndarray | None:
+    """How much stronger than the rest the colour of each place is to be made, so that the deserts of Mars stand out from its
+    dark plains: 1 where the colour is as strong as the average, more where it is stronger, less where it is weaker. So the
+    average stays about as it is, and a white cap stays white. A camera whose colours differ enough already gets none of it
+    (DESERT). None: nothing to do; for all other objects, and for an amount of 1 or less.
+    img: balanced, linear light; amount: the saturation asked for; means, factors: as for `average`; radius: of the disk, px."""
+    if img.ndim == 2 or factors is None or amount <= 1.0 or (obj or "").strip().lower() not in WITH_WHITE:
+        return None
+    usual = np.maximum(np.asarray(means, np.float64) * np.asarray(factors, np.float64), 0.0)
+    if (lum := float(np.dot(usual, LUMA))) <= 0:
+        return None
+    usual = usual / lum - 1.0
+    if (size := float(np.dot(usual, usual))) < 1e-4:  # (grey as a whole)
+        return None
+    # the colour of a place, as a part of the average one. Without the finest detail, or the noise would be made stronger too
+    img, sigma = img.astype(np.float32, copy=False), max(1.0, radius / 50)
+    light = img @ LUMA
+    near = cv2.GaussianBlur(np.maximum(light, 0.0), (0, 0), sigma)
+    if (most := float(near.max())) <= 0:
+        return None
+    own = cv2.GaussianBlur((img - light[..., None]) @ usual.astype(np.float32), (0, 0), sigma)
+    own = own / np.maximum(near, 1e-4 * most) / size
+    lit = near > 0.3 * float(np.percentile(near[near > 0.1 * most], 95))
+    strongest = float(np.percentile(own[lit], 95))
+    power = min(MOST, 2.0 * (amount - 1.0), math.log(DESERT) / math.log(max(strongest, 1.01)) - 1.0)
+    return np.clip(own, 0.3, 3.0) ** np.float32(power) if power > 0 else None
+
+
+def saturate(img: np.ndarray, amount: float | np.ndarray, around: np.ndarray | None = None) -> np.ndarray:
     """Colours stronger (above 1) or weaker (0: grey), the brightness kept. Linear light in and out.
+    amount: one for the picture, or one for each place (then around grey).
     around: the colour that stays when the others get stronger (`average`); None: grey."""
+    if isinstance(amount, np.ndarray) and img.ndim == 3:
+        lum = (img @ LUMA)[..., None]
+        return np.maximum(lum + amount[..., None] * (img - lum), 0.0)
     if img.ndim == 2 or abs(amount - 1.0) < 1e-6:
         return img
     stays = np.ones(3) if around is None or amount < 1.0 else np.asarray(around, np.float64)

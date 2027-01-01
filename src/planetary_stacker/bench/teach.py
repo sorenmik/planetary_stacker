@@ -258,8 +258,11 @@ class Aim:
             gamma = light.gamma_of(look.gamma, truth.outline is None)
             bal = colour.balance(means, truth.key, gamma=gamma)[0]
             img = np.maximum(img * np.array(bal, np.float32), 0)
-            img = colour.saturate(img.astype(np.float32), float(look.saturation) * colour.eased(truth.key, gamma),
-                                  colour.average(means, bal, truth.key))
+            img, amount = img.astype(np.float32), float(look.saturation)
+            places = colour.deserts(img, amount, means, bal, truth.key,
+                                    truth.outline.radius if truth.outline is not None else 0.25 * min(truth.on.shape))
+            amount *= colour.eased(truth.key, gamma)
+            img = colour.saturate(img, amount if places is None else amount * places, colour.average(means, bal, truth.key))
         self.flat = img.ndim == 2
         white = light.white_level(img, truth.on)
         gamma = light.gamma_of(look.gamma, truth.outline is None)

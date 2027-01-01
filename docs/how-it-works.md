@@ -331,8 +331,12 @@ a few per cent. Your taste may differ, and **By hand** is there for it.
 What counts is the colour on the screen. Planets are finished with a lower gamma than a screen expects, as that gives more
 contrast, but it also makes every colour stronger. The program reckons with that. A **Saturation** above 1 makes the belts and
 spots differ more in colour, and the average colour of the planet stays. On Saturn that makes the globe warmer and the rings
-greyer. Mercury, Venus, Uranus and Neptune have hardly any coloured detail, so there the whole disk gets the stronger colour. So
-does Mars, whose deserts are orange and whose plains are dark, not blue. White polar caps and clouds on Mars stay nearly white.
+greyer. Mercury, Venus, Uranus and Neptune have hardly any coloured detail, so there the whole disk gets the stronger colour.
+
+On Mars the whole disk gets more colour too, and the deserts get more of it than the dark plains. The filters of a colour camera
+overlap, so deserts and plains come out nearly alike in colour. The more colour a place has, the more it is strengthened, until
+the deserts stand out as they do in the pictures of a master. A recording that shows them so already is left alone. White polar
+caps and clouds stay nearly white.
 
 The Moon is the exception: its average is made grey. In truth it is a warm brown, but nobody shows it so. A higher **Saturation**
 brings out its bluish and brownish plains.

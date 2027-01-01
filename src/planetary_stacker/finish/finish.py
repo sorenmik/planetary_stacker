@@ -762,15 +762,17 @@ class Finisher:
             dark = np.dstack([limb.darkening(lit.shape, c) for c in range(p["nc"])])
             x = x / np.power(dark if x.ndim == 3 else dark[..., 0], float(s.even_limb))
         gamma, amount = light.gamma_of(s.gamma, p["surface"]), float(s.saturation)
+        size = p["outline"].radius if p["outline"] is not None else 0.25 * min(lit.shape)
         if x.ndim == 3:
             body = self.stack.meta.get_value("object")
+            places = colour_.deserts(x, amount, p["means"], used.balance, body, size)
             amount *= colour_.eased(body, gamma)
-            x = colour_.saturate(x, amount, colour_.average(p["means"], used.balance, body))
-        key = (key, s.black, s.even_limb, amount)
+            x = colour_.saturate(x, amount if places is None else amount * places,
+                                 colour_.average(p["means"], used.balance, body))
+        key = (key, s.black, s.even_limb, float(s.saturation), amount)
         white = float(s.white) if s.white else self._step("white", key, lambda: light.white_level(x, lit))
         screen = light.tone(x, white, gamma)
         if s.local_contrast > 0:
-            size = p["outline"].radius if p["outline"] is not None else 0.25 * min(lit.shape)
             screen = light.local_contrast(screen, float(s.local_contrast), max(8.0, size / 6), p["near"])
         if s.terminator > 0 and self.stack.meta.get_value("object") == "moon":
             from ..mosaic.lunar_light import LunarLight, lunar_light
