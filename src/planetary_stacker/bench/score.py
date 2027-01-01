@@ -609,8 +609,10 @@ def _rims(a: np.ndarray, perfect: np.ndarray, region: np.ndarray, limit: float, 
     ux, uy = gx[y, x] / steep[y, x], gy[y, x] / steep[y, x]  # towards the bright side
 
     def beside(p: np.ndarray, far: float) -> np.ndarray:
-        return cv2.remap(p, (x + far * ux).astype(np.float32), (y + far * uy).astype(np.float32), cv2.INTER_LINEAR,
-                         borderMode=cv2.BORDER_REPLICATE).ravel()
+        mx, my = (x + far * ux).astype(np.float32), (y + far * uy).astype(np.float32)
+        # (in pieces: OpenCV takes 32,766 rows at most, and a picture of the Moon has more such places)
+        return np.concatenate([cv2.remap(p, mx[i:i + 30000], my[i:i + 30000], cv2.INTER_LINEAR,
+                                         borderMode=cv2.BORDER_REPLICATE).ravel() for i in range(0, len(mx), 30000)])
     ridge = steep[y, x] >= np.maximum(beside(steep, 1.0), beside(steep, -1.0))
     x, y, ux, uy = x[ridge], y[ridge], ux[ridge], uy[ridge]
     if len(x) < 10:

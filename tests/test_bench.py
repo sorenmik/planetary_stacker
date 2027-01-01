@@ -14,7 +14,7 @@ import pytest
 os.environ.setdefault("PLANETARY_STACKER_THREADS", "4")
 
 from planetary_stacker.bench import cli, recipes, run, scenes, simulate  # noqa: E402
-from planetary_stacker.bench.score import SEAM, Score, Truth, align, compare, halves, load_picture, score  # noqa: E402
+from planetary_stacker.bench.score import SEAM, Score, Truth, _rims, align, compare, halves, load_picture, score  # noqa: E402
 from planetary_stacker.io.recording import open_recording  # noqa: E402
 from planetary_stacker.model import Stack, StackSettings  # noqa: E402
 
@@ -193,6 +193,16 @@ def test_a_picture_sharpened_too_much_is_told_by_its_strength_and_rims(truth, cl
     assert soft.rims < 1 and right.rims < 1 and strong.rims > 10
     best = score(truth.perfect, truth, scale=truth.scale / truth.enlarge)
     assert best.strength == pytest.approx(1.0, abs=0.02) and best.rims < 0.5
+
+
+def test_the_rims_are_measured_on_a_large_picture_too():
+    """The Moon has more steep places than OpenCV takes in one row (32,766): the bench stopped there."""
+    ground = cv2.GaussianBlur(np.random.default_rng(1).random((1100, 1100), np.float32), (0, 0), 5)
+    detail = ground - cv2.GaussianBlur(ground, (0, 0), 3)
+    all_of_it, disk = np.ones_like(ground), float(ground.mean())
+    assert 0.03 * ground.size > 32_766
+    plain, strong = (_rims(ground + k * detail, ground, all_of_it, 4.0, disk) for k in (0.0, 3.0))
+    assert plain == 0 and strong > 1
 
 
 def test_more_points_with_more_noise_are_no_fair_win(truth, clean):
