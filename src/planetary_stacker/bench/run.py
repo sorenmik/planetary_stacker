@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import cv2
@@ -257,12 +257,32 @@ def stack_and_finish(path: Path, changes: Changes, job: Job):
     return stack, picture, {"stack": round(t1 - t0, 2), "finish": round(time.perf_counter() - t1, 2)}, notes
 
 
+def noise_left(stack: Stack, picture) -> float | None:
+    """The noise after sharpening, % of the object's brightness: how much the sharpened picture changes when as much noise as the
+    stack has is added to it once more (the difference of the halves is such noise). None: no halves, or no way to tell."""
+    from ..finish.which import finisher_for
+
+    more = 0.5 * (np.asarray(stack.half_a, np.float32) - np.asarray(stack.half_b, np.float32))
+    wide = picture.info.get("blur_px")
+    if not more.any() or not wide:
+        return None
+    settings = replace(picture.settings, psf_fwhm=float(wide) * (stack.scale or 1.0))  # (the same blur for both)
+    ways = [finisher_for(s) for s in (stack, replace(stack, image=stack.image + more))]
+    if not all(hasattr(w, "linear") for w in ways):
+        return None
+    once, twice = (w.linear(settings)[0] for w in ways)
+    once, twice = (v.mean(axis=2) if v.ndim == 3 else v for v in (once, twice))
+    on = cv2.erode((once > 0.3 * np.percentile(once, 98)).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    return 100 * float((twice - once)[on].std() / once[on].mean()) if on.sum() > 100 else None
+
+
 def judged(recording: str, part: str, name: str, stack: Stack, picture, truth: Truth, seconds: dict, notes: list,
            results: Results,
            frame: np.ndarray | None = None) -> Entry:
     if stack.time and not truth.surface and abs(stack.time - truth.time) > 2:
         truth = truth.at(stack.time)
     s, p = score(stack, truth), score(picture, truth, scale=stack.scale, outline=stack.outline, there=stack.weight)
+    p.noise = noise_left(stack, picture)
     e = Entry(recording, part, name, s, p, seconds, stack.frames_total, stack.frames_used, halves(stack),
               {"stack": stack.settings.to_json(), "finish": picture.settings.to_json()}, list(notes),
               time.strftime("%Y-%m-%d %H:%M"))
@@ -410,7 +430,8 @@ def report(out: Path, names: list[str] | None = None) -> str:
     """All results as Markdown; also written to `report.md` beside the recordings."""
     results = Results(out)
     names = names or [n for n in recipes.RECIPES if (results.folder / n).exists()]
-    columns = ("recording", "result", "stack", "true shifts", "finished", "finest detail", "limb in / out", "seam", "places",
+    columns = ("recording", "result", "stack", "true shifts", "finished", "finest detail", "strength", "rims", "noise",
+               "limb in / out", "seam", "places",
                "invented", "s")
     head = [f"| {' | '.join(columns)} |", "|---|---" + "|--:" * (len(columns) - 2) + "|"]
     rows, sections, sums = [], [], {}
@@ -434,6 +455,7 @@ def report(out: Path, names: list[str] | None = None) -> str:
                 both = (("stack", s), ("finished", p))
                 seams = ", ".join(f"{k} {v.seam:.1f} %" for k, v in both if v and v.has_seam) or "none"
                 cells = [where, e.name, n(s and s.number), n(top), n(p and p.number), n(q.detail_arcsec, "{:.2f}″"),
+                         n(p and p.strength, "{:.2f}"), n(p and p.rims, "{:.1f} %"), n(p and p.noise, "{:.2f} %"),
                          f"{n(q.ring_in)} / {n(q.ring_out)} %", seams, n(q.position, "{:.3f}″"), n(q.invented, "{:.2f} %"),
                          n(sum(e.seconds.values()) if e.seconds else None, "{:.0f}")]
                 rows.append(f"| {' | '.join(cells)} |")

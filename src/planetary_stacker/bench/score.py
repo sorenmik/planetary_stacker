@@ -15,6 +15,11 @@ brightness is fitted, for finished pictures with a gamma. What is left is the di
   (likeness squared, averaged over the sizes from the telescope's limit to eight times that). For a finished picture: how much
   of the detail is there with the right strength (1 - error, over the same sizes).
 * **detail_arcsec**: the finest size where the likeness is above 0.5.
+* **strength**: how strong the fine detail is, 1.4 to 4 times the telescope's limit; 1 = as in reality, 0.8 is usual after
+  sharpening. **rims**: light beside the bright side of edges on the disk and dark beside their dark side that are not there in
+  truth, % of the disk's brightness. The number hardly sees a picture that is sharpened too much; these two do.
+* **noise** (only for our own pictures, by `run.noise_left`): the noise after sharpening, % of the brightness. Of two ways to
+  sharpen, the one with more noise has not won by its number alone.
 * **ring_in, ring_out**: too much light just inside the limb; light that rises again outside of it. In % of the disk's
   brightness.
 * **seam**: the largest straight step in the difference, %, and `seam_sure`: how far it stands above the other places (over
@@ -39,6 +44,7 @@ import numpy as np
 from ..model import Outline, Picture, Stack
 
 LIMIT = 0.5  # of the likeness
+RIMS_AT = (0.6, 2.5)  # telescope's limits beside an edge: there the rims are looked for
 SEAM = 6.5  # of seam_sure; clean stacks have 3 to 6, a step of 1 % over a smooth disk has 6 to 7: smaller ones cannot be told
 # sizes of detail (a full wave) in units of the telescope's limit, wavelength / aperture
 STEPS = (1.0, 1.4, 2.0, 2.8, 4.0, 5.7, 8.0, 16.0)
@@ -140,6 +146,9 @@ class Score:
     found: dict  # shift, turn_deg, size (against what was expected), mirrored, gamma
     colours: dict = field(default_factory=dict)  # "red", "green", "blue": number of each channel
     moons: dict = field(default_factory=dict)  # the moons that stand free beside the planet, see _moons
+    strength: float | None = None
+    rims: float | None = None
+    noise: float | None = None
     # (h, w, 2) px of the truth's picture, x and y; nan outside
     position_map: np.ndarray | None = field(default=None, repr=False)
     # the result laid on the truth, straightened, each colour's brightness fitted
@@ -169,6 +178,8 @@ class Score:
 
 
 ROWS = (("number (0..100)", "number", "{:.1f}"), ("finest detail, ″", "detail_arcsec", "{:.2f}"),
+        ("strength of fine detail", "strength", "{:.2f}"), ("rims beside edges, %", "rims", "{:.1f}"),
+        ("noise after sharpening, %", "noise", "{:.2f}"),
         ("ring inside the limb, %", "ring_in", "{:.1f}"),
         ("ring outside the limb, %", "ring_out", "{:.1f}"), ("largest seam, %", "seam", "{:.2f}"),
         ("  how sure (>6.5: real)", "seam_sure", "{:.1f}"),
@@ -198,7 +209,17 @@ def compare(scores: dict[str, Score]) -> str:
             said = f"{c['likeness']:.3f}     {c['contrast']:.2f}  {c['error']:.2f}" if c["signal"] > 0 else "–"
             row += f"{said:>{wide}}"
         lines.append(row)
-    return "\n".join(lines)
+    return "\n".join(lines + unfair(scores))
+
+
+def unfair(scores: dict[str, Score], more: float = 1.1) -> list[str]:
+    """What to say about results that are better than the first by their number, but noisier too."""
+    (first, a), *others = scores.items() or [("", None)]
+    if a is None or not a.noise or a.number is None:
+        return []
+    return [f"{n}: {s.number - a.number:+.1f} points against {first}, but {s.noise / a.noise:.1f} times the noise: compare "
+            "them at the same noise" for n, s in others
+            if s.noise and s.number is not None and s.number > a.number and s.noise > more * a.noise]
 
 
 # --- laying the result on the truth ---------------------------------------------------------------------------------
@@ -567,6 +588,38 @@ def _limb(a: np.ndarray, truth: Truth, r: np.ndarray, disk: float) -> tuple[floa
     return 100 * max(0.0, float(np.mean(inner, axis=0).max())) / disk, 100 * float(np.median(outer)) / disk if outer else 0.0
 
 
+def _strength(bands: list[dict]) -> float:
+    """The contrast of the fine detail against the truth's: the geometric mean of the bands from 1.4 to 4 times the telescope's
+    limit. (Always the same bands: with only those where the detail is right, it jumps when one of them comes or goes. In the
+    finest band there is hardly any detail.)"""
+    return float(np.exp(np.mean([math.log(max(b["contrast"], 1e-3)) for b in bands[1:4]])))
+
+
+def _rims(a: np.ndarray, perfect: np.ndarray, region: np.ndarray, limit: float, disk: float) -> float | None:
+    """How much brighter than the truth a is beside the bright side of the strongest edges, and how much darker beside their
+    dark side, where that is most; % of the disk's brightness. limit: the telescope's, px. None: too little to see."""
+    ref = cv2.GaussianBlur(perfect, (0, 0), limit / 2.3548)
+    gx, gy = (cv2.GaussianBlur(cv2.Sobel(ref, cv2.CV_32F, *d, ksize=3, scale=1 / 8), (0, 0), 0.5 * limit)
+              for d in ((1, 0), (0, 1)))
+    steep = np.hypot(gx, gy)
+    on = region > 0.6
+    if on.sum() < 200 or steep[on].max() <= 1e-4 * disk / limit:
+        return None
+    y, x = np.nonzero(on & (steep >= np.percentile(steep[on], 97)))
+    ux, uy = gx[y, x] / steep[y, x], gy[y, x] / steep[y, x]  # towards the bright side
+
+    def beside(p: np.ndarray, far: float) -> np.ndarray:
+        return cv2.remap(p, (x + far * ux).astype(np.float32), (y + far * uy).astype(np.float32), cv2.INTER_LINEAR,
+                         borderMode=cv2.BORDER_REPLICATE).ravel()
+    ridge = steep[y, x] >= np.maximum(beside(steep, 1.0), beside(steep, -1.0))
+    x, y, ux, uy = x[ridge], y[ridge], ux[ridge], uy[ridge]
+    if len(x) < 10:
+        return None
+    wrong = a - perfect
+    at = np.arange(RIMS_AT[0], RIMS_AT[1] + 0.05, 0.2) * limit
+    return 100 * max(0.0, *(0.5 * float(beside(wrong, far).mean() - beside(wrong, -far).mean()) for far in at)) / disk
+
+
 def _moons(a: np.ndarray, truth: Truth, covered: np.ndarray) -> dict:
     """For each moon that stands free beside the planet: "error", how far its picture is from the true one, all colours together, in
     % of the true one's light (root mean square; 0 the same, 100 as far off as no moon at all); "light", how much light it has
@@ -787,7 +840,9 @@ def score(result: Stack | Picture | np.ndarray | str | Path, truth: Truth | str 
                 colour_shift[name] = [round(float(v), 3) for v in at - green]
     return Score(kind, number, None if truth.empty else _finest(bands), bands, ring_in, ring_out, 100 * seam / disk, sure,
                  invented, noise_disk, noise_sky,
-                 position, position_max, colour_shift, found, colours, _moons(fitted, truth, covered), places, fitted)
+                 position, position_max, colour_shift, found, colours, _moons(fitted, truth, covered),
+                 None if truth.empty else _strength(bands),
+                 None if truth.empty else _rims(lum, perfect, region, truth.limit / fine, disk), None, places, fitted)
 
 
 def _number(bands: list[dict], kind: str) -> float:

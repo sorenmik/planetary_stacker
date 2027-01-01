@@ -200,10 +200,14 @@ class Planet:
     surface = False
     channels = 3
 
-    def __init__(self, key: str, moons: bool = True, plain: bool = False, supersample: int = 1, marked: bool = False) -> None:
+    def __init__(self, key: str, moons: bool = True, plain: bool = False, supersample: int = 1, marked: bool = False,
+                 soft_edge: float = 0.0) -> None:
         """plain: the globe has no markings at all (what a program finds there it has invented). marked: the moons beside the
-        planet have dark and bright regions (invented ones: they are for telling right detail on a moon from wrong)."""
+        planet have dark and bright regions (invented ones: they are for telling right detail on a moon from wrong).
+        soft_edge: the planet's own edge is this soft (arcsec, width at half height), the detail on it is not, as on real
+        recordings of Mars. Why it is so there is not known; here it is the edge of a thick air. For round planets only."""
         self.key, self.moons, self.plain, self.supersample, self.marked = key, moons, plain, supersample, marked
+        self.soft_edge = soft_edge
 
     def view(self, t: float) -> BodyView:
         return body_view(self.key, moment(t))
@@ -232,6 +236,13 @@ class Planet:
             _drawing.ringlets = None
         if self.marked:
             _mark_moons(img, sats, bv, look)
+        if self.soft_edge:
+            to_sky = np.asarray(look.px_to_sky, np.float32) / bv.radius_arcsec
+            y, x = np.mgrid[:look.shape[0], :look.shape[1]].astype(np.float32)
+            x, y = x - np.float32(look.centre[0]), y - np.float32(look.centre[1])
+            far = np.hypot(to_sky[0, 0] * x + to_sky[0, 1] * y, to_sky[1, 0] * x + to_sky[1, 1] * y)
+            part = np.clip((far - 0.80) / 0.12, 0, 1)[..., None]
+            img = (1 - part) * img + part * cv2.GaussianBlur(img, (0, 0), self.soft_edge / look.scale / 2.3548)
         return img[..., ::-1].copy()
 
 

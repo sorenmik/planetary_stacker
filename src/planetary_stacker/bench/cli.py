@@ -96,7 +96,8 @@ def cmd_run(a: argparse.Namespace) -> int:
         line.end()
         for e in entries:
             number = "" if e.stack.number is None else (f"stack {e.stack.number:.1f}, finished {e.picture.number:.1f}, "
-                                                        f"detail {e.picture.detail_arcsec or 0:.2f}″, ")
+                                                        f"detail {e.picture.detail_arcsec or 0:.2f}″, "
+                                                        f"strength {e.picture.strength or 0:.2f}, rims {e.picture.rims or 0:.1f} %, ")
             print(f"{name}, {e.part}: {number}invented {e.picture.invented:.2f} %, {sum(e.seconds.values()):.0f} s", flush=True)
         report(_out(a))
     print(f"Report: {_out(a) / 'report.md'}")

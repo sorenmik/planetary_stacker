@@ -697,7 +697,9 @@ A sharper picture can be a wrong one. So `bench/` makes **recordings whose truth
 * `simulate.py`: a camera with noise, hot pixels, dust and a colour pattern. The imager's own code writes the files, and the true picture lies beside
   them.
 * `score.py`: lays a result on the truth and gives one number from 0 to 100, for the stack and for the finished picture. It also measures the ring at
-  the limb, invented detail and wrong places.
+  the limb, invented detail and wrong places. The number is nearly blind to a picture that is sharpened too much (a Jupiter with a blur 20 % too wide
+  goes from 82.0 to 82.2), so three more stand beside it: how strong the fine detail is (`strength`, 1 = as in reality), the `rims` beside edges,
+  and the `noise` after sharpening. `compare` warns when a result has more points but also more noise.
 * `check.py`: is the picture still the same, and how fast is it? A minute or two, against this computer's baseline.
 * `real.py`: real recordings, judged by how well their two halves agree. They belong to other people and are not in the repository.
 

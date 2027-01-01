@@ -184,6 +184,27 @@ def test_sharpening_raises_a_picture_and_too_much_rings(truth, clean):
     assert too_much.ring_out > after.ring_out + 1 or too_much.ring_in > after.ring_in + 1
 
 
+def test_a_picture_sharpened_too_much_is_told_by_its_strength_and_rims(truth, clean):
+    """The number alone hardly sees it: on a simulated Jupiter with a blur 20 % too wide it even rose."""
+    detail = clean - cv2.GaussianBlur(clean, (0, 0), 1.5)
+    soft, right, strong = (score(clean + k * detail, truth, scale=truth.scale) for k in (0.0, 2.5, 6.0))
+    assert abs(strong.number - right.number) < 2.5  # (the number: nearly the same)
+    assert soft.strength < 0.5 < 0.8 < right.strength < 1.0 < 1.4 < strong.strength
+    assert soft.rims < 1 and right.rims < 1 and strong.rims > 10
+    best = score(truth.perfect, truth, scale=truth.scale / truth.enlarge)
+    assert best.strength == pytest.approx(1.0, abs=0.02) and best.rims < 0.5
+
+
+def test_more_points_with_more_noise_are_no_fair_win(truth, clean):
+    a, b = score(clean, truth, scale=truth.scale), score(truth.perfect, truth, scale=truth.scale / truth.enlarge)
+    assert b.number > a.number
+    assert "times the noise" not in compare({"a": a, "b": b})  # (nothing known)
+    a.noise, b.noise = 0.5, 0.8
+    assert "b: " in compare({"a": a, "b": b}) and "1.6 times the noise" in compare({"a": a, "b": b})
+    b.noise = 0.5
+    assert "times the noise" not in compare({"a": a, "b": b})
+
+
 def test_shift_turn_and_size_are_found_and_cost_nothing(truth, clean):
     m = cv2.getRotationMatrix2D((63.5, 63.5), -5.0, 1.03)  # (OpenCV: positive is anticlockwise)
     m[:, 2] += [3.4, -2.2]
@@ -277,13 +298,14 @@ def test_run_report_compare(out, truth, clean, capsys):
     e = entries[0]
     assert e.stack.number > 20 and e.picture.number is not None and e.settings["stack"]["rounds"] == 1
     assert e.halves["number"] > 0
+    assert e.picture.noise > 0 and e.picture.strength > 0 and e.stack.noise is None
     folder = out / "others" / "tiny"
     folder.mkdir(parents=True)
     a = np.clip(clean / clean.max(), 0, 1)
     cv2.imencode(".tif", (a[..., ::-1] * 65535).astype(np.uint16))[1].tofile(str(folder / "someone-stack.tif"))
     assert cli.main(["--folder", str(out), "others"]) == 0
     text = (out / "report.md").read_text(encoding="utf-8")
-    assert "| tiny | now |" in text and "others/someone" in text and "ideal" in text
+    assert "| tiny | now |" in text and "| strength | rims | noise |" in text and "others/someone" in text and "ideal" in text
     assert (out / "results" / "tiny" / "whole" / "now.strip.png").exists()
     capsys.readouterr()
     assert cli.main(["--folder", str(out), "compare", "now", "ideal", "--recordings", "tiny"]) == 0
