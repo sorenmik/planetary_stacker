@@ -263,7 +263,7 @@ def from_spectrum(freq: np.ndarray, signal: np.ndarray, noise: np.ndarray, modes
     scenes; the Moon's is MOON_FALLS); what falls faster than that is taken to be the blur. Rough (it rests on the assumed
     slope), so it is the last resort where there is no limb, and a check on the limb's answer where there is one. Only sizes
     where the signal is `sure` times above the noise are used: what two halves share falsely (see detail.Detail.trust) is weak
-    and does not count there. None when too few sizes carry that much detail."""
+    and does not count there. None when too few sizes carry that much detail, or when no width of the blur explains it."""
     t = sure_sizes(freq, signal, noise, sure)
     ok = t > 0
     if t.sum() < 4.0:
@@ -278,4 +278,9 @@ def from_spectrum(freq: np.ndarray, signal: np.ndarray, noise: np.ndarray, modes
         return float(np.sum(wgt * (s - m - c) ** 2))
 
     best, _ = nelder_mead(cost, [3.0], [1.5], iters=60)
-    return replace(base.with_seeing(float(abs(best[0]))), source="detail")
+    width = float(abs(best[0]))
+    if np.median(Blur(width, base.shape).otf(k.astype(np.float32))) < 1e-6:
+        # so wide that nothing would be left of the detail that is there. Out there the model no longer changes, so the search ran
+        # off to its end (on small, very blurred disks: the disk's own edge was taken for detail)
+        return None
+    return replace(base.with_seeing(width), source="detail")

@@ -166,6 +166,22 @@ def test_blur_from_the_detail_alone():
     assert found is not None and found.fwhm() == pytest.approx(5.0, rel=0.3)
 
 
+@pytest.mark.parametrize("key, radius", [("mars", 5), ("mars", 9), ("uranus", 5)])
+def test_a_small_very_blurred_disk_does_not_get_an_endless_blur(key, radius):
+    """Without an edge to measure, the blur was read from the detail. A dot has none: the search ran to its end, 100 px, and the
+    picture was a glow that filled the frame."""
+    truth, outline, scale = trial.planet(key, radius, (80, 90))
+    meta = Meta()
+    meta.put("object", key, "typed in")
+    meta.put("aperture_mm", 0.33 * 0.53e-6 / math.radians(scale / 3600) * 1e3, "typed in")
+    stack = trial.observed(truth, Blur(5.0, 2.0), noise=0.0003, outline=outline, scale=scale, meta=meta)
+    f = Finisher(stack)
+    p = f.prepared()
+    assert p["limb"] is None and 2.0 < p["blurs"][1].fwhm(1) < 8.0
+    lum = f.finish(built_in(key).finish).image.mean(axis=2)
+    assert (lum > 0.3 * lum.max()).sum() < 4 * math.pi * (radius + 2.5) ** 2
+
+
 def test_the_moons_fine_detail_is_not_taken_for_a_narrow_blur():
     """The Moon has more fine detail than a planet. Taken for a planet, a recording of it that does not say how good the seeing
     was got too little blur, and a picture that was too soft."""
