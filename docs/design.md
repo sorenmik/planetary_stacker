@@ -492,7 +492,7 @@ Neither draws anything. How they were taught and how well they do is in
 [How it works](how-it-works.md#12-the-two-trained-networks).
 
 * **Ask the AI** (`ai.py`) gets 73 numbers about the stack, never the picture. It scores many settings and moves four controls: sharpness,
-  blur, noise and black, which it only raises (`FREE`). Ten networks have to agree. It holds back where they do not, where there is less
+  blur, noise and black, which it only raises (`FREE`); on Mars not the blur (`STAYS`). Ten networks have to agree. It holds back where they do not, where there is less
   than 0.3 points of 100 to win, and on stacks unlike those it has learned from. The look is left to the recipe: the networks know all eight
   controls, and moving them all wins 2.8 points instead of 2.5, but it undid the look (a real Saturn's globe came to a Lab L of 77, where
   the recipe gives 71 and the pictures it was measured on have 70 to 73). Without black only 1.1 points are left: most of the gain is haze
@@ -502,6 +502,11 @@ Neither draws anything. How they were taught and how well they do is in
   well of. So in the later half of the lessons a quarter of the settings are those that networks taught on the first half would choose
   themselves (`--ask` in `teach.py`). Without that, the same lessons win 0.3 points less (± 0.2, on 498 stacks), make 9 % worse, and lose 29
   points at worst instead of 10.
+  The ground of the lessons is invented, and the networks learned from it how strong the detail at each size should be. On 144 stacks of 48
+  simulated Mars with the ground of a spacecraft's albedo map their blur step alone cost up to 23 points, and 18 % of the pictures got worse.
+  Without it 6 % do, and they win 1.8 points instead of 1.3; on invented ground it costs 0.4 (3.9 instead of 4.4). On the 288 stacks above the blur step
+  brought Mars nothing, but Jupiter 0.5, the Moon 1.0 and Saturn 1.8, so there it stays. Whether it is as wrong on their real ground is not tried.
+  A blur that is not moved stays on Auto: written out to the step of its control (0.02″) it cost two bench Jupiters 0.5 points each.
 * **The trained noise remover** (`trained_noise.py`, off by default) multiplies each layer, place by place, by a number from 0 to 1. So it can
   only take away. A picture made with it says so in the file.
 

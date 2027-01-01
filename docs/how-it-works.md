@@ -462,7 +462,7 @@ about the stack: how much the two halves agree at each size of detail, the noise
 picture is, how much light lies beside the planet. It never gets the picture, and it gives no picture back. Its answer is four
 numbers, each one that the control can show: **Sharpness**, **Blur**, **Denoise all** and **Black point**. A higher black point
 makes the sky darker and takes haze away; the AI never makes the sky lighter. The look is not its business: **Saturation**,
-**Gamma**, **Local contrast** and **White point** stay as they are.
+**Gamma**, **Local contrast** and **White point** stay as they are. On Mars it leaves **Blur** alone too, see below.
 
 It has learned like this. A simulated stack is finished with 48 different settings, and each result is compared with the truth
 finished in the look of the recipe. The network learns how many points each setting wins or loses. For your stack it is asked
@@ -472,11 +472,17 @@ That won 0.3 points more, but it changed the look: a Saturn became too bright, a
 of the lessons, some of the 48 settings are those that networks taught before would have chosen. That shows them where they hope
 for too much.
 
-On 288 simulated stacks, from 96 recordings that it had never seen, the finished picture went from 72.9 to 75.4 points of 100 on
-average: 55 % got better, 39 % stayed the same, and 6 % got worse, by 10.3 points at most. Uranus (11.4, but only 9 stacks) and
-the Moon (4.3) gain most, Saturn (1.9) and Mars (1.2) less, Jupiter (0.5) little. For Jupiter the recipe is already near the
-best that these controls can do. On the 11 recordings of the test bench the average went from 75.9 to 76.5. So look at the
+On 288 simulated stacks, from 96 recordings that it had never seen, the finished picture went from 72.7 to 75.3 points of 100 on
+average: 53 % got better, 42 % stayed the same, and 5 % got worse, by 10.3 points at most. Uranus (11.4, but only 9 stacks) and
+the Moon (4.3) gain most, Saturn (2.1) and Mars (1.1) less, Jupiter (0.7) little. For Jupiter the recipe is already near the
+best that these controls can do. On the 11 recordings of the test bench the average went from 75.7 to 76.4. So look at the
 result, and press **Undo** when you like the recipe better.
+
+It tells a wrong blur by how strong the detail is at each size. For that it has to know what the ground looks like, and the
+ground of its lessons is invented. On 144 simulated stacks of Mars with the real ground, from a map made by a spacecraft, its
+blur was worse than the one that the program reads from the planet, by up to 23 points. So on Mars it leaves the blur alone. Of
+these pictures 6 % still get worse, by 2.5 points at most, where it was 18 % and 11.6 points; on average they win 1.8 points
+instead of 1.3. With the other planets and the Moon this has not been tried on real ground.
 
 It holds back in two cases. Where it expects to win less than 0.3 points, the recipe's settings stay. And on a stack that is
 very different from all it has learned from, it goes only a part of the way, or leaves the controls where they are, and says so.

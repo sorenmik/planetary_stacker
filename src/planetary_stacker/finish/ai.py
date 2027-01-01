@@ -2,9 +2,10 @@
 
 A small neural network looks at what is known about a stack (how much detail its two halves agree on, the noise, the blur, how
 bright and colourful the picture is) and says where four controls should stand: sharpness, blur, noise out, and how dark the sky
-is (the black point, which takes haze away). The look is not its business: strength of the colours, middle tones, local contrast
-and white stay as the recipe or the user has them. The picture is then made from these numbers alone, by the same code as always. So whoever sets the controls to the same numbers by hand gets the same picture, bit for bit,
-and every number can be changed afterwards. That is also why each number is one that its control can show (`STEPS`).
+is (the black point, which takes haze away). On Mars it leaves the blur alone. The look is not its business: strength of the
+colours, middle tones, local contrast and white stay as the recipe or the user has them. The picture is then made from these
+numbers alone, by the same code as always. So whoever sets the controls to the same numbers by hand gets the same picture, bit
+for bit, and every number can be changed afterwards. That is also why each number is one that its control can show (`STEPS`).
 
 **What it has learned.** `bench/teach.py` draws planets and pieces of the Moon whose true look is known, spoils them
 as a telescope, the air, haze and a camera would, and finishes each with many settings. The network learns how much nearer to the
@@ -46,6 +47,10 @@ NAMES = tuple(MOVES)
 # The networks have learned what all of these bring, but only these are moved: the others make the look, and that was chosen (on the
 # pictures of a master, or by the user). The sky is only made darker: a lighter one shows grey.
 FREE = {n: MOVES[n] for n in ("strength", "blur", "denoise")} | {"black": (0.0, *MOVES["black"][1:])}
+# What it leaves alone on one kind of object. It tells a wrong blur by how strong the detail is at each size, so it has to know what
+# the ground is like. That of the lessons is invented: on 48 simulated Mars with the real ground its blur was worse than the
+# one that the program had measured, by up to 23 points of 100
+STAYS = {"mars": ("blur",)}
 
 
 @dataclass
@@ -62,12 +67,17 @@ class Advice:
 # --- what the network is told about a stack -----------------------------------------------------------------------------------
 
 
+def _kind(stack: Stack) -> str:
+    """Which of `KINDS` the object is."""
+    obj = str(stack.meta.get_value("object") or "")
+    kind = _KIND.get(obj, obj)
+    return kind if kind in KINDS else ""
+
+
 def features(stack: Stack, pic: Picture) -> np.ndarray:
     """pic: the stack finished with its recipe. Only numbers that do not depend on how large the frame around the object is."""
     info, curve, s = pic.info, pic.curve, pic.settings
-    obj = str(stack.meta.get_value("object") or "")
-    kind = _KIND.get(obj, obj)
-    kind = kind if kind in KINDS else ""
+    kind = _kind(stack)
     out = [1.0 if kind == k else 0.0 for k in KINDS]
     blur = float(info.get("blur_px") or 3.0)
     detail = float(info.get("detail_px") or 2.0)
@@ -141,7 +151,8 @@ def _shown(name: str, value: float) -> float:
 
 def typed(start: Picture, moves: dict | None = None, asked: FinishSettings | None = None) -> FinishSettings:
     """Settings with the numbers of `SETS` written out, `moves` away from those of the picture `start` (its `settings` say what was used).
-    asked: the settings it was made with, for what the AI leaves as it is."""
+    asked: the settings it was made with, for what the AI leaves as it is. (The blur too, when it is not moved: on Auto it is finer
+    than the steps of its control, and written out it cost a simulated Jupiter half a point of 100.)"""
     m = {k: 0.0 for k in NAMES} | (moves or {})
     u = start.settings
     s = asked or u
@@ -149,11 +160,14 @@ def typed(start: Picture, moves: dict | None = None, asked: FinishSettings | Non
     new_black = _shown("black", black + m["black"] * white)
     # (white is counted from black: shown is their sum)
     new_white = _shown("white", new_black + white * math.exp(m["white"]) * (1 - m["black"])) - new_black
-    lo, hi = (0.02, 20.0)
+    found = float(u.psf_fwhm)
+    blur = _shown("psf_fwhm", float(np.clip(found * math.exp(m["blur"]), 0.02, 20.0)))
+    if asked is not None and blur == _shown("psf_fwhm", found):
+        blur = asked.psf_fwhm
     colour = start.image.ndim == 3
     return replace(
         s, auto=True, layers=None, strength=_shown("strength", float(np.clip(u.strength + m["strength"], -1, 1))),
-        psf_fwhm=_shown("psf_fwhm", float(np.clip(float(u.psf_fwhm) * math.exp(m["blur"]), lo, hi))),
+        psf_fwhm=blur,
         denoise=_shown("denoise", float(np.clip(u.denoise + m["denoise"], 0, 2))),
         local_contrast=_shown("local_contrast", float(np.clip(u.local_contrast + m["local"], 0, 1))),
         saturation=_shown("saturation", float(np.clip(u.saturation * math.exp(m["saturation"]), 0, 2.5))) if colour
@@ -225,10 +239,17 @@ LEAST = 0.3  # points of 100: with less to win, the recipe's settings stay
 STRANGE = (0.7, 1.3)  # (`Nets.strange`) from here on it goes only a part of the way; and from here on it moves nothing
 
 
+def free(x: np.ndarray) -> dict[str, tuple]:
+    """The controls that are moved for a stack with the features x."""
+    kind = KINDS[int(np.argmax(x[:len(KINDS)]))]
+    return {n: reach for n, reach in FREE.items() if n not in STAYS.get(kind, ())}
+
+
 def best_moves(x: np.ndarray, net: Nets, doubt: float = DOUBT) -> tuple[dict, float]:
     """The moves that the networks think best for a stack, and the points they expect from them. One control after the other is
     tried at every place, until none of them wants to move."""
-    grid = {n: np.append(np.arange(lo, hi + 1e-6, step), 0.0).astype(np.float32) for n, (lo, hi, step) in FREE.items()}
+    able = free(x)
+    grid = {n: np.append(np.arange(lo, hi + 1e-6, step), 0.0).astype(np.float32) for n, (lo, hi, step) in able.items()}
     reach = np.array([MOVES[n][1] - MOVES[n][0] for n in NAMES], np.float32)
 
     def worth(m: np.ndarray) -> np.ndarray:
@@ -237,7 +258,7 @@ def best_moves(x: np.ndarray, net: Nets, doubt: float = DOUBT) -> tuple[dict, fl
     starts = [np.zeros(len(NAMES), np.float32)]
     rng = np.random.default_rng(0)  # (always the same: the same stack gets the same answer)
     some = np.zeros((400, len(NAMES)), np.float32)
-    for n, (lo, hi, _) in FREE.items():
+    for n, (lo, hi, _) in able.items():
         some[:, NAMES.index(n)] = rng.uniform(0.6 * lo, 0.6 * hi, len(some))
     starts += list(some[np.argsort(-worth(some))[:3]])
     found = []
@@ -298,8 +319,10 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
         raise CannotSay(why)
     job = job or Job()
     look = look or recipe.built_in(stack.meta.get_value("object")).finish
-    # (what belongs to one picture alone is found anew)
-    asked = replace(look, auto=True, method="wiener", layers=None, psf_fwhm=None, black=None)
+    # (what belongs to one picture alone is found anew, unless it is left alone)
+    asked = replace(look, auto=True, method="wiener", layers=None, black=None)
+    if "blur" not in STAYS.get(_kind(stack), ()):
+        asked = replace(asked, psf_fwhm=None)
     f = finisher or finisher_for(stack)
     start = f.finish(asked, job.part(0.0, 0.9))
     if look.white is not None and look.black is not None:  # (white counts from black: its level stays where the user put it)
@@ -318,8 +341,8 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
             note = "This stack is unlike those the AI has learned from, so it " + (
                 "moved the controls only a part of the way." if part > 0.05 else "left them alone.")
             moves = moves if part > 0.05 else {}
-    settings, was = typed(start, moves, asked), typed(start, {}, asked)
+    settings, was = typed(start, moves, asked), typed(start)
     changed = [(n, numbers.shown(n, was, stack), numbers.shown(n, settings, stack)) for n in SETS
-               if getattr(was, n) != getattr(settings, n)]
+               if getattr(settings, n) not in (getattr(was, n), getattr(asked, n))]
     job.step(1.0)
     return Advice(settings, start.settings, gain, moves, changed, note, asked.white)

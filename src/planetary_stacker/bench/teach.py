@@ -354,7 +354,7 @@ def _asked(rng: np.random.Generator, x: np.ndarray, net: ai.Nets) -> list[dict]:
         out.append(best)
         for _ in range(ASKED // 3 - 1):
             out.append({n: float(np.clip(best.get(n, 0.0) + rng.normal(0, 0.08) * (hi - lo), lo, hi))
-                        for n, (lo, hi, _) in ai.FREE.items()})
+                        for n, (lo, hi, _) in ai.free(x).items()})
     return out
 
 

@@ -48,6 +48,8 @@ def test_every_number_is_one_that_its_control_can_show(stack, advice):
         s = ai.typed(pic, moves, built_in("jupiter").finish)
         for name, step in ai.STEPS.items():
             v = getattr(s, name)
+            if name == "psf_fwhm" and v is None:  # (moved by less than a step)
+                continue
             for x in v or [] if name == "balance" else [v + (s.black if name == "white" else 0)]:
                 assert math.isclose(x / step, round(x / step), abs_tol=2e-3), (name, x)
         assert s.auto and s.layers is None and s.white > 0
@@ -55,7 +57,12 @@ def test_every_number_is_one_that_its_control_can_show(stack, advice):
         black, white = round(float(f"{100 * s.black:.2f}") / 100, 5), float(f"{100 * (s.black + s.white):.2f}") / 100
         assert s.black == black and s.white == round(white - black, 5)
     s = advice.settings
-    assert None not in (s.psf_fwhm, s.black, s.white, s.gamma) and s.balance is None
+    assert None not in (s.black, s.white, s.gamma) and s.balance is None
+    # a blur that is not moved stays on Auto, or what the user has typed: to the step of its control it would be another one
+    usual, hand = built_in("jupiter").finish, replace(built_in("jupiter").finish, psf_fwhm=3.0)
+    assert ai.typed(pic, {"strength": 0.1}, usual).psf_fwhm is None and ai.typed(pic, {"blur": 1e-4}, usual).psf_fwhm is None
+    assert ai.typed(pic, {"blur": 0.1}, usual).psf_fwhm == pytest.approx(1.1 * pic.settings.psf_fwhm, abs=0.03)
+    assert ai.typed(Finisher(stack).finish(hand), {"strength": 0.1}, hand).psf_fwhm == 3.0
 
 
 def test_the_same_stack_gets_the_same_answer(stack, advice):
@@ -110,6 +117,29 @@ def test_it_leaves_the_look_alone(stack, monkeypatch):
     # a white that the user typed stays at its level, whatever black becomes
     s = ai.suggest(stack, replace(look, black=0.06, white=0.9)).settings
     assert s.black + s.white == pytest.approx(0.96, abs=2e-4) and s.black != 0.06
+
+
+def test_it_leaves_the_blur_of_mars_alone(monkeypatch):
+    """What the ground of its lessons looks like is invented, and on the real ground its blur was worse than the measured one."""
+    net = ai.nets()
+    kinds = {k: np.eye(len(ai.KINDS), dtype=np.float32)[i] for i, k in enumerate(ai.KINDS)}
+    moved = {k: set() for k in kinds}
+    for seed in range(12):
+        x = net.middle + np.random.default_rng(seed).normal(0, 1, len(net.middle)).astype(np.float32) * net.spread
+        for k, one in kinds.items():
+            x[:len(one)] = one
+            moved[k] |= set(ai.best_moves(x, net)[0])
+    assert "blur" not in moved["mars"] and "black" in moved["mars"]
+    assert "blur" in moved["jupiter"] and "blur" in moved["moon"] and "blur" in moved["saturn"]
+    truth, outline, scale = planet("mars", 45, (120, 130))
+    s = observed(truth, Blur(4.0), outline=outline)
+    s.scale = scale
+    s.meta.put("object", "mars", "typed in")
+    monkeypatch.setattr(ai, "best_moves", lambda *a: ({"strength": 0.2, "black": 0.03}, 4.0))
+    look = built_in("mars").finish
+    said = ai.suggest(s, look), ai.suggest(s, replace(look, psf_fwhm=0.18))
+    assert [v.settings.psf_fwhm for v in said] == [None, 0.18] and said[0].start.psf_fwhm == pytest.approx(0.16, abs=0.01)
+    assert all({n for n, *_ in v.changed} == {"strength", "black"} for v in said)
 
 
 def test_the_others_of_a_night_follow(stack, advice):
