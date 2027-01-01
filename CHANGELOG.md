@@ -27,6 +27,8 @@ between minor versions. The program shows its version in the window title, write
 - **Mars is no longer sharpened too much.** The program reads the blur from the planet's edge. On some recordings that edge is softer
   than the detail on the disk, and then dark and bright rims stood beside every dark area. The detail now has a say in how wide the
   blur can be. Most other pictures stay as they were.
+- **Mars has a soft edge.** The haze over the edge of Mars is real, so it now fades out softly and slightly bluish. Before, the edge was
+  cut off sharply and had the colour of the ground beside it.
 - **No second rim on Jupiter.** Weeks away from opposition the Sun lights a planet a little from the side, and the sharpening made a dark and
   a bright line inside the edge of that. The edge is now worked out with the Sun where it stood on that day.
 - **The shadow of a moon on Jupiter is black**, no longer grey. What keeps dark lines away from strong edges took it for one of them.

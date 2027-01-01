@@ -61,6 +61,12 @@ SIZES_TO_TELL, FLATTER = 7.5, 1.0
 LEAST_OF_LIMB = 0.75  # of the limb's blur is taken at least, whatever the detail says
 RIND_DEG, RIND_FINE = 10.0, 0.4  # degrees along the limb, blurs across it: so long and so thin a line there is no detail
 NO_GROUND = ("jupiter", "uranus", "neptune")  # (on Mars the edge of a dark plain can run along the limb; Saturn has its rings)
+AIRY = ("mars",)  # its thin air and the haze in it end softly and bluish at the limb: no hard edge, and that colour is real
+AIRY_EDGE = 0.6  # of the blur: softer than that no such edge is made
+# of the edge's blur: so far from the middle one of the three a colour's edge may lie there (further off it is believed less and
+# less, at twice as far not at all), and from so far on the rim's own colour is not shown. (At most 0.09 on 14 simulated
+# recordings and a real one; 1.6 on one whose colours do not fit each other)
+RIM_APART, RIM_LOST = 0.09, 0.5
 MARGIN = 2.0  # blurs: how far inside a fitted limb the halves are compared (nearer, its misfit is taken for detail)
 FAINT_IN_GAP = 0.15  # of the object's brightness: fainter pieces in a gap that the object encloses are no part of it
 SKY_LEAST = 2e-3  # of the object's brightness: what is fainter in the sky far from the object is taken for sky
@@ -256,11 +262,23 @@ class Finisher:
             limb = disk.fit_disk(img, outline, base, sky_at, _sun_of(st)) if outline is not None else None
         job.step(0.5)
         p["ringed"] = ringed
+        p["airy"] = st.meta.get_value("object") in AIRY
         p["outline"], p["limb"], p["surface"] = (limb.outline if limb else globe if ringed else outline), limb, surface
         if limb is not None:
             sharp = limb.sharp(lum.shape)
             p["model_sharp"], p["model_blur"] = sharp, limb.through(sharp)
             guess = limb.blur.fwhm(min(1, nc - 1))
+            p["clean_limb"] = limb
+            if p["airy"] and limb.grow:
+                # (the rim keeps its own colour: then the colours' edges must lie at nearly one place. One that a lens draws
+                # larger would stand out as a ring. Where they lie far apart the colours cannot be told at the rim)
+                usual = float(np.median(limb.grow))
+                apart = max(abs(v - usual) for v in limb.grow) / guess
+                p["airy"] = apart < RIM_LOST
+                if p["airy"] and apart > RIM_APART:
+                    believed = max(0.0, 2.0 - apart / RIM_APART)
+                    p["clean_limb"] = replace(limb, grow=[usual + believed * (v - usual) for v in limb.grow])
+                    p["model_sharp"] = p["clean_limb"].sharp(lum.shape)
             if st.meta.get_value("object") in NO_GROUND:
                 # the telescope's true blur is never quite the model's: a thin line along the limb is left, of which sharpening
                 # would make a second rim. Nothing in the clouds follows the limb so finely, so it is the model's
@@ -406,7 +424,7 @@ class Finisher:
             # detail. Through a wrong one it would leave a ring)
             model_blur = p["model_blur"] if by_limb else edges[1]
             # the clean edge: as soft as the finest detail that is real, and never sharper than the pixels can show
-            soft = _clean_edge(d, blurs[min(1, nc - 1)].fwhm(min(1, nc - 1)))
+            soft = _clean_edge(d, blurs[min(1, nc - 1)].fwhm(min(1, nc - 1)), p["airy"])
             model_clean = cv2.GaussianBlur(model_sharp, (0, 0), soft)
             if model_clean.ndim == 2:
                 model_clean = model_clean[..., None]
@@ -509,7 +527,7 @@ class Finisher:
         lost = 0.0
         if sh["clean"] == "disk":  # (along the outline, not along a level of brightness: that lies further in where a dark
             # belt meets the limb, and the limb would look many-sided. Each colour's disk has its own size)
-            limb = p["limb"]
+            limb = p["clean_limb"]
             beyond = np.dstack([limb.beyond(x.shape[:2], c) for c in range(p["nc"])])
             outside = beyond > 0
             if limb.lit is not None:  # the dark side of the disk is as empty as the sky
@@ -528,7 +546,7 @@ class Finisher:
             # thing in the sky)
             far = beyond.min(axis=2)
             rest = rest - _glow(rest, far, int(max(float(far.max()), 1.0)) + 1, falling=False)
-        kept = _sky_kept(rest, _mean(n), p["level"], blur_px, beyond, max(1.5, 2.5 * _clean_edge(p["detail"], blur_px)),
+        kept = _sky_kept(rest, _mean(n), p["level"], blur_px, beyond, max(1.5, 2.5 * _clean_edge(p["detail"], blur_px, p["airy"])),
                          2.0 * lost, p["few"])
         return x * kept + model * bal * ((1.0 - kept) * outside), kept
 
@@ -540,11 +558,11 @@ class Finisher:
         then ends each colour's edge at another place and leaves a coloured rim, which no planet has. From about one width
         of the blur inside the limb outwards, every place takes its colour from the same direction a little further in, and
         the brightness that two of the three colours agree on. Where the colours agree this changes nothing. Not for
-        Saturn (rings cross the rim) and not
-        where no disk was fitted; a terminator keeps its shading, as that is brightness."""
+        Saturn (rings cross the rim), not for Mars (haze colours its rim, see AIRY) and not where no disk was fitted; a
+        terminator keeps its shading, as that is brightness."""
         if x.shape[2] != 3 or sh.get("clean") != "disk" or p["limb"] is None:
             return x
-        if p.get("ringed"):
+        if p.get("ringed") or p.get("airy"):
             return x
         limb = p["limb"]
         o = limb.outline
@@ -866,9 +884,11 @@ def finish(stack: Stack, settings: FinishSettings | None = None, job: Job | None
 
 
 # ---------------------------------------------------------------------- helpers
-def _clean_edge(d: detail_.Detail, blur_px: float) -> float:
+def _clean_edge(d: detail_.Detail, blur_px: float, airy: bool = False) -> float:
     """How soft (sigma, px) a model's clean edge is made: as the finest detail that is real. A disk of a few pixels has no
     detail to go by; its edge is made at least twice as sharp as the blur left it."""
+    if airy:
+        return float(np.clip(d.detail_px, 1.0, max(1.0, min(6.0, AIRY_EDGE * blur_px)))) / 2.355
     return float(np.clip(d.detail_px / 2.27, 1.0, max(1.0, min(6.0, 0.5 * blur_px)))) / 2.355
 
 

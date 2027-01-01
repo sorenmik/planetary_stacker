@@ -462,6 +462,21 @@ blur was read from a limb softer than the detail. Strength of the detail in gree
 | Our finished picture before | 1.50 | 1.39 | 1.32 | 1.12 |
 | With the detail as a check on the limb's blur | 1.04 | 0.98 | 1.00 | 1.00 |
 
+The limb of Mars has its own rule (`AIRY`), as its haze is real: no hard edge, and bluish. The clean edge is as soft as the finest detail
+(at most `AIRY_EDGE` of the blur) and `_plain_rim` leaves it alone. The three colours' edges may then lie only as far apart as they do on
+recordings whose colours fit (`RIM_APART`); from `RIM_LOST` on the rim is coloured as on other planets. The finished picture of the same
+recording against his six (the edge in % of the radius from 80 to 20 % of the brightness, the colours at 0.97 of the radius as a part of
+those half way out):
+
+| Limb of Mars | His six | Before | Now |
+|---|---|---|---|
+| Width of the edge | 3.0 to 7.5, average 5.1 | 3.0 | 4.0 |
+| Red left at the rim | -0.21 to 0.59, middle 0.34 | 0.50 | 0.28 |
+| Yellow left at the rim | 0.33 to 0.67, middle 0.45 | 0.63 | 0.47 |
+
+On 15 simulated recordings it cost 0.1 points of 100 on average and 0.3 at most. An edge as soft as 0.8 of the blur comes nearer to his width
+(about 5 %) and costs up to 0.5. Without the model of the disk the real edge looks much the same, but a ring stands round it.
+
 *Ask the AI* was taught again with this look and today's sharpening, see [the two networks](#the-two-networks).
 
 `Finisher` keeps the result of every step and repeats only what a changed setting needs. That is what makes the sliders live.

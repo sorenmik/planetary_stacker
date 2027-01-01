@@ -13,7 +13,8 @@ import pytest
 
 from planetary_stacker.finish import disk, trial
 from planetary_stacker.finish.blur import Blur, from_telescope
-from planetary_stacker.finish.finish import LEAST_OF_LIMB, LIMB_BLUR, Finisher, _away, _lines_beside, _sky_kept
+from planetary_stacker.finish.finish import (AIRY_EDGE, LEAST_OF_LIMB, LIMB_BLUR, Finisher, _away, _clean_edge, _lines_beside,
+                                               _sky_kept)
 from planetary_stacker.finish.which import finisher_for
 from planetary_stacker.geometry.planet import PlanetView
 from planetary_stacker.jobs import Job, Stopped
@@ -245,6 +246,73 @@ def test_the_sky_beside_a_limb_falls_to_black_without_dots(key, colours):
         stack = replace(_all(stack, lambda v: v[..., 0]), black=float(np.mean(stack.black)))
     image = finisher_for(stack).finish(FinishSettings()).image
     assert _rise(image, o) < 1.5
+
+
+def _bluish_mars(larger: float = 1.0, key: str = "mars") -> tuple[np.ndarray, Outline, Stack]:
+    """Mars with haze at its limb: blue darkens less towards it than red. larger: the blue disk is so many times the others."""
+    truth, o, scale = trial.planet(key, 70, (250, 260), datetime(2022, 12, 10, 3, tzinfo=timezone.utc))
+    mu = np.sqrt(np.clip(1.0 - _radius(truth.shape, o) ** 2, 0.02, 1.0))
+    truth = truth * np.dstack([np.ones_like(mu), mu ** -0.1, mu ** -0.35]).astype(np.float32)
+    if larger != 1.0:
+        m = np.float32([[larger, 0, o.cx * (1 - larger)], [0, larger, o.cy * (1 - larger)]])
+        truth[..., 2] = cv2.warpAffine(np.ascontiguousarray(truth[..., 2]), m, truth.shape[1::-1], flags=cv2.INTER_LINEAR)
+    meta = Meta()
+    meta.put("object", key, "file")
+    return truth, o, trial.observed(truth, Blur(4.0, 1.2), 0.0006, outline=o, scale=scale, meta=meta)
+
+
+def _radius(shape: tuple, o: Outline) -> np.ndarray:
+    yy, xx = np.mgrid[:shape[0], :shape[1]]
+    return (np.hypot(xx - o.cx, yy - o.cy) / o.radius).astype(np.float32)
+
+
+def _blue_to_red(img: np.ndarray, o: Outline, lo: float, hi: float) -> float:
+    """At so many radii from the middle, as a part of what it is on the disk."""
+    r = _radius(img.shape, o)
+    there, disk_ = img[(r > lo) & (r < hi)].mean(axis=0), img[r < 0.6].mean(axis=0)
+    return float((there[2] / disk_[2]) / max(there[0] / disk_[0], 1e-6))
+
+
+def _edge_width(img: np.ndarray, o: Outline) -> float:
+    """Over how many px the light falls from 80 to 20 % of what it is just inside the limb."""
+    r, lum = _radius(img.shape, o), img.mean(axis=2)
+    at = np.arange(0.9, 1.15, 0.005)
+    v = np.array([np.median(lum[np.abs(r - x) < 0.008]) for x in at]) / np.median(lum[(r > 0.84) & (r < 0.88)])
+    return float(np.interp(-0.2, -v, at) - np.interp(-0.8, -v, at)) * o.radius
+
+
+def test_the_limb_of_mars_is_soft_and_keeps_its_own_colour(monkeypatch):
+    """The haze over the limb of Mars is real: bluish, and with no hard edge. The rim of another planet takes its colour from
+    the disk just inside it."""
+    truth, o, stack = _bluish_mars()
+    f = Finisher(stack)
+    lin = f.linear(FinishSettings())[0]
+    monkeypatch.setattr("planetary_stacker.finish.finish.AIRY", ())
+    plain = Finisher(stack).linear(FinishSettings())[0]
+    true = _blue_to_red(truth, o, 0.94, 0.98)
+    assert _blue_to_red(lin, o, 0.94, 0.98) == pytest.approx(true, rel=0.10)
+    assert _blue_to_red(plain, o, 0.94, 0.98) < 0.8 * true
+    assert _edge_width(lin, o) > _edge_width(plain, o)
+    d, blur = f.prepared()["detail"], f.prepared()["blurs"][1].fwhm(1)
+    assert _clean_edge(d, blur, True) * 2.355 == pytest.approx(min(d.detail_px, AIRY_EDGE * blur))
+    assert _clean_edge(d, blur, True) > 1.2 * _clean_edge(d, blur)
+    assert _rise(lin, o) < 1.0  # (no second ring outside)
+
+
+@pytest.mark.parametrize("larger, own", [(1.02, True), (1.08, False)])
+def test_a_blue_disk_drawn_larger_gives_mars_no_blue_ring(larger, own, monkeypatch):
+    """A lens can draw one colour larger. A little of that is taken out at the rim; with much of it the rim's own colour says
+    nothing, and it gets that of the disk."""
+    _, o, fitting = _bluish_mars()
+    _, _, stack = _bluish_mars(larger)
+    usual = _blue_to_red(Finisher(fitting).linear(FinishSettings())[0], o, 1.0, 1.02)
+    f = Finisher(stack)
+    found = _blue_to_red(f.linear(FinishSettings())[0], o, 1.0, 1.02)
+    assert f.prepared()["airy"] == own
+    monkeypatch.setattr("planetary_stacker.finish.finish.RIM_APART", 9.0)
+    monkeypatch.setattr("planetary_stacker.finish.finish.RIM_LOST", 9.0)
+    believed = _blue_to_red(Finisher(stack).linear(FinishSettings())[0], o, 1.0, 1.02)
+    assert found < 1.4 * usual and found < 0.6 * believed  # (1.3 and 0.5 times it)
 
 
 # ---------------------------------------------------------------- disks that are not plain

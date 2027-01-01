@@ -281,6 +281,16 @@ Measured: on Jupiters of six real nights the lines along the edge became 34 to 7
 from 8° or more beside us. On simulated Jupiters the disk's middle is found to 0.1 pixels instead of 2, and the picture near the
 sunlit edge is a fifth closer to the truth.
 
+**Mars ends softly.** The clean edge of other planets is about half as wide as the finest detail, and its rim takes its colour
+from the disk just inside it, because a colour that is blurred more than the others would leave a coloured ring. On Mars haze
+lies over the edge. It is real, bluish, and fades out. So its edge is made as soft as the finest detail, but no softer than
+0.6 of the blur, and the rim keeps its own colour. When a lens draws one colour larger than the others, that difference is
+taken out at the rim. When the colours do not fit each other at all, the rim is coloured as on other planets.
+
+Measured: on 15 simulated recordings of Mars no result lost more than 0.3 points of 100. Where the edge itself is soft, the
+false bright ring inside it fell from 2.5 to 4.5 % of the disk's brightness to 0.7 to 1.4 %. Where there is haze, blue at the
+edge is 1.6 times as strong as red there, compared with the middle of the disk; in truth it is 1.7 times, and it was 1.4 before.
+
 A strong edge inside the planet, such as the edge of a polar cap, gets such lines too. They are held back there. But the shadow
 of a moon is no such line: it is a black spot smaller than the blur, and the blur has filled it with light. So a small dark
 spot may become darker than it is in the stack. On a simulated Jupiter the shadows of Io and Europa have 5 % of the brightness
