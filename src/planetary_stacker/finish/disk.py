@@ -422,12 +422,16 @@ def _smooth_round(v: np.ndarray, wgt: np.ndarray, sigma: float) -> np.ndarray:
 def _slow_round(v: np.ndarray, wgt: np.ndarray, waves: int = 4) -> np.ndarray:
     """The part of v (one value for each direction round the disk) that changes slowly: up to `waves` waves round the circle,
     fitted with weights. A limb that is off its ellipse is so in this way (the centre, the flattening, a slight warp); what
-    changes faster is a belt or a zone meeting the limb, and following it would make the limb many-sided."""
+    changes faster is a belt or a zone meeting the limb, and following it would make the limb many-sided. In the directions
+    without weight it goes at most `GAP` px beyond what it is in the others: nothing holds the waves there, and on a very blurred
+    Mars they ran 1,800 px away."""
     t = np.arange(len(v)) * (2 * math.pi / len(v))
     basis = np.stack([np.ones(len(v))] + [f(m * t) for m in range(1, waves + 1) for f in (np.cos, np.sin)], axis=1)
     w = np.sqrt(np.maximum(wgt, 0.0))
     sol, *_ = np.linalg.lstsq(basis * w[:, None], v * w, rcond=None)
-    return basis @ sol
+    got = basis @ sol
+    seen = got[w > 0]
+    return np.clip(got, seen.min() - GAP, seen.max() + GAP) if seen.size else got
 
 
 def _centred(limb: Limb) -> Limb:
@@ -450,6 +454,7 @@ def _centred(limb: Limb) -> Limb:
     return replace(limb, outline=new, shift=again(far), amp=np.array([again(a) for a in limb.amp], np.float32))
 
 
+GAP = 1.0
 BRIGHTER = 1.8  # times the limb's middle brightness: such directions are no plain limb (dark belts and bright zones reach from
 # 0.7 to 1.5 times, the polar cap of Mars twice)
 EDGE = 2.0  # times the seeing: how far inside the limb still counts fully when the limb is fitted

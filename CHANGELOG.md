@@ -50,6 +50,7 @@ between minor versions. The program shows its version in the window title, write
   made Saturn too bright and Mars pale.
 - **Ask the AI** has learned the new sharpening. On simulated recordings it had never seen it makes 6 % of the pictures worse, where the
   old one now made 24 % worse. It gains most on the Moon and on hazy recordings, and little on Jupiter.
+- **A very blurred planet** could stop the sharpening with an error. Now it is finished like the others.
 
 ## 0.1.1 — 2026-12-30
 

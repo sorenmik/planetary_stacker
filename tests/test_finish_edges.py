@@ -412,6 +412,21 @@ def test_a_bright_polar_cap_does_not_bend_the_limb():
     assert math.hypot(found.outline.cx - o.cx, found.outline.cy - o.cy) < 1.0 and np.abs(found.shift).max() < 1.0
 
 
+def test_the_limb_does_not_run_away_where_nothing_is_seen_of_it():
+    """Where a part of the limb does not count, nothing held the slow waves round the disk. On a very blurred Mars they went
+    1,800 px off, and the finishing stopped with an error."""
+    t = np.arange(disk.N_ANGLES) * (2 * math.pi / disk.N_ANGLES)
+    shift = 0.4 * np.cos(2 * t) + np.random.default_rng(2).normal(0, 0.3, len(t))
+    all_round = disk._slow_round(shift, np.ones(len(t)))
+    assert np.abs(all_round - 0.4 * np.cos(2 * t)).max() < 0.3
+    for seen in (0.5, 0.25, 0.1):  # of the way round
+        wgt = (t < seen * 2 * math.pi).astype(float)
+        got = disk._slow_round(shift, wgt)
+        there = got[wgt > 0]
+        assert there.min() - disk.GAP <= got.min() and got.max() <= there.max() + disk.GAP
+    assert np.isfinite(disk._slow_round(shift, np.zeros(len(t)))).all()
+
+
 # ---------------------------------------------------------------- settings
 def test_settings_changed_there_and_back_give_what_a_fresh_start_gives():
     truth, o, stack = _stack(radius=45)
