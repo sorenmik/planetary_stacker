@@ -850,7 +850,9 @@ class Session(QObject):
         ai, r, now = backend.part("finish.ai", "The AI"), self.recipe_of(p), p.finish_settings
         usual = r.finish if r is not None else FinishSettings()
         # (it begins at the recipe every time, so that it says the same when it is asked again. What it never sets stays as it is)
-        look = replace(now, strength=usual.strength, denoise=usual.denoise)
+        look = replace(now, denoise=usual.denoise)
+        if "strength" not in ai.leaves_alone(p.stack):
+            look = replace(look, strength=usual.strength)
         if p.advice is not None and (now.black, now.white) == (p.advice.settings.black, p.advice.settings.white):
             look = replace(look, black=None, white=p.advice.white_asked)  # (numbers that the AI wrote down: nobody chose them)
         engine = p.look = p.look or backend.Look(p.stack)

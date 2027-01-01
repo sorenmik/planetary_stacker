@@ -60,24 +60,27 @@ def test_by_hand_it_is_the_same_picture(app, window, jupiter):
     w.sharpen.ai_b.click()
     assert pump(app, 0.2, lambda: p.advice is not None and w.work.idle())
     assert p.finish_settings == p.advice.settings and p.recipe_name == "Set by the AI"
-    assert w.recipe_box.currentText() == "Set by the AI" and w.sharpen.blur.badge.text() == "AI"
+    assert w.recipe_box.currentText() == "Set by the AI"
+    assert w.sharpen.blur.badge.text() == "AUTO"  # (on Jupiter the AI leaves the blur as it is)
     assert w.sharpen.ai_note.isVisible() and w.session.can_undo() == "The AI"
     made = p.after
     w.show_tab(w.colour)
+    assert w.colour.black.badge.text() == "AI"
     w.show_tab(w.sharpen)
     seen = {k: b.text() for k, b in boxes(w).items()}  # (what somebody would write down)
     copied = w.sharpen
     copied.copy_b.click()
     from PySide6.QtGui import QGuiApplication
     text = QGuiApplication.clipboard().text()
-    assert f"Blur: {seen['blur']}" in text and f"White point: {seen['white'].replace(' %', '')} %" in text
+    assert f"Blur: auto ({seen['blur']})" in text and f"White point: {seen['white'].replace(' %', '')} %" in text
 
     w.undo()
     assert ready(app, w)
     assert p.finish_settings == before and np.array_equal(p.after, usual) and not w.sharpen.ai_note.isVisible()
-    assert w.sharpen.blur.badge.text() == "AUTO"
-    for k in ("white", "gamma", "black", "saturation", "local", "denoise", "blur", "strength"):  # (in any order)
-        w.show_tab(w.sharpen if k in ("strength", "blur", "denoise") else w.colour)
+    w.show_tab(w.colour)
+    assert w.colour.black.badge.text() == "AUTO"
+    for k in ("white", "gamma", "black", "saturation", "local", "denoise", "strength"):  # (in any order; the blur is on Auto)
+        w.show_tab(w.sharpen if k in ("strength", "denoise") else w.colour)
         type_in(boxes(w)[k], seen[k].rstrip(" ″%px"))
     assert ready(app, w)
     assert p.finish_settings == p.advice.settings
@@ -101,8 +104,10 @@ def test_the_key_and_what_stops_it(app, window, jupiter):
     first = p.advice.settings
     w.colour.local.box.setValue(0.77)  # one of them changed by hand: the others stay the AI's
     assert ready(app, w) and p.finish_settings.local_contrast == 0.77 and w.recipe_box.currentText() == "By hand"
+    w.show_tab(w.colour)
+    assert w.colour.black.badge.text() == "AI"
     w.show_tab(w.sharpen)
-    assert not w.sharpen.ai_note.isVisible() and w.sharpen.blur.badge.text() == "AI"
+    assert not w.sharpen.ai_note.isVisible()
     before = p.advice
     w.sharpen.ai_b.click()  # asked again: it sets its own controls, and what was changed by hand stays
     assert pump(app, 0.2, lambda: w.work.idle() and p.advice is not before)
@@ -113,6 +118,24 @@ def test_the_key_and_what_stops_it(app, window, jupiter):
     assert pump(app, 0.2, lambda: w.work.idle() and p.advice.settings == again) and p.finish_settings == again
     w.session.set_object([p], "sun")
     w.show_tab(w.sharpen)
+    assert ready(app, w)
+
+
+def test_what_it_leaves_alone_stays_as_it_was_typed(app, window, jupiter):
+    w = window
+    p = tools_open(app, w, jupiter)
+    w.show_tab(w.sharpen)
+    usual = p.finish_settings
+    type_in(w.sharpen.strength.box, "0.30")
+    type_in(w.sharpen.blur.box, "0.31")
+    type_in(w.sharpen.denoise.box, "1.70")
+    assert ready(app, w) and (p.finish_settings.strength, p.finish_settings.psf_fwhm) == (0.3, 0.31)
+    for _ in range(2):  # (the second time as well)
+        before = p.advice
+        w.sharpen.ai_b.click()
+        assert pump(app, 0.2, lambda: w.work.idle() and p.advice is not before)
+        assert (p.finish_settings.strength, p.finish_settings.psf_fwhm) == (0.3, 0.31)
+        assert p.advice.start.denoise == usual.denoise  # (what it does set, it reckons from the recipe)
     assert ready(app, w)
 
 

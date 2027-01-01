@@ -492,7 +492,7 @@ Neither draws anything. How they were taught and how well they do is in
 [How it works](how-it-works.md#12-the-two-trained-networks).
 
 * **Ask the AI** (`ai.py`) gets 73 numbers about the stack, never the picture. It scores many settings and moves four controls: sharpness,
-  blur, noise and black, which it only raises (`FREE`); on Mars not the blur (`STAYS`). Ten networks have to agree. It holds back where they do not, where there is less
+  blur, noise and black, which it only raises (`FREE`), but not all of them on Jupiter, Saturn and Mars (`STAYS`). Ten networks have to agree. It holds back where they do not, where there is less
   than 0.3 points of 100 to win, and on stacks unlike those it has learned from. The look is left to the recipe: the networks know all eight
   controls, and moving them all wins 2.8 points instead of 2.5, but it undid the look (a real Saturn's globe came to a Lab L of 77, where
   the recipe gives 71 and the pictures it was measured on have 70 to 73). Without black only 1.1 points are left: most of the gain is haze
@@ -504,8 +504,15 @@ Neither draws anything. How they were taught and how well they do is in
   points at worst instead of 10.
   The ground of the lessons is invented, and the networks learned from it how strong the detail at each size should be. On 144 stacks of 48
   simulated Mars with the ground of a spacecraft's albedo map their blur step alone cost up to 23 points, and 18 % of the pictures got worse.
-  Without it 6 % do, and they win 1.8 points instead of 1.3; on invented ground it costs 0.4 (3.9 instead of 4.4). On the 288 stacks above the blur step
-  brought Mars nothing, but Jupiter 0.5, the Moon 1.0 and Saturn 1.8, so there it stays. Whether it is as wrong on their real ground is not tried.
+  Without it 6 % do, and they win 1.8 points instead of 1.3; on invented ground it costs 0.4 (3.9 instead of 4.4).
+  The other planets and the Moon were then tried on real ground too, 950 stacks of 332 recordings (the table is in
+  [How it works](how-it-works.md#12-the-two-trained-networks)). On Jupiter the AI made the blur wider in 84 % of the stacks, hoped for 1.7 points
+  from that and lost 0.5: the detail of `scenes.jupiter_map` is 1.6 to 2.1 times as strong as on Hubble's maps at every size from 0.35 to 12 degrees, and
+  that of `scenes.saturn_map` three to five times up to 1.5 degrees. Without strength and blur Jupiter wins 0.3 instead of losing 0.4, in both halves of the
+  recordings. On Saturn only the strength stays. Leaving the blur alone there too makes 5 % worse instead of 15 %, but wins 0.5 points instead of 1.2. What to
+  leave alone was chosen on one half of the recordings and checked on the other: for Saturn that changed the choice. Mercury, Venus, Uranus and Neptune
+  get the same from it on real ground as on the lessons' ground; the Moon 3.5 points instead of 4.3, with 23 % worse instead of 9 %. The better way is to teach it again with clouds as strong as the real ones.
+  The recipe itself is right on real ground: strength ± 0.15, or a blur 6 % narrower or wider, win nothing on Jupiter or Saturn and lose up to 1.8 points.
   A blur that is not moved stays on Auto: written out to the step of its control (0.02″) it cost two bench Jupiters 0.5 points each.
 * **The trained noise remover** (`trained_noise.py`, off by default) multiplies each layer, place by place, by a number from 0 to 1. So it can
   only take away. A picture made with it says so in the file.

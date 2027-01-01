@@ -311,7 +311,8 @@ joined without the map.
 **Ask the AI** (key A) sets four controls: **Sharpness**, **Blur** and **Denoise all** here, and **Black point** on the
 **Colour** tab: a darker sky takes haze away. A small network has learned from thousands of simulated stacks which settings bring
 a picture nearest to the truth. The look stays yours: **Saturation**, **Gamma**, **Local contrast** and **White point** stay as
-you or the recipe have set them. On Mars **Blur** stays too: what the program reads from the planet is better there.
+you or the recipe have set them. On Jupiter **Sharpness** and **Blur** stay too, on Saturn **Sharpness**, and on Mars **Blur**:
+there the program's own values are better.
 
 * It never touches the picture. The picture is made from the controls, as always. If you set the same controls to the same
   numbers by hand, you get exactly the same picture.

@@ -462,7 +462,8 @@ about the stack: how much the two halves agree at each size of detail, the noise
 picture is, how much light lies beside the planet. It never gets the picture, and it gives no picture back. Its answer is four
 numbers, each one that the control can show: **Sharpness**, **Blur**, **Denoise all** and **Black point**. A higher black point
 makes the sky darker and takes haze away; the AI never makes the sky lighter. The look is not its business: **Saturation**,
-**Gamma**, **Local contrast** and **White point** stay as they are. On Mars it leaves **Blur** alone too, see below.
+**Gamma**, **Local contrast** and **White point** stay as they are. On Jupiter, Saturn and Mars it leaves
+one or two of the four alone as well, see below.
 
 It has learned like this. A simulated stack is finished with 48 different settings, and each result is compared with the truth
 finished in the look of the recipe. The network learns how many points each setting wins or loses. For your stack it is asked
@@ -472,17 +473,40 @@ That won 0.3 points more, but it changed the look: a Saturn became too bright, a
 of the lessons, some of the 48 settings are those that networks taught before would have chosen. That shows them where they hope
 for too much.
 
-On 288 simulated stacks, from 96 recordings that it had never seen, the finished picture went from 72.7 to 75.3 points of 100 on
-average: 53 % got better, 42 % stayed the same, and 5 % got worse, by 10.3 points at most. Uranus (11.4, but only 9 stacks) and
-the Moon (4.3) gain most, Saturn (2.1) and Mars (1.1) less, Jupiter (0.7) little. For Jupiter the recipe is already near the
-best that these controls can do. On the 11 recordings of the test bench the average went from 75.7 to 76.4. So look at the
-result, and press **Undo** when you like the recipe better.
+On 288 simulated stacks, from 96 recordings that it had never seen, the finished picture went from 72.7 to 75.2 points of 100 on
+average: 48 % got better, 48 % stayed the same, and 4 % got worse, by 3.4 points at most. On the 11 recordings of the test bench
+the average went from 75.7 to 76.2.
 
-It tells a wrong blur by how strong the detail is at each size. For that it has to know what the ground looks like, and the
-ground of its lessons is invented. On 144 simulated stacks of Mars with the real ground, from a map made by a spacecraft, its
-blur was worse than the one that the program reads from the planet, by up to 23 points. So on Mars it leaves the blur alone. Of
-these pictures 6 % still get worse, by 2.5 points at most, where it was 18 % and 11.6 points; on average they win 1.8 points
-instead of 1.3. With the other planets and the Moon this has not been tried on real ground.
+The ground in these recordings is invented, as in its lessons. So it was tried on real ground too: simulated recordings of maps
+that the Hubble telescope and spacecraft have made.
+
+| Real ground | Stacks | Points won on average | Got worse | Worst |
+|---|---|---|---|---|
+| Mercury | 138 | 2.0 | 12 % | −28.0 |
+| Venus | 144 | 0.7 | 17 % | −5.1 |
+| Mars | 144 | 1.8 (before: 1.3) | 6 % (before: 18 %) | −2.5 (before: −11.6) |
+| Jupiter | 144 | 0.3 (before: −0.4) | 7 % (before: 42 %) | −1.0 (before: −4.8) |
+| Saturn | 144 | 1.2 (before: 1.0) | 15 % (before: 19 %) | −14.1 (before: −21.9) |
+| Uranus | 128 | 7.3 | 8 % | −16.3 |
+| Neptune | 111 | 6.3 | 6 % | −24.8 |
+| The Moon | 141 | 3.5 | 23 % | −22.0 |
+
+"Worse" is by more than half a point. Look at the result, and press **Undo** when you like the recipe better.
+
+"Before" is how the AI did while it set all four controls everywhere. It tells a wrong blur by how strong the detail is at each
+size, so it has to know what the ground looks like. The clouds of its lessons are about twice as strong as the real ones on
+Jupiter, and the fine ones on Saturn three to five times. It took the calmer real clouds for a wider blur, and sharpened too much.
+So now it leaves **Sharpness** and **Blur** alone on Jupiter, **Sharpness** on Saturn and **Blur** on Mars. On Jupiter and Saturn
+the program's own values are good there: a little more or less of either made the pictures worse or left them as they were.
+
+On Mercury, Venus, Uranus and Neptune the AI does as well on real ground as on invented ground. On the Moon it wins less (3.5
+points instead of 4.3), and 23 % get worse instead of 9 %, the worst of them because the picture gets too dark. The worst Mercury
+is a thin crescent for which the program itself reads a blur that cannot be true; the AI does not notice that.
+
+The maps: Jupiter, Saturn, Uranus and Neptune from Hubble's OPAL programme (A. Simon, doi 10.17909/T9G593, CC BY 4.0), Mars and
+Mercury from NASA's Mars Global Surveyor and MESSENGER, the Moon from the wide angle camera of Lunar Reconnaissance Orbiter
+(NASA/GSFC/Arizona State University), and the clouds of Venus from the ultraviolet camera of Akatsuki (JAXA/ISAS, doi
+10.17597/isas.darts/vco-00016).
 
 It holds back in two cases. Where it expects to win less than 0.3 points, the recipe's settings stay. And on a stack that is
 very different from all it has learned from, it goes only a part of the way, or leaves the controls where they are, and says so.

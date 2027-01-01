@@ -119,8 +119,9 @@ def test_it_leaves_the_look_alone(stack, monkeypatch):
     assert s.black + s.white == pytest.approx(0.96, abs=2e-4) and s.black != 0.06
 
 
-def test_it_leaves_the_blur_of_mars_alone(monkeypatch):
-    """What the ground of its lessons looks like is invented, and on the real ground its blur was worse than the measured one."""
+def test_it_leaves_alone_what_it_learned_wrong():
+    """The ground of its lessons is invented. On real ground it sharpened Jupiter and Saturn too much, and set the blur of Mars worse
+    than the measured one."""
     net = ai.nets()
     kinds = {k: np.eye(len(ai.KINDS), dtype=np.float32)[i] for i, k in enumerate(ai.KINDS)}
     moved = {k: set() for k in kinds}
@@ -129,17 +130,27 @@ def test_it_leaves_the_blur_of_mars_alone(monkeypatch):
         for k, one in kinds.items():
             x[:len(one)] = one
             moved[k] |= set(ai.best_moves(x, net)[0])
-    assert "blur" not in moved["mars"] and "black" in moved["mars"]
-    assert "blur" in moved["jupiter"] and "blur" in moved["moon"] and "blur" in moved["saturn"]
-    truth, outline, scale = planet("mars", 45, (120, 130))
+    for k, stays in ai.STAYS.items():
+        assert not moved[k] & set(stays) and "black" in moved[k], k
+    assert set(ai.STAYS) == {"jupiter", "saturn", "mars"}
+    assert "blur" in moved["saturn"] and "strength" in moved["mars"] and {"strength", "blur"} <= moved["moon"]
+
+
+@pytest.mark.parametrize("key, typed", [("jupiter", {"strength": 0.12}), ("mars", {})])
+def test_what_it_leaves_alone_stays_as_the_user_typed_it(key, typed, monkeypatch):
+    truth, outline, scale = planet(key, 45, (120, 130))
     s = observed(truth, Blur(4.0), outline=outline)
     s.scale = scale
-    s.meta.put("object", "mars", "typed in")
-    monkeypatch.setattr(ai, "best_moves", lambda *a: ({"strength": 0.2, "black": 0.03}, 4.0))
-    look = built_in("mars").finish
-    said = ai.suggest(s, look), ai.suggest(s, replace(look, psf_fwhm=0.18))
-    assert [v.settings.psf_fwhm for v in said] == [None, 0.18] and said[0].start.psf_fwhm == pytest.approx(0.16, abs=0.01)
-    assert all({n for n, *_ in v.changed} == {"strength", "black"} for v in said)
+    s.meta.put("object", key, "typed in")
+    moves = {n: v for n, v in {"strength": 0.2, "denoise": 0.5, "black": 0.03}.items() if n not in ai.STAYS[key]}
+    monkeypatch.setattr(ai, "best_moves", lambda *a: (moves, 4.0))
+    look = replace(built_in(key).finish, **typed)
+    mine = round(4.5 * scale, 2)
+    said = ai.suggest(s, look), ai.suggest(s, replace(look, psf_fwhm=mine))
+    assert [v.settings.psf_fwhm for v in said] == [None, mine]
+    assert said[0].start.psf_fwhm == pytest.approx(4.0 * scale, rel=0.08)
+    assert all({n for n, *_ in v.changed} == set(moves) for v in said)
+    assert all((v.settings.strength == look.strength) == ("strength" in ai.STAYS[key]) for v in said)
 
 
 def test_the_others_of_a_night_follow(stack, advice):
@@ -183,7 +194,7 @@ def test_the_settings_in_words(stack, advice):
     text = numbers.as_text(advice.settings, Finisher(stack).finish(advice.settings).settings, stack)
     for k, _was, now in advice.changed:
         assert f"  {numbers.NAME[k]}: {now}" in text.splitlines()
-    assert text.count("auto") == 1 and "White balance: auto (red " in text
+    assert text.count("auto") == 2 and "White balance: auto (red " in text and "Blur: auto (" in text  # (Jupiter's blur stays)
     assert "Prominences" not in text and "Terminator" not in text
     usual = built_in("jupiter").finish
     pic = Finisher(stack).finish(usual)

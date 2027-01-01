@@ -48,11 +48,12 @@ between minor versions. The program shows its version in the window title, write
 - **Ask the AI leaves the look alone.** It now sets only **Sharpness**, **Blur**, **Denoise all** and the **Black point**, which takes haze
   away. Saturation, gamma, local contrast and the white point stay as you or the recipe have set them. Until now it changed them too, which
   made Saturn too bright and Mars pale.
-- **Ask the AI** has learned the new sharpening. On simulated recordings it had never seen it makes 5 % of the pictures worse, where the
+- **Ask the AI** has learned the new sharpening. On simulated recordings it had never seen it makes 4 % of the pictures worse, where the
   old one now made 24 % worse. It gains most on the Moon and on hazy recordings, and little on Jupiter.
-- **Ask the AI leaves the blur of Mars alone.** It had learned on invented ground, and on real ground it often set **Blur** wrong, which
-  made many pictures of Mars worse. Everywhere else, a blur that it does not want to move now stays on **Auto**: until now it was
-  rounded, and that alone could change the picture a little.
+- **Ask the AI no longer sharpens Jupiter, Saturn and Mars too much.** It had learned on invented surfaces. Tried on real ones, from
+  maps of spacecraft and of the Hubble telescope, it made 42 % of the pictures of Jupiter worse; now it is 7 %, by one point of 100 at
+  most. For that it leaves **Sharpness** and **Blur** alone on Jupiter, **Sharpness** on Saturn and **Blur** on Mars. Everywhere else, a
+  blur that it does not want to move now stays on **Auto**: until now it was rounded, and that alone could change the picture a little.
 - **A very blurred planet** could stop the sharpening with an error. Now it is finished like the others.
 
 ## 0.1.1 — 2026-12-30

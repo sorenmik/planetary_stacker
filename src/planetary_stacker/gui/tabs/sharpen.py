@@ -47,7 +47,8 @@ MOONS = ("A moon is hardly wider than the blur, and the planet's sharpening make
 
 
 ASK_AI = ("An AI looks at the stack and sets Sharpness, Blur and Denoise all here, and the Black point on the Colour tab: a darker "
-          "sky takes haze away. Colours, gamma, contrast and white stay as you have them, and on Mars the Blur.\n"
+          "sky takes haze away. Colours, gamma, contrast and white stay as you have them. So do Sharpness and Blur on Jupiter, "
+          "Sharpness on Saturn and Blur on Mars.\n"
           "It never touches the picture. That is made from the controls as always, so the same numbers set by hand give exactly "
           "the same picture, and you can change each of them afterwards.\nIt runs on this computer, nothing is sent anywhere.\nKey: A")
 

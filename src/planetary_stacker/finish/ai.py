@@ -2,10 +2,11 @@
 
 A small neural network looks at what is known about a stack (how much detail its two halves agree on, the noise, the blur, how
 bright and colourful the picture is) and says where four controls should stand: sharpness, blur, noise out, and how dark the sky
-is (the black point, which takes haze away). On Mars it leaves the blur alone. The look is not its business: strength of the
-colours, middle tones, local contrast and white stay as the recipe or the user has them. The picture is then made from these
-numbers alone, by the same code as always. So whoever sets the controls to the same numbers by hand gets the same picture, bit
-for bit, and every number can be changed afterwards. That is also why each number is one that its control can show (`STEPS`).
+is (the black point, which takes haze away). On Jupiter it leaves sharpness and blur alone, on Saturn the sharpness, on Mars the
+blur (`STAYS`). The look is not its business: strength of the colours, middle tones, local contrast and white stay as the recipe
+or the user has them. The picture is then made from these numbers alone, by the same code as always. So whoever sets the controls
+to the same numbers by hand gets the same picture, bit for bit, and every number can be changed afterwards. That is also why each
+number is one that its control can show (`STEPS`).
 
 **What it has learned.** `bench/teach.py` draws planets and pieces of the Moon whose true look is known, spoils them
 as a telescope, the air, haze and a camera would, and finishes each with many settings. The network learns how much nearer to the
@@ -47,10 +48,11 @@ NAMES = tuple(MOVES)
 # The networks have learned what all of these bring, but only these are moved: the others make the look, and that was chosen (on the
 # pictures of a master, or by the user). The sky is only made darker: a lighter one shows grey.
 FREE = {n: MOVES[n] for n in ("strength", "blur", "denoise")} | {"black": (0.0, *MOVES["black"][1:])}
-# What it leaves alone on one kind of object. It tells a wrong blur by how strong the detail is at each size, so it has to know what
-# the ground is like. That of the lessons is invented: on 48 simulated Mars with the real ground its blur was worse than the
-# one that the program had measured, by up to 23 points of 100
-STAYS = {"mars": ("blur",)}
+# What it leaves alone on one kind of object. It judges the blur and the sharpness by how strong the detail is at each size, so it has
+# to know what the ground is like, and that of the lessons is invented: its clouds are about twice as strong as the real ones on
+# Jupiter, and the fine ones on Saturn three to five times. So on real ground (maps of spacecraft and of the Hubble telescope) it took
+# calm clouds for a wide blur, and 42 % of the Jupiters got worse. Saturn lost by the sharpness, Mars by the blur
+STAYS = {"jupiter": ("strength", "blur"), "saturn": ("strength",), "mars": ("blur",)}
 
 
 @dataclass
@@ -308,6 +310,11 @@ def can_say(stack: Stack | None) -> str:
     return "This mosaic is too large for the AI. Set the controls yourself." if is_large(stack) else ""
 
 
+def leaves_alone(stack: Stack) -> tuple:
+    """Which of the controls that it knows it does not set for this object: what the user has typed there stays."""
+    return STAYS.get(_kind(stack), ())
+
+
 def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job=None, moves: dict | None = None) -> Advice:
     """The controls for this stack. look: the recipe for the object, with the look that the user likes and all else that the AI
     leaves alone. The same stack and the same recipe always give the same answer. finisher: one that has the
@@ -321,7 +328,7 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
     look = look or recipe.built_in(stack.meta.get_value("object")).finish
     # (what belongs to one picture alone is found anew, unless it is left alone)
     asked = replace(look, auto=True, method="wiener", layers=None, black=None)
-    if "blur" not in STAYS.get(_kind(stack), ()):
+    if "blur" not in leaves_alone(stack):
         asked = replace(asked, psf_fwhm=None)
     f = finisher or finisher_for(stack)
     start = f.finish(asked, job.part(0.0, 0.9))
