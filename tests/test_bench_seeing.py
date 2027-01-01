@@ -117,6 +117,15 @@ def test_without_air_only_the_telescope_is_left():
     assert np.abs(seen - want).std() < 0.02
 
 
+def test_a_moment_without_the_planet():
+    """(A gust has carried it out of the picture.)"""
+    blur = Blur(Air(2.0, TEL, 0.15, 1, points=80), (64, 64), [Wave(540, 1.0, 0)], 1)
+    empty = np.zeros((64, 64), np.float32)
+    active = blur.active(empty, 0.03)
+    seen, strehl = blur.apply(empty, [0.0], active)
+    assert not active.any() and np.abs(seen).max() < 1e-6 and 0 < strehl < 1
+
+
 def _first_corner(kernel: np.ndarray) -> np.ndarray:
     """`perfect_psf` gives the packed transform or the picture, whichever; here: the picture with its middle at (0, 0)."""
     import cv2

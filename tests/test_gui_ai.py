@@ -12,6 +12,8 @@ import test_gui_window as tools  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
+from planetary_stacker.finish import ai  # noqa: E402
+
 pump, make, ready = tools.pump, tools.make, tools.ready
 app = tools.app  # (a fixture)
 
@@ -60,8 +62,7 @@ def test_by_hand_it_is_the_same_picture(app, window, jupiter):
     w.sharpen.ai_b.click()
     assert pump(app, 0.2, lambda: p.advice is not None and w.work.idle())
     assert p.finish_settings == p.advice.settings and p.recipe_name == "Set by the AI"
-    assert w.recipe_box.currentText() == "Set by the AI"
-    assert w.sharpen.blur.badge.text() == "AUTO"  # (on Jupiter the AI leaves the blur as it is)
+    assert w.recipe_box.currentText() == "Set by the AI" and w.sharpen.blur.badge.text() == "AI"
     assert w.sharpen.ai_note.isVisible() and w.session.can_undo() == "The AI"
     made = p.after
     w.show_tab(w.colour)
@@ -72,15 +73,16 @@ def test_by_hand_it_is_the_same_picture(app, window, jupiter):
     copied.copy_b.click()
     from PySide6.QtGui import QGuiApplication
     text = QGuiApplication.clipboard().text()
-    assert f"Blur: auto ({seen['blur']})" in text and f"White point: {seen['white'].replace(' %', '')} %" in text
+    assert f"Blur: {seen['blur']}" in text and f"White point: {seen['white'].replace(' %', '')} %" in text
 
     w.undo()
     assert ready(app, w)
     assert p.finish_settings == before and np.array_equal(p.after, usual) and not w.sharpen.ai_note.isVisible()
+    assert w.sharpen.blur.badge.text() == "AUTO"
     w.show_tab(w.colour)
     assert w.colour.black.badge.text() == "AUTO"
-    for k in ("white", "gamma", "black", "saturation", "local", "denoise", "strength"):  # (in any order; the blur is on Auto)
-        w.show_tab(w.sharpen if k in ("strength", "denoise") else w.colour)
+    for k in ("white", "gamma", "black", "saturation", "local", "denoise", "blur", "strength"):  # (in any order)
+        w.show_tab(w.sharpen if k in ("strength", "blur", "denoise") else w.colour)
         type_in(boxes(w)[k], seen[k].rstrip(" ″%px"))
     assert ready(app, w)
     assert p.finish_settings == p.advice.settings
@@ -121,7 +123,8 @@ def test_the_key_and_what_stops_it(app, window, jupiter):
     assert ready(app, w)
 
 
-def test_what_it_leaves_alone_stays_as_it_was_typed(app, window, jupiter):
+def test_what_it_leaves_alone_stays_as_it_was_typed(app, window, jupiter, monkeypatch):
+    monkeypatch.setattr(ai, "STAYS", {"jupiter": ("strength", "blur")})
     w = window
     p = tools_open(app, w, jupiter)
     w.show_tab(w.sharpen)

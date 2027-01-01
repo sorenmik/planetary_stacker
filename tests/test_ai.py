@@ -40,6 +40,18 @@ def test_the_file_with_what_it_has_learned(stack):
     assert np.abs(still).max() < 1e-5  # (leaving everything as it is brings nothing)
 
 
+def test_the_moon_has_networks_of_its_own(stack, monkeypatch):
+    moon, others = ai.nets("moon"), ai.nets("saturn")
+    assert others is ai.nets("") is ai.nets("mars") and moon is not others and ai.MOON.stat().st_size < 1_000_000
+    assert moon.middle.shape == others.middle.shape and not np.array_equal(moon.middle, others.middle)
+    asked = []
+    monkeypatch.setattr(ai, "best_moves", lambda x, net: (asked.append(net), ({}, 0.0))[1])
+    of_the_moon = replace(stack, meta=type(stack.meta)(stack.meta))
+    of_the_moon.meta.put("object", "moon", "typed in")
+    ai.suggest(stack), ai.suggest(of_the_moon)
+    assert asked == [others, moon]
+
+
 def test_every_number_is_one_that_its_control_can_show(stack, advice):
     pic = Finisher(stack).finish(built_in("jupiter").finish)
     rng = np.random.default_rng(3)
@@ -119,9 +131,28 @@ def test_it_leaves_the_look_alone(stack, monkeypatch):
     assert s.black + s.white == pytest.approx(0.96, abs=2e-4) and s.black != 0.06
 
 
-def test_it_leaves_alone_what_it_learned_wrong():
-    """The ground of its lessons is invented. On real ground it sharpened Jupiter and Saturn too much, and set the blur of Mars worse
-    than the measured one."""
+def test_nothing_burns_out_when_it_sharpens(monkeypatch):
+    """The middle of a small, blurred planet rises when it gets sharper: a white that the program found goes up with it."""
+    truth, outline, scale = planet("uranus", 7, (52, 52))
+    s = observed(truth, Blur(5.0), outline=outline)
+    s.scale = scale
+    s.meta.put("object", "uranus", "typed in")
+    moves = {"strength": 1.0, "black": 0.02}
+    monkeypatch.setattr(ai, "best_moves", lambda *a: (moves, 4.0))
+    look, f = built_in("uranus").finish, Finisher(s)
+    said = ai.suggest(s, look, f)
+    held = ai.typed(f.finish(look), moves, look)  # (with white where it was)
+    assert f.finish(held).image.max() == 1.0 and f.finish(said.settings).image.max() < 1.0
+    assert said.settings == replace(held, white=said.settings.white) and said.settings.white > 1.05 * held.white
+    assert {n for n, *_ in said.changed} == {"strength", "black", "white"}  # (the user reads it)
+    # the same when the steps of another recording are taken, but not with a white that the user typed
+    assert ai.suggest(s, look, f, moves=moves).settings == said.settings
+    typed = ai.suggest(s, replace(look, black=0.0, white=0.7), f).settings
+    assert typed.black + typed.white == pytest.approx(0.7, abs=2e-4)
+
+
+def test_it_leaves_alone_what_it_does_not_do_well():
+    """On real ground its sharpness of Saturn and its blur of Mars, Uranus and Neptune brought more loss than gain."""
     net = ai.nets()
     kinds = {k: np.eye(len(ai.KINDS), dtype=np.float32)[i] for i, k in enumerate(ai.KINDS)}
     moved = {k: set() for k in kinds}
@@ -129,15 +160,17 @@ def test_it_leaves_alone_what_it_learned_wrong():
         x = net.middle + np.random.default_rng(seed).normal(0, 1, len(net.middle)).astype(np.float32) * net.spread
         for k, one in kinds.items():
             x[:len(one)] = one
-            moved[k] |= set(ai.best_moves(x, net)[0])
+            moved[k] |= set(ai.best_moves(x, ai.nets(k))[0])
     for k, stays in ai.STAYS.items():
         assert not moved[k] & set(stays) and "black" in moved[k], k
-    assert set(ai.STAYS) == {"jupiter", "saturn", "mars"}
-    assert "blur" in moved["saturn"] and "strength" in moved["mars"] and {"strength", "blur"} <= moved["moon"]
+    assert set(ai.STAYS) == {"saturn", "moon", "mars", "uranus"}
+    assert "blur" in moved["saturn"] & moved["moon"] and "strength" in moved["mars"]
+    assert {"strength", "blur"} <= moved["jupiter"] & moved["venus"]
 
 
 @pytest.mark.parametrize("key, typed", [("jupiter", {"strength": 0.12}), ("mars", {})])
 def test_what_it_leaves_alone_stays_as_the_user_typed_it(key, typed, monkeypatch):
+    monkeypatch.setattr(ai, "STAYS", {"jupiter": ("strength", "blur"), "mars": ("blur",)})
     truth, outline, scale = planet(key, 45, (120, 130))
     s = observed(truth, Blur(4.0), outline=outline)
     s.scale = scale
@@ -186,7 +219,7 @@ def test_what_it_has_not_learned(stack, monkeypatch):
     recipe = built_in("sun")
     _, same, notes = pipeline.finished(sun, recipe, ai=True)
     assert same is recipe and "Sun" in notes[0]
-    monkeypatch.setattr(ai, "nets", lambda: None)
+    monkeypatch.setattr(ai, "nets", lambda *a: None)
     assert "missing" in ai.can_say(stack)
 
 
@@ -194,7 +227,7 @@ def test_the_settings_in_words(stack, advice):
     text = numbers.as_text(advice.settings, Finisher(stack).finish(advice.settings).settings, stack)
     for k, _was, now in advice.changed:
         assert f"  {numbers.NAME[k]}: {now}" in text.splitlines()
-    assert text.count("auto") == 2 and "White balance: auto (red " in text and "Blur: auto (" in text  # (Jupiter's blur stays)
+    assert text.count("auto") == 1 and "White balance: auto (red " in text
     assert "Prominences" not in text and "Terminator" not in text
     usual = built_in("jupiter").finish
     pic = Finisher(stack).finish(usual)

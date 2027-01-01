@@ -201,13 +201,14 @@ class Planet:
     channels = 3
 
     def __init__(self, key: str, moons: bool = True, plain: bool = False, supersample: int = 1, marked: bool = False,
-                 soft_edge: float = 0.0) -> None:
+                 soft_edge: float = 0.0, ground: int | None = None) -> None:
         """plain: the globe has no markings at all (what a program finds there it has invented). marked: the moons beside the
         planet have dark and bright regions (invented ones: they are for telling right detail on a moon from wrong).
         soft_edge: the planet's own edge is this soft (arcsec, width at half height), the detail on it is not, as on real
-        recordings of Mars. Why it is so there is not known; here it is the edge of a thick air. For round planets only."""
+        recordings of Mars. Why it is so there is not known; here it is the edge of a thick air. For round planets only.
+        ground: one of the surfaces that are as strong as the real ones (teach_ground.py), instead of the bench's own."""
         self.key, self.moons, self.plain, self.supersample, self.marked = key, moons, plain, supersample, marked
-        self.soft_edge = soft_edge
+        self.soft_edge, self.ground = soft_edge, ground
 
     def view(self, t: float) -> BodyView:
         return body_view(self.key, moment(t))
@@ -215,6 +216,10 @@ class Planet:
     def _with_map(self, bv: BodyView) -> BodyView:
         if self.plain:
             own = np.full((8, 16, 3), (0.72, 0.80, 0.86), np.float32)
+        elif self.ground is not None:
+            from .teach_ground import planet_map
+            season = {"mars": round(bv.extras.get("ls", 0.0) / 5) * 5.0, "uranus": 1.0 if bv.sub_sun_lat > 0 else -1.0}
+            own = planet_map(self.key, self.ground, season.get(self.key, 0.0))
         elif self.key == "jupiter":
             own = jupiter_map()
         elif self.key == "mars":
@@ -227,7 +232,10 @@ class Planet:
 
     def picture(self, t: float, look: Look) -> np.ndarray:
         bv = self._with_map(self.view(t))
-        _drawing.ringlets = ringlets() if self.key == "saturn" and not self.plain else None
+        _drawing.ringlets = None
+        if self.key == "saturn" and not self.plain:
+            from .teach_ground import rings
+            _drawing.ringlets = ringlets() if self.ground is None else rings(self.ground)
         try:
             sats = satellites(bv) if self.moons and not self.plain else []
             img = imager_render.render(bv, look.px_to_sky, look.centre, look.shape, sats=sats, draw_moons=bool(sats),

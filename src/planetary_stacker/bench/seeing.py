@@ -352,7 +352,8 @@ class Blur:
         With several moments the waves are dealt out to them in turn, so that more moments do not cost more."""
         air, f, d, mg = self.air, self.f, self.step, self.margin
         planes = [scene] if scene.ndim == 2 else [scene[..., c] for c in range(scene.shape[2])]
-        idx = np.flatnonzero(active) if active is not None else np.arange(len(self.tiles))
+        some = active is not None and active.any()  # (no planet in the picture at this moment: all parts are made)
+        idx = np.flatnonzero(active) if some else np.arange(len(self.tiles))
         field = self.field[idx]
         fronts = [air.wavefronts(t, field) for t in moments]
         if len(moments) > 1:  # how each moment's shift differs from the mean one

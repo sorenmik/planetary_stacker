@@ -4,14 +4,15 @@
     $P make out/ai/data --count 1200 --seed 1        draw, spoil, finish with many settings, score: one .npz for each process
     $P record out/ai/recorded --count 300 --seed 1   the same with whole recordings, stacked by the program (teach_recorded.py)
     $P learn out/ai/data out/ai/recorded             teach the networks, write finish/ai.npz
+      (the Moon's own: --file finish/ai_moon.npz)
       (then once more make and record, with another --seed and --ask finish/ai.npz: what the networks would choose themselves is
       tried too; and learn from all lessons together)
     $P test                                          how much nearer to the truth the AI comes, on stacks it has never seen
 
-A truth is a planet of the test bench (scenes.py: the imager's globes with invented fine detail) or a piece of the Moon, at any
-size, turned any way. It is spoiled as a stack is: the telescope's and the air's blur (with wings that the program's
-own blur model does not have), fine errors of the alignment, noise that grows with the light and is smoothed as by a colour
-camera, haze, scattered light, colours shifted and smeared low in the sky. Often it is not known which telescope it was.
+A truth is a planet (the imager's globes with invented ground that is as strong as the real one: teach_ground.py) or a piece of
+the Moon, at any size, turned any way. It is spoiled as a stack is: the telescope's and the air's blur (with wings that the
+program's own blur model does not have), fine errors of the alignment, noise that grows with the light and is smoothed as by a
+colour camera, haze, scattered light, colours shifted and smeared low in the sky. Often it is not known which telescope it was.
 
 What counts is how near the finished picture comes to **the truth finished with the look of the object's recipe**: the detail at
 each size with the right strength, the brightness, the colours, a dark sky.
@@ -41,7 +42,10 @@ from ..model import FinishSettings, Meta, Outline, Stack
 from . import scenes
 
 # (the Sun is finished in a way of its own, with other light and colours: not learned)
-PLANETS = (("jupiter", 0.36), ("saturn", 0.2), ("mars", 0.16), ("venus", 0.04), ("uranus", 0.04), ("moon", 0.2))
+PLANETS = (("jupiter", 0.30), ("saturn", 0.19), ("mars", 0.16), ("moon", 0.19), ("mercury", 0.05), ("venus", 0.05),
+           ("uranus", 0.03), ("neptune", 0.03))
+SAME = 24  # so many lessons in a row show the same ground: it takes a moment to draw
+SOFT = 0.6, 0.45  # so many Mars have an edge that is softer than their detail, as on real recordings, and by how much (arcsec)
 ARCSEC_RADIUS = {"jupiter": 20.0, "saturn": 9.0, "mars": 7.0, "venus": 10.0, "uranus": 1.9}
 UNKNOWN = 0.12  # so many stacks do not say what they show
 GREY = 0.25  # so many planets are recorded through one filter ...
@@ -72,7 +76,11 @@ def _turned(scale: float, angle: float, mirrored: bool) -> np.ndarray:
     return scale * (m @ np.diag([-1.0, 1.0]) if mirrored else m)
 
 
-def draw(rng: np.random.Generator, key: str) -> Truth:
+def soft_edge(rng: np.random.Generator, key: str) -> float:
+    return SOFT[1] * float(np.exp(rng.normal(0, 0.35))) if key == "mars" and rng.random() < SOFT[0] else 0.0
+
+
+def draw(rng: np.random.Generator, key: str, ground: int = 0) -> Truth:
     when = datetime(2024, 1, 1, tzinfo=timezone.utc) + timedelta(days=float(rng.uniform(0, 3600)))
     t = when.timestamp()
     limit = float(np.exp(rng.uniform(math.log(2.3), math.log(8.5))))  # px: from badly sampled to finely, and then enlarged
@@ -94,7 +102,7 @@ def draw(rng: np.random.Generator, key: str) -> Truth:
         if rng.random() < COLOURED:
             img = _tinted(rng, img)
         return Truth(img, key, limit, scale, aperture, obstruction, None, np.ones((h, w), bool))
-    scene = scenes.Planet(key, moons=bool(rng.random() < 0.5), supersample=1)
+    scene = scenes.Planet(key, moons=bool(rng.random() < 0.5), supersample=1, soft_edge=soft_edge(rng, key), ground=ground)
     bv = scene.view(t)
     most = 135.0 if key != "saturn" else 75.0
     if bv.radius_arcsec / scale > most:  # (a smaller part of the same telescope's picture would need no other settings)
@@ -347,14 +355,15 @@ def _tries(rng: np.random.Generator, colours: bool) -> list[dict]:
 
 def _asked(rng: np.random.Generator, x: np.ndarray, net: ai.Nets) -> list[dict]:
     """What networks taught before would choose for the stack with the features x, more and less careful, and places near it.
-    They look for the best of many guesses, and find the one that they think too well of. Here they learn what it really brings."""
+    They look for the best of many guesses, and find the one that they think too well of. Here they learn what it really brings,
+    also of the controls that they are not allowed to move on this object."""
     out: list[dict] = []
     for doubt in (0.0, ai.DOUBT, 2 * ai.DOUBT):
-        best, _ = ai.best_moves(x, net, doubt)
+        best, _ = ai.best_moves(x, net, doubt, stays={})
         out.append(best)
         for _ in range(ASKED // 3 - 1):
             out.append({n: float(np.clip(best.get(n, 0.0) + rng.normal(0, 0.08) * (hi - lo), lo, hi))
-                        for n, (lo, hi, _) in ai.free(x).items()})
+                        for n, (lo, hi, _) in ai.free(x, stays={}).items()})
     return out
 
 
@@ -372,7 +381,7 @@ def lesson(seed: int, ask: ai.Nets | None = None) -> dict | None:
     """One stack: its features, the settings tried (as moves), and how many points each came nearer than the recipe's."""
     rng = np.random.default_rng(seed)
     key = str(rng.choice([k for k, _ in PLANETS], p=[p for _, p in PLANETS]))
-    truth = draw(rng, key)
+    truth = draw(rng, key, seed // SAME)
     return tried(rng, seed, key, truth, spoil(rng, truth), ask)
 
 
@@ -538,13 +547,13 @@ def examine(seed: int) -> tuple | None:
     cv2.setNumThreads(1)
     rng = np.random.default_rng(seed)
     key = str(rng.choice([k for k, _ in PLANETS], p=[p for _, p in PLANETS]))
-    truth = draw(rng, key)
+    truth = draw(rng, key, seed // SAME)
     stack = spoil(rng, truth)
     look = taste(rng, recipe.built_in(stack.meta.get_value("object")).finish)
     f = finisher_for(stack)
     start = f.finish(look)
     aim = Aim(truth, look, start.image.ndim == 3)
-    moves, hoped = ai.best_moves(ai.features(stack, start), ai.nets())
+    moves, hoped = ai.best_moves(ai.features(stack, start), ai.nets(ai._kind(stack)))
     after = f.finish(ai.typed(start, moves, look))
     return seed, key, aim.score(start.image)[0], aim.score(after.image)[0], hoped, moves
 

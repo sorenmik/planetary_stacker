@@ -2,11 +2,12 @@
 
 A small neural network looks at what is known about a stack (how much detail its two halves agree on, the noise, the blur, how
 bright and colourful the picture is) and says where four controls should stand: sharpness, blur, noise out, and how dark the sky
-is (the black point, which takes haze away). On Jupiter it leaves sharpness and blur alone, on Saturn the sharpness, on Mars the
+is (the black point, which takes haze away). On Saturn and the Moon it leaves the sharpness alone, on Mars, Uranus and Neptune the
 blur (`STAYS`). The look is not its business: strength of the colours, middle tones, local contrast and white stay as the recipe
-or the user has them. The picture is then made from these numbers alone, by the same code as always. So whoever sets the controls
-to the same numbers by hand gets the same picture, bit for bit, and every number can be changed afterwards. That is also why each
-number is one that its control can show (`STEPS`).
+or the user has them. (A white that the program found goes up when a sharper place would burn out.) The picture is then made from
+these numbers alone, by the same code as always. So whoever sets the controls to the same numbers by hand gets the same picture,
+bit for bit, and every number can be changed afterwards. That is also why each number is one
+that its control can show (`STEPS`).
 
 **What it has learned.** `bench/teach.py` draws planets and pieces of the Moon whose true look is known, spoils them
 as a telescope, the air, haze and a camera would, and finishes each with many settings. The network learns how much nearer to the
@@ -33,6 +34,7 @@ from . import light, numbers, recipe
 from .colour import LUMA
 
 FILE = Path(__file__).with_name("ai.npz")
+MOON = Path(__file__).with_name("ai_moon.npz")  # (taught earlier: new ones made a real Moon too dark)
 NAME = "Set by the AI"  # in place of the recipe's name, in the window and in the project file
 # the steps in which the controls show their numbers
 STEPS = {"strength": 0.02, "psf_fwhm": 0.02, "denoise": 0.05, "local_contrast": 0.01, "saturation": 0.01, "gamma": 0.05,
@@ -48,11 +50,10 @@ NAMES = tuple(MOVES)
 # The networks have learned what all of these bring, but only these are moved: the others make the look, and that was chosen (on the
 # pictures of a master, or by the user). The sky is only made darker: a lighter one shows grey.
 FREE = {n: MOVES[n] for n in ("strength", "blur", "denoise")} | {"black": (0.0, *MOVES["black"][1:])}
-# What it leaves alone on one kind of object. It judges the blur and the sharpness by how strong the detail is at each size, so it has
-# to know what the ground is like, and that of the lessons is invented: its clouds are about twice as strong as the real ones on
-# Jupiter, and the fine ones on Saturn three to five times. So on real ground (maps of spacecraft and of the Hubble telescope) it took
-# calm clouds for a wide blur, and 42 % of the Jupiters got worse. Saturn lost by the sharpness, Mars by the blur
-STAYS = {"jupiter": ("strength", "blur"), "saturn": ("strength",), "mars": ("blur",)}
+# What it leaves alone on one kind of object, because it does not do it well enough there. Chosen on simulated recordings of the
+# real surfaces (maps of spacecraft and of the Hubble telescope), with a loss counted twice, and checked on others: on Mars,
+# Uranus and Neptune the blur that is read from the edge is better than what it tells from the detail
+STAYS = {"saturn": ("strength",), "moon": ("strength",), "mars": ("blur",), "uranus": ("blur",)}
 
 
 @dataclass
@@ -228,10 +229,14 @@ def forward(w: list, x: np.ndarray) -> list[np.ndarray]:
     return [a, h, b, g, g @ w[4]]
 
 
-@lru_cache(maxsize=1)
-def nets() -> Nets | None:
-    """What was learned; None when the file is not there."""
-    return Nets.load(FILE) if FILE.exists() else None
+@lru_cache(maxsize=2)
+def _learned(file: Path) -> Nets | None:
+    return Nets.load(file) if file.exists() else None
+
+
+def nets(kind: str = "") -> Nets | None:
+    """What was learned for this kind of object (`KINDS`); None when the file is not there."""
+    return _learned(MOON if kind == "moon" else FILE)
 
 
 # --- the best settings --------------------------------------------------------------------------------------------------------
@@ -241,16 +246,16 @@ LEAST = 0.3  # points of 100: with less to win, the recipe's settings stay
 STRANGE = (0.7, 1.3)  # (`Nets.strange`) from here on it goes only a part of the way; and from here on it moves nothing
 
 
-def free(x: np.ndarray) -> dict[str, tuple]:
-    """The controls that are moved for a stack with the features x."""
+def free(x: np.ndarray, stays: dict | None = None) -> dict[str, tuple]:
+    """The controls that are moved for a stack with the features x. stays: what it leaves alone on each kind, `STAYS`."""
     kind = KINDS[int(np.argmax(x[:len(KINDS)]))]
-    return {n: reach for n, reach in FREE.items() if n not in STAYS.get(kind, ())}
+    return {n: reach for n, reach in FREE.items() if n not in (STAYS if stays is None else stays).get(kind, ())}
 
 
-def best_moves(x: np.ndarray, net: Nets, doubt: float = DOUBT) -> tuple[dict, float]:
+def best_moves(x: np.ndarray, net: Nets, doubt: float = DOUBT, stays: dict | None = None) -> tuple[dict, float]:
     """The moves that the networks think best for a stack, and the points they expect from them. One control after the other is
-    tried at every place, until none of them wants to move."""
-    able = free(x)
+    tried at every place, until none of them wants to move. stays: as `free`."""
+    able = free(x, stays)
     grid = {n: np.append(np.arange(lo, hi + 1e-6, step), 0.0).astype(np.float32) for n, (lo, hi, step) in able.items()}
     reach = np.array([MOVES[n][1] - MOVES[n][0] for n in NAMES], np.float32)
 
@@ -304,8 +309,8 @@ def can_say(stack: Stack | None) -> str:
         return "Stack the recording first."
     if stack.meta.get_value("object") == "sun":
         return "The AI knows the planets and the Moon. It has not learned the Sun yet."
-    if nets() is None:
-        return "The file with what the AI has learned (ai.npz) is missing in this copy of the program."
+    if nets(_kind(stack)) is None:
+        return "The file with what the AI has learned is missing in this copy of the program."
     from ..mosaic.large import is_large
     return "This mosaic is too large for the AI. Set the controls yourself." if is_large(stack) else ""
 
@@ -339,17 +344,25 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
     gain, note = 0.0, ""
     if moves is None:
         x = features(stack, start)
-        moves, gain = best_moves(x, nets())
+        net = nets(_kind(stack))
+        moves, gain = best_moves(x, net)
         if gain < LEAST:
             moves, gain = {}, 0.0
-        part = float(np.clip((STRANGE[1] - nets().strange(x)) / (STRANGE[1] - STRANGE[0]), 0, 1))
+        part = float(np.clip((STRANGE[1] - net.strange(x)) / (STRANGE[1] - STRANGE[0]), 0, 1))
         if part < 1 and moves:
             moves, gain = {k: round(v * part, 4) for k, v in moves.items() if v * part}, gain * part
             note = "This stack is unlike those the AI has learned from, so it " + (
                 "moved the controls only a part of the way." if part > 0.05 else "left them alone.")
             moves = moves if part > 0.05 else {}
     settings, was = typed(start, moves, asked), typed(start)
-    changed = [(n, numbers.shown(n, was, stack), numbers.shown(n, settings, stack)) for n in SETS
+    names = SETS
+    if moves and asked.white is None:
+        # (sharper or with less blur, a small planet's middle rises above the white that was found before: it goes up with it)
+        found = float(f.finish(replace(settings, white=None), job.part(0.92, 1.0)).settings.white)
+        higher = round(_shown("white", settings.black + found) - settings.black, 5)
+        if higher > settings.white:
+            settings, names = replace(settings, white=higher), (*SETS, "white")
+    changed = [(n, numbers.shown(n, was, stack), numbers.shown(n, settings, stack)) for n in names
                if getattr(settings, n) not in (getattr(was, n), getattr(asked, n))]
     job.step(1.0)
     return Advice(settings, start.settings, gain, moves, changed, note, asked.white)

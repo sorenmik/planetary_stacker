@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import math
 import shutil
+import sys
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -22,18 +23,19 @@ from .. import pipeline
 from ..finish import ai, recipe
 from ..finish.blur import ARCSEC
 from ..finish.which import finisher_for
-from ..model import Stack, StackSettings
+from ..model import Outline, Stack, StackSettings
 from . import scenes, score, teach
 from .seeing import LAYERS, Telescope
 from .simulate import Geometry, Sensor, Shot, make_recording
 
-OBJECTS = (("jupiter", 0.32), ("saturn", 0.17), ("mars", 0.17), ("moon", 0.28), ("venus", 0.03), ("uranus", 0.03))
+OBJECTS = (("jupiter", 0.28), ("saturn", 0.17), ("mars", 0.16), ("moon", 0.24), ("mercury", 0.05), ("venus", 0.04),
+           ("uranus", 0.03), ("neptune", 0.03))
 BIGGEST = {"saturn": 62.0}  # the globe's radius, px
 STACKS = 3  # of each recording
 LOOKS = 2  # lessons from each stack, each with a look of its own: next to the recording itself they cost no time
 
 
-def _shot(rng: np.random.Generator, key: str) -> Shot:
+def _shot(rng: np.random.Generator, key: str, ground: int = 0) -> Shot:
     aperture = float(np.exp(rng.uniform(math.log(0.10), math.log(0.40))))
     tube = Telescope(aperture, float(rng.choice((0.0, 0.2, 0.25, 0.34, 0.4))), float(rng.uniform(0, 25)), float(rng.uniform(0, 25)))
     limit = 0.53e-6 / aperture / ARCSEC  # arcsec
@@ -45,7 +47,8 @@ def _shot(rng: np.random.Generator, key: str) -> Shot:
         scene = partial(scenes.Moon, float(rng.uniform(-55, 55)), float(rng.uniform(-55, 55)))
         size = (4 * int(rng.integers(68, 92)), 4 * int(rng.integers(60, 80)))
     else:
-        scene = partial(scenes.Planet, key, moons=bool(rng.random() < 0.5), supersample=1 if key == "jupiter" else 2)
+        scene = partial(scenes.Planet, key, moons=bool(rng.random() < 0.5), supersample=1 if key == "jupiter" else 2,
+                        soft_edge=teach.soft_edge(rng, key), ground=ground)
     body, lat = scene(), float(rng.uniform(25, 55))
     n, fps = int(np.exp(rng.uniform(math.log(200), math.log(900)))), 30.0
     shot = Shot(scene, key, key.capitalize(), "2026-12-20T03:30:00", n / fps, fps, float(rng.uniform(4, 22)), size, scale,
@@ -88,16 +91,32 @@ def _shot(rng: np.random.Generator, key: str) -> Shot:
     return replace(shot, sensor=camera)
 
 
+def _by_outlines(outline: Outline, truth: score.Truth, size: float, turn: float, picture: np.ndarray) -> np.ndarray:
+    """The matrix from the truth's pixels to those of the stack: middle on middle, then only the shift that fits best."""
+    a = math.radians(turn)
+    m = size * np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+    middle = (np.array([truth.outline.cx, truth.outline.cy]) + 0.5) * truth.enlarge - 0.5
+    m = np.hstack([m, (np.array([outline.cx, outline.cy]) - m @ middle)[:, None]])
+    ref, lum = score._luma(truth.diffraction), score._luma(picture)
+    better, _ = score._refine(ref, lum, m.copy(), np.ones_like(ref), (2.0 / size,), turn_and_size=False)
+    far = (better - m) @ np.append(middle, 1.0)
+    return np.asarray(better, np.float64) if np.hypot(*far) < 0.25 * outline.radius + 1 else m
+
+
 def truth_on(stack: Stack, truth: score.Truth, picture: np.ndarray) -> teach.Truth:
     """The truth beside a recording, laid on the pixels of the stack. picture: the stack finished somehow, to find the place."""
     turn = ((stack.outline.pole_deg - truth.outline.pole_deg + 180) % 360 - 180 if stack.outline and truth.outline else 0.0)
     plain = picture if truth.colour or picture.ndim == 2 else picture.mean(axis=2)
     scale = truth.scale / float(stack.settings.enlarge or 1.0)
-    to, _ = score.align(np.ascontiguousarray(plain, np.float32), truth, scale, False, turn, bent=True,
-                        there=(stack.weight > 0).astype(np.float32))
-    to = np.asarray(to, np.float64)
-    smaller = math.sqrt(abs(np.linalg.det(to[:, :2])))  # px of the stack for each of the truth
+    smaller = truth.scale / truth.enlarge / scale  # px of the stack for each of the truth
     h, w = stack.weight.shape
+    to, about = score.align(np.ascontiguousarray(plain, np.float32), truth, scale, False, turn, bent=True,
+                            there=(stack.weight > 0).astype(np.float32))
+    to = np.asarray(to, np.float64)
+    if not truth.surface and stack.outline and truth.outline and abs(math.log(max(about["size"], 1e-6))) > 0.03:
+        # (a planet of a few pixels is a blurred dot: its size and turn cannot be seen, and the search runs away. They are known)
+        to = _by_outlines(stack.outline, truth, smaller, turn, np.ascontiguousarray(plain, np.float32))
+    smaller = math.sqrt(abs(np.linalg.det(to[:, :2])))
     img = truth.perfect.astype(np.float32)
     if picture.ndim == 2 and img.ndim == 3:
         img = img.mean(axis=2)
@@ -108,9 +127,20 @@ def truth_on(stack: Stack, truth: score.Truth, picture: np.ndarray) -> teach.Tru
     img = cv2.warpAffine(img, to, (w, h), flags=cv2.INTER_LINEAR)
     img = np.maximum(img, 0) * (0.6 / max(float(np.percentile(img, 99.9)), 1e-9))
     lum = np.ascontiguousarray(img if img.ndim == 2 else img.mean(axis=2))
+    _check(lum, np.ascontiguousarray(plain if plain.ndim == 2 else plain.mean(axis=2), np.float32), stack.weight)
     on = (stack.weight > 0 if truth.surface else cv2.GaussianBlur(lum, (0, 0), 1.0) > 0.03 * float(np.percentile(lum, 99.5)))
     return teach.Truth(img, str(truth.info["shot"]["key"]), truth.limit / scale, scale, 0.0, 0.0,
                        None if truth.surface else stack.outline or truth.outline, on)
+
+
+FITS = 0.9  # so like the stack the truth has to be, blurred as the stack is: else it lies in the wrong place
+
+
+def _check(truth: np.ndarray, picture: np.ndarray, weight: np.ndarray) -> None:
+    there = (weight > 0.5 * weight.max()).astype(np.float32)
+    like = max(score._likeness(picture, cv2.GaussianBlur(truth, (0, 0), s), there) for s in (0.5, 1, 2, 3, 4.5, 7))
+    if like < FITS:
+        raise ValueError(f"the truth does not fit the stack (likeness {like:.2f})")
 
 
 def forget(rng: np.random.Generator, stack: Stack) -> None:
@@ -133,7 +163,7 @@ def lessons(seed: int, folder: Path, ask: ai.Nets | None = None) -> list[dict]:
     place = folder / f"recording-{seed}"
     out = []
     try:
-        shot = _shot(rng, key)
+        shot = _shot(rng, key, seed)
         made = make_recording(shot, place, workers=1)[0]
         truth = score.Truth.load(place / made["ser"])
         shares = [None, float(rng.uniform(4, 20)), float(rng.uniform(35, 90))][:STACKS]
@@ -141,7 +171,11 @@ def lessons(seed: int, folder: Path, ask: ai.Nets | None = None) -> list[dict]:
             asked = StackSettings(percent=percent, enlarge=1.5 if rng.random() < 0.25 and max(shot.size) < 260 else 1.0)
             stack, _ = pipeline.stack_file(place / made["ser"], asked)
             plain = finisher_for(stack).finish(recipe.built_in(key).finish)
-            there = truth_on(stack, truth, plain.image)
+            try:
+                there = truth_on(stack, truth, plain.image)
+            except ValueError as e:  # (the next stack may fit)
+                print(f"lesson {seed}, {key}, stack {i + 1}: {e}", file=sys.stderr, flush=True)
+                continue
             for _ in range(LOOKS):
                 known = replace(stack, meta=copy.deepcopy(stack.meta))
                 forget(rng, known)

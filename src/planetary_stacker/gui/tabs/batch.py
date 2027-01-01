@@ -76,9 +76,10 @@ class BatchTab(Tab):
                    "the Sharpen tab makes it the recipe, and “Run batch” then makes the finished pictures again with it."))
         self.ai = check("Let the AI set the controls",
                         "As “Ask the AI” on the Sharpen tab: it sets sharpness, blur, noise and the black point, and never touches "
-                        "the picture. On Jupiter sharpness and blur stay, on Saturn sharpness, on Mars blur: there the program's own "
-                        "values are better. The look stays as the recipe has it. With one look for each object it is asked about "
-                        "the best recording, and the others follow. The Sun keeps its recipe.", s.ai, lambda on: self._set("ai", on))
+                        "the picture. On Saturn and the Moon sharpness stays, on Mars, Uranus and Neptune the blur: there the "
+                        "program's own values are better. The look stays as the recipe has it. With one look for each object it "
+                        "is asked about the best recording, and the others follow. The Sun keeps its recipe.",
+                        s.ai, lambda on: self._set("ai", on))
         c.add(self.ai)
 
         c = self.card("Automation")
