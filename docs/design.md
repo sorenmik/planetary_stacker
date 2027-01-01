@@ -379,7 +379,13 @@ The steps of `Finisher`:
    detail and of the noise. The blur comes from the limb, from how fast the detail fades, or from the seeing. At the limb a glow of haze is
    fitted beside the blur (`disk.fit_limb`), so that it does not pass for blur. A blur from the limb is taken 5 % narrower than it says
    (`LIMB_BLUR`): on 21 simulated stacks of Jupiter and Mars that wins 1.1 points of 100 on average (2.8 at best, 0.6 lost at worst). At 8 %
-   it wins as much, but loses more in poor seeing. Saturn's blur comes from the seeing of the frames and is right as it is. A surface without
+   it wins as much, but loses more in poor seeing. The limb can be softer than the detail (it was on all three real recordings looked at), so
+   the fading of the detail is a check on it: fitted with a power that falls by k^-2 only (`FLATTER` than usual), it says how wide the blur is
+   at most, and where that is less than the limb says, it counts. It needs 7.5 sizes clear of the noise (`SIZES_TO_TELL`). On 30 drawn
+   planets with 8 or more, most of them with a glow, that limit was 1.11 times the true blur or more; with fewer than 7 it was down to 0.4. On
+   ground rougher than usual it can be far too low in spite of many sizes (on a simulated Mars it said "no air at all" and cost 3.5 points), so it
+   takes no more than a quarter off the limb's blur (`LEAST_OF_LIMB`). Saturn's blur comes from the seeing of the frames and is right as it is. A
+   surface without
    the seeing in its file has only the fading of the detail: its power is taken to fall as k^-2.4 on the Moon (`MOON_FALLS`), k^-3 on planets
    (`FALLS`) and k^-1.7 on the Sun (`sun/finish.py`). The Moon's value is a middle one: NASA's maps give 2.2 to 3.3 from place to place.
 4. **Sharpen** with a Wiener filter: each size is brought back as far as the blur made it weak, and kept by the share of it that is real.
@@ -448,7 +454,13 @@ days before, turned onto it as a sphere:
 | The same from 67 % of the frames | 0.62 | 0.81 | 0.84 |
 | The picture sharpened by hand that came with the recording | 0.56 | 0.77 | 0.80 |
 
-So the fine detail is real, the automatic sharpness is right (0.4 more changes these numbers by 0.02 at most), and more frames bring nothing.
+So the fine detail is real, and more frames bring nothing. These numbers do not see how *strong* the detail is, and it was too strong: the
+blur was read from a limb softer than the detail. Strength of the detail in green against his picture, with the detail of 2.4″ set to 1:
+
+| Detail of | 0.8″ | 0.9″ | 1.1″ | 1.6″ |
+|---|---|---|---|---|
+| Our finished picture before | 1.50 | 1.39 | 1.32 | 1.12 |
+| With the detail as a check on the limb's blur | 1.04 | 0.98 | 1.00 | 1.00 |
 
 *Ask the AI* was taught again with this look and today's sharpening, see [the two networks](#the-two-networks).
 
@@ -781,6 +793,7 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **The graphics card elsewhere** | Tried on one AMD chip. NVIDIA, Intel, Linux and the Raspberry Pi are open. So is measuring the frames on the card |
 | **Row and column noise** | Not found in the recording itself, so stripes need a flat |
 | **Enlarging** | Never chosen by itself. The *Stack* tab only tells when it is worth a try |
+| **A limb softer than the detail** | Why it is so on real recordings is not known. Ruled out by simulation: a glow of 6 % of the light, nine minutes of rotation, colours spread by the air. Where few sizes are sure (a small or noisy disk) the limb's blur is still taken, and may be too wide |
 | **Blur in haze** | With a third to a half of the light in the glow it comes out within a quarter of the truth on most simulated stacks, and 40 % off on one in ten. The goal was a tenth. On small disks and on planets lit from the side no glow is looked for. The bench has no hazy recording yet, and no real one was tried |
 | **The trained noise remover** | On a large mosaic in colour it takes 1.8 times as long as the usual one. It wins a third of a point, of one point that is there to win |
 | **Saturn** | Its faint inner ring is often missing, and the edges of the rings have the largest errors. A model of the rings would need the blur's wings to a few per cent (section 15) |

@@ -245,6 +245,16 @@ def nelder_mead(f, x0: list[float], step: list[float], iters: int = 200, tol: fl
     return pts[i], float(vals[i])
 
 
+def sure_sizes(freq: np.ndarray, signal: np.ndarray, noise: np.ndarray, sure: float = 30.0) -> np.ndarray:
+    """How sure the real detail of each size is, 0..1 without a step, and only up to the first size without any: 1 where the
+    signal is twice `sure` times above the noise, 0 where it is less than half of `sure`."""
+    snr = np.maximum(signal, 0).astype(np.float64) / np.maximum(noise, 1e-30)
+    t = np.clip(np.log(np.maximum(snr, 1e-9) / (0.5 * sure)) / math.log(4.0), 0.0, 1.0) * (freq > 0.01)
+    far = freq > 0.02
+    t[far] = np.minimum.accumulate(t[far])
+    return t
+
+
 def from_spectrum(freq: np.ndarray, signal: np.ndarray, noise: np.ndarray, modes: np.ndarray, base: Blur,
                   slope: float = FALLS, sure: float = 30.0) -> Blur | None:
     """The air's part of the blur from how fast the real detail (what both halves show) fades towards small sizes.
@@ -254,11 +264,7 @@ def from_spectrum(freq: np.ndarray, signal: np.ndarray, noise: np.ndarray, modes
     slope), so it is the last resort where there is no limb, and a check on the limb's answer where there is one. Only sizes
     where the signal is `sure` times above the noise are used: what two halves share falsely (see detail.Detail.trust) is weak
     and does not count there. None when too few sizes carry that much detail."""
-    # how sure each size is, 0..1 without a step, and only up to the first size without real detail
-    snr = np.maximum(signal, 0).astype(np.float64) / np.maximum(noise, 1e-30)
-    t = np.clip(np.log(np.maximum(snr, 1e-9) / (0.5 * sure)) / math.log(4.0), 0.0, 1.0) * (freq > 0.01)
-    far = freq > 0.02
-    t[far] = np.minimum.accumulate(t[far])
+    t = sure_sizes(freq, signal, noise, sure)
     ok = t > 0
     if t.sum() < 4.0:
         return None

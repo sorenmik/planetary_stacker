@@ -207,6 +207,15 @@ how fast the detail fades towards the fine sizes. When it is read from the edge,
 than the edge says. On 21 simulated recordings of Jupiter and Mars that came nearer to the truth: by 1.1 points of 100 on
 average and by 2.8 at best. Three of them lost something, 0.6 points at most.
 
+On real recordings the edge can be softer than the detail inside. Then the picture is sharpened too much, and dark and
+bright rims stand beside every edge on the planet. So the detail has a say as well. How fast it fades tells how wide the
+blur can be at most, even when the planet itself has as little coarse detail as is likely. Where that is less than the
+edge says, it counts. This needs many sizes of detail that stand clear of the noise. From only a few the answer can be
+that there is no blur at all, and then the edge is believed. The detail never takes off more than a quarter. On a Mars of
+December 2022 the blur came down from 4.1 to 3.3 pixels. Before, the detail of 0.8 to 1.1″ was 1.3 to 1.5 times as strong,
+next to the coarse detail, as in Damian Peach's picture of the same side; now it is as strong as there. On 13 simulated
+recordings nothing got worse.
+
 A piece of the Moon has no such edge. When the recording says how good the seeing was, the program uses that. Planetary Imager
 writes it down when it has measured it. Otherwise only the fading of the detail is left, and then the program has to know how
 fast the detail would fade without any blur. The Moon, with its craters and shadows, has more fine detail than a planet. When
@@ -216,10 +225,10 @@ it was taken for a planet, its pictures came out too soft. Measured on two simul
 Thin cloud, haze, dew and dust do something else: they spread a part of the light far around the planet, as a glow. The glow
 is wide and weak, the blur narrow. So the edge is fitted twice, once with the blur alone and once with a glow beside it. How
 much glow there is, is read from the light outside the edge, beyond the reach of the blur. Where there is glow and the fit
-with it is clearly the better one, it counts: the glow is taken out of the picture together with the blur, and the blur stays
-as wide as the edge itself says. In haze the detail is not asked: the glow has made it too weak to tell. What the fitted glow
-leaves in the sky further out (a glow can reach further than the edge can tell) is taken out as well: the middle brightness at
-each distance from the planet, so that a moon stays.
+with it is clearly the better one, it counts: the glow is taken out of the picture together with the blur, and the blur
+stays as wide as the edge itself says. In thick haze few sizes of detail stand clear of the noise, so the detail has no say.
+What the fitted glow leaves in the sky further out (a glow can reach further than the edge can tell) is taken out as well:
+the middle brightness at each distance from the planet, so that a moon stays.
 
 Measured on nine simulated recordings, from the recording to the finished picture, in points of 100, before the glow was looked
 for and today: with half of the light in the glow Jupiter went from 13 to 64 and Mars from 46 to 78. With a tenth to a third

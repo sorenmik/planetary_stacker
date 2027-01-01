@@ -13,7 +13,7 @@ import pytest
 
 from planetary_stacker.finish import disk, trial
 from planetary_stacker.finish.blur import Blur, from_telescope
-from planetary_stacker.finish.finish import LIMB_BLUR, Finisher, _away, _lines_beside, _sky_kept
+from planetary_stacker.finish.finish import LEAST_OF_LIMB, LIMB_BLUR, Finisher, _away, _lines_beside, _sky_kept
 from planetary_stacker.finish.which import finisher_for
 from planetary_stacker.geometry.planet import PlanetView
 from planetary_stacker.jobs import Job, Stopped
@@ -97,6 +97,58 @@ def test_the_blur_that_is_taken_out_is_a_little_narrower_than_the_limb_says(jupi
     assert taken == pytest.approx([LIMB_BLUR * v for v in said], rel=0.02)
     asked = f.finish(FinishSettings(psf_fwhm=said[1] * (p["scale"] or 1.0)))
     assert asked.info["blur_px"] == pytest.approx(said[1], rel=0.01) and asked.info["blur_from"] == "typed in"
+
+
+def _soft_edged(noise: float, inside: Blur = Blur(3.0, 1.2), edge: Blur = Blur(5.0, 1.2)) -> tuple[np.ndarray, Outline, Stack]:
+    """A planet whose limb is softer than the detail inside, as on real recordings of Mars and Jupiter."""
+    truth, o, sharp = _stack(radius=85, blur=inside, noise=noise)
+    _, _, soft = _stack(radius=85, blur=edge, noise=noise)
+    y, x = np.mgrid[:truth.shape[0], :truth.shape[1]].astype(np.float32)
+    a = math.radians(o.pole_deg)
+    dx, dy = x - o.cx, y - o.cy
+    rho = np.hypot(dx * math.cos(a) + dy * math.sin(a), (dx * math.sin(a) - dy * math.cos(a)) / o.ratio) / o.radius
+    part = np.clip((rho - 0.78) / 0.12, 0, 1)[..., None]
+    mix = lambda u, v: ((1 - part) * u + part * v).astype(np.float32)  # noqa: E731
+    return truth, o, replace(sharp, image=mix(sharp.image, soft.image), half_a=mix(sharp.half_a, soft.half_a),
+                             half_b=mix(sharp.half_b, soft.half_b))
+
+
+@pytest.mark.parametrize("part", [0.0, 0.06, 0.2])
+def test_a_limb_softer_than_the_detail_is_not_taken_for_the_blur(part):
+    """Mars of 10 December 2022 (11 inch) was sharpened with the blur of its soft limb, twice too strong at 0.8 arcsec: dark and
+    bright rims beside every edge. A little haze had switched the check off."""
+    truth, o, stack = _soft_edged(0.0004)
+    f = Finisher(_hazed(stack, part, 20.0, "gauss") if part else stack)
+    p = f.prepared()
+    limb, used = p["limb"].blur_of(1).fwhm(1), p["blurs"][1].fwhm(1)
+    assert p["blurs"][1].source == "limb and detail"
+    assert limb > 1.25 * 3.0 and 2.85 < used < 0.9 * limb  # (3.0 is right; the detail only says how wide the blur is at most)
+    where = trial.inside(o, truth.shape, 0, 0.7)
+
+    def error(width: float) -> float:
+        lin, was, _ = f.linear(FinishSettings(psf_fwhm=width * (p["scale"] or 1.0)))
+        t = cv2.GaussianBlur(truth * np.array(was.balance, np.float32), (0, 0), 1.0)
+        k = float((lin * t)[where].sum() / (lin ** 2)[where].sum())
+        return float(np.sqrt(((lin * k - t)[where] ** 2).mean()))
+    assert error(used) < 0.9 * error(LIMB_BLUR * limb)
+
+
+def test_the_detail_takes_no_more_than_a_quarter_off_the_blur_of_the_limb():
+    """On a simulated Mars with rough ground the detail said "no blur by the air at all", from many sure sizes: 3.5 points of 100
+    worse than the right blur."""
+    _, _, stack = _soft_edged(0.0004, Blur(1.5, 1.2), Blur(5.0, 1.2))
+    p = Finisher(stack).prepared()
+    limb = p["limb"].blur_of(1).fwhm(1)
+    assert p["blurs"][1].source == "limb and detail"
+    assert p["blurs"][1].fwhm(1) == pytest.approx(LIMB_BLUR * LEAST_OF_LIMB * limb, rel=0.01)
+
+
+@pytest.mark.parametrize("noise", [0.003, 0.008])
+def test_detail_that_says_little_does_not_overrule_the_limb(noise):
+    """From a few sure sizes the detail can say "no blur at all": the blur of the limb stays."""
+    truth, o, stack = _stack(radius=60, blur=Blur(5.0, 1.2), noise=noise)
+    p = Finisher(stack).prepared()
+    assert p["blurs"][1].source == "limb" and p["blurs"][1].fwhm(1) == pytest.approx(5.0, rel=0.2)
 
 
 @pytest.mark.parametrize("part, width, wings",

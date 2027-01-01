@@ -33,7 +33,7 @@ from ..model import FinishSettings, Picture, Stack
 from . import colour as colour_
 from . import detail as detail_
 from . import disk, light, moons as moons_, smear as smear_, trained_noise, wavelets
-from .blur import FALLS, MOON_FALLS, Blur, freq_grid, from_frames, from_spectrum, from_telescope
+from .blur import FALLS, MOON_FALLS, Blur, freq_grid, from_frames, from_spectrum, from_telescope, sure_sizes
 from .together import irfft2, rfft2
 from .together import together as _together
 
@@ -54,6 +54,11 @@ LAYER_SIZES = (1, 2, 4, 8, 16, 32)  # px: the detail each of the six layers hold
 # Saturn's globe looks 0.90 to 0.93 as high as wide. An outline flatter than this is that of the rings as well
 GLOBE = 0.85
 LIMB_BLUR = 0.95  # of the blur that the limb says is taken: on the bench that brings the pictures nearest to the truth, in haze too
+# the detail inside the disk as a check on the limb: so many sizes must stand clear of the noise, and its power is taken to fall
+# so much less steeply than usual. On 30 drawn planets with 8 sizes or more, most of them with a glow, the blur found that way
+# was never below the true one; with fewer than 7 it was on many
+SIZES_TO_TELL, FLATTER = 7.5, 1.0
+LEAST_OF_LIMB = 0.75  # of the limb's blur is taken at least, whatever the detail says
 RIND_DEG, RIND_FINE = 10.0, 0.4  # degrees along the limb, blurs across it: so long and so thin a line there is no detail
 NO_GROUND = ("jupiter", "uranus", "neptune")  # (on Mars the edge of a dark plain can run along the limb; Saturn has its rings)
 MARGIN = 2.0  # blurs: how far inside a fitted limb the halves are compared (nearer, its misfit is taken for detail)
@@ -289,7 +294,8 @@ class Finisher:
         mid = min(1, nc - 1)
         # (a surface that nothing is said about is the Moon: the Sun is finished in its own way, planets are told by their disk)
         moon = st.meta.get_value("object") == "moon" or (surface and st.meta.get_value("object") is None)
-        spec = from_spectrum(d.freq, d.signal, d.noise, d.modes, base, slope=MOON_FALLS if moon else FALLS)
+        falls = MOON_FALLS if moon else FALLS
+        spec = from_spectrum(d.freq, d.signal, d.noise, d.modes, base, slope=falls)
         p["blur_spectrum"] = spec
         # Saturn with open rings: the part of the globe's limb that no ring crosses. Not where the recording has the seeing: on
         # the bench that comes closer
@@ -298,15 +304,17 @@ class Finisher:
             rim = disk.globe_blur(lum, globe, base, mid)
         if limb is not None:
             blurs = [limb.blur_of(c) for c in range(nc)]
-            # a stack aligned in patches can have a limb softer than its inside (no patch sits on the limb): when the detail
-            # inside says clearly less blur than the limb, the inside counts. (Not in haze: the glow takes its part of the
-            # detail's contrast, fewer sizes stand clear of the noise, and from those the detail says far too little blur)
-            if spec is not None and not blurs[mid].halo:
+            # The limb can be softer than the inside: no patch of the alignment sits on it, and it was so on the three real
+            # recordings of Mars and Jupiter looked at. How fast the detail inside fades says how wide the blur is at most, when
+            # as flat a slope is assumed as real detail can have: where that is less than the limb says, it counts. Only where
+            # many sizes stand clear of the noise: from a few (a small or noisy disk, thick haze) the answer can be "no blur at
+            # all". And never by more than a quarter: on ground rougher than usual the answer can be that from many, too
+            if sure_sizes(d.freq, d.signal, d.noise).sum() >= SIZES_TO_TELL:
                 have = blurs[mid].fwhm(mid)
-                # (but never by more than a quarter: the detail of a small disk says little, and can say "no blur at all")
-                most = max(1.25 * spec.fwhm(mid), 0.75 * have)
-                if have > most:
-                    blurs = [replace(b.with_seeing(b.seeing * most / have), source="limb and detail") for b in blurs]
+                most = from_spectrum(d.freq, d.signal, d.noise, d.modes, blurs[mid], slope=falls - FLATTER)
+                if most is not None and most.fwhm(mid) < have:
+                    want = max(most.fwhm(mid), LEAST_OF_LIMB * have)
+                    blurs = [replace(b, source="limb and detail") for b in _as_wide(blurs, want, mid)]
             blurs = _as_wide(blurs, LIMB_BLUR * blurs[mid].fwhm(mid), mid)
         elif rim is not None:
             blurs = [rim] * nc
