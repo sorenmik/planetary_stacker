@@ -144,6 +144,17 @@ def test_the_detail_takes_no_more_than_a_quarter_off_the_blur_of_the_limb():
     assert p["blurs"][1].fwhm(1) == pytest.approx(LIMB_BLUR * LEAST_OF_LIMB * limb, rel=0.01)
 
 
+@pytest.mark.parametrize("noise", [0.004, 0.006])
+def test_with_fewer_sure_sizes_the_detail_still_takes_a_little_off_a_soft_limb(noise):
+    """Two simulated Mars with a soft limb and 6 to 7 sure sizes lost 11 to 13 points of 100, finished, while only many sizes
+    counted: they were sharpened by a third too much."""
+    _, _, stack = _soft_edged(noise)
+    p = Finisher(stack).prepared()
+    limb, used = p["limb"].blur_of(1).fwhm(1), p["blurs"][1].fwhm(1)
+    assert p["blurs"][1].source == "limb and detail"
+    assert limb > 1.25 * 3.0 and 2.85 < used < 0.85 * limb  # (3.0 is right)
+
+
 @pytest.mark.parametrize("noise", [0.003, 0.008])
 def test_detail_that_says_little_does_not_overrule_the_limb(noise):
     """From a few sure sizes the detail can say "no blur at all": the blur of the limb stays."""

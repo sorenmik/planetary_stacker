@@ -59,6 +59,9 @@ LIMB_BLUR = 0.95  # of the blur that the limb says is taken: on the bench that b
 # was never below the true one; with fewer than 7 it was on many
 SIZES_TO_TELL, FLATTER = 7.5, 1.0
 LEAST_OF_LIMB = 0.75  # of the limb's blur is taken at least, whatever the detail says
+# With fewer sizes, down to SIZES_FOR_ROOM: ROOM_ABOVE times the blur that the detail says, with its usual slope, is the most, and
+# LEAST_FROM_FEW of the limb's the least. With 5 sizes or fewer that made small noisy disks worse
+SIZES_FOR_ROOM, ROOM_ABOVE, LEAST_FROM_FEW = 5.5, 1.25, 0.85
 RIND_DEG, RIND_FINE = 10.0, 0.4  # degrees along the limb, blurs across it: so long and so thin a line there is no detail
 NO_GROUND = ("jupiter", "uranus", "neptune")  # (on Mars the edge of a dark plain can run along the limb; Saturn has its rings)
 AIRY = ("mars",)  # its thin air and the haze in it end softly and bluish at the limb: no hard edge, and that colour is real
@@ -324,15 +327,20 @@ class Finisher:
             blurs = [limb.blur_of(c) for c in range(nc)]
             # The limb can be softer than the inside: no patch of the alignment sits on it, and it was so on the three real
             # recordings of Mars and Jupiter looked at. How fast the detail inside fades says how wide the blur is at most, when
-            # as flat a slope is assumed as real detail can have: where that is less than the limb says, it counts. Only where
-            # many sizes stand clear of the noise: from a few (a small or noisy disk, thick haze) the answer can be "no blur at
-            # all". And never by more than a quarter: on ground rougher than usual the answer can be that from many, too
-            if sure_sizes(d.freq, d.signal, d.noise).sum() >= SIZES_TO_TELL:
-                have = blurs[mid].fwhm(mid)
-                most = from_spectrum(d.freq, d.signal, d.noise, d.modes, blurs[mid], slope=falls - FLATTER)
-                if most is not None and most.fwhm(mid) < have:
-                    want = max(most.fwhm(mid), LEAST_OF_LIMB * have)
-                    blurs = [replace(b, source="limb and detail") for b in _as_wide(blurs, want, mid)]
+            # as flat a slope is assumed as real detail can have: where that is less than the limb says, it counts. That takes
+            # many sizes that stand clear of the noise: from fewer the answer can be "no blur at all". There the usual slope is
+            # assumed and room left above it; not in haze, which takes its part of the detail's contrast. From very few (a small or
+            # noisy disk) nothing can be told. And never by more than a quarter: on ground rougher than usual the answer can be
+            # "no blur" from many, too
+            have, most, least = blurs[mid].fwhm(mid), None, LEAST_OF_LIMB
+            sizes = float(sure_sizes(d.freq, d.signal, d.noise).sum())
+            if sizes >= SIZES_TO_TELL:
+                found = from_spectrum(d.freq, d.signal, d.noise, d.modes, blurs[mid], slope=falls - FLATTER)
+                most = found.fwhm(mid) if found is not None else None
+            elif sizes >= SIZES_FOR_ROOM and spec is not None and not blurs[mid].halo:
+                most, least = ROOM_ABOVE * spec.fwhm(mid), LEAST_FROM_FEW
+            if most is not None and most < have:
+                blurs = [replace(b, source="limb and detail") for b in _as_wide(blurs, max(most, least * have), mid)]
             blurs = _as_wide(blurs, LIMB_BLUR * blurs[mid].fwhm(mid), mid)
         elif rim is not None:
             blurs = [rim] * nc

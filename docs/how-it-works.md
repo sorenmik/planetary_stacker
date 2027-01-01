@@ -210,8 +210,9 @@ average and by 2.8 at best. Three of them lost something, 0.6 points at most.
 On real recordings the edge can be softer than the detail inside. Then the picture is sharpened too much, and dark and
 bright rims stand beside every edge on the planet. So the detail has a say as well. How fast it fades tells how wide the
 blur can be at most, even when the planet itself has as little coarse detail as is likely. Where that is less than the
-edge says, it counts. This needs many sizes of detail that stand clear of the noise. From only a few the answer can be
-that there is no blur at all, and then the edge is believed. The detail never takes off more than a quarter. On a Mars of
+edge says, it counts. This needs many sizes of detail that stand clear of the noise. With fewer the detail may take less
+off, 15 % at most. From only a few the answer can be that there is no blur at all, and then the edge is believed. The
+detail never takes off more than a quarter. On a Mars of
 December 2022 the blur came down from 4.1 to 3.3 pixels. Before, the detail of 0.8 to 1.1″ was 1.3 to 1.5 times as strong,
 next to the coarse detail, as in Damian Peach's picture of the same side; now it is as strong as there. On 13 simulated
 recordings nothing got worse.

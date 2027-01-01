@@ -384,8 +384,10 @@ The steps of `Finisher`:
    at most, and where that is less than the limb says, it counts. It needs 7.5 sizes clear of the noise (`SIZES_TO_TELL`). On 30 drawn
    planets with 8 or more, most of them with a glow, that limit was 1.11 times the true blur or more; with fewer than 7 it was down to 0.4. On
    ground rougher than usual it can be far too low in spite of many sizes (on a simulated Mars it said "no air at all" and cost 3.5 points), so it
-   takes no more than a quarter off the limb's blur (`LEAST_OF_LIMB`). Saturn's blur comes from the seeing of the frames and is right as it is. A
-   surface without
+   takes no more than a quarter off the limb's blur (`LEAST_OF_LIMB`). With 5.5 to 7.5 sizes (`SIZES_FOR_ROOM`) and no glow, 1.25 times the
+   blur that the detail says with its usual fall is the most (`ROOM_ABOVE`), and no more than 15 % is taken off (`LEAST_FROM_FEW`). Without
+   that, two simulated Mars with a soft limb lost 11 and 13 points, finished. With 5 sizes or fewer small noisy disks got worse, so there the
+   limb is believed. Saturn's blur comes from the seeing of the frames and is right as it is. A surface without
    the seeing in its file has only the fading of the detail: its power is taken to fall as k^-2.4 on the Moon (`MOON_FALLS`), k^-3 on planets
    (`FALLS`) and k^-1.7 on the Sun (`sun/finish.py`). The Moon's value is a middle one: NASA's maps give 2.2 to 3.3 from place to place.
 4. **Sharpen** with a Wiener filter: each size is brought back as far as the blur made it weak, and kept by the share of it that is real.
@@ -813,7 +815,7 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **The graphics card elsewhere** | Tried on one AMD chip. NVIDIA, Intel, Linux and the Raspberry Pi are open. So is measuring the frames on the card |
 | **Row and column noise** | Not found in the recording itself, so stripes need a flat |
 | **Enlarging** | Never chosen by itself. The *Stack* tab only tells when it is worth a try |
-| **A limb softer than the detail** | Why it is so on real recordings is not known. Ruled out by simulation: a glow of 6 % of the light, nine minutes of rotation, colours spread by the air. Where few sizes are sure (a small or noisy disk) the limb's blur is still taken, and may be too wide |
+| **A limb softer than the detail** | Why it is so on real recordings is not known. Ruled out by simulation: a glow of 6 % of the light, nine minutes of rotation, colours spread by the air. Where fewer than 5.5 sizes are sure (a small or noisy disk) the limb's blur is still taken, and may be too wide |
 | **Blur in haze** | With a third to a half of the light in the glow it comes out within a quarter of the truth on most simulated stacks, and 40 % off on one in ten. The goal was a tenth. On small disks and on planets lit from the side no glow is looked for. The bench has no hazy recording yet, and no real one was tried |
 | **The trained noise remover** | On a large mosaic in colour it takes 1.8 times as long as the usual one. It wins a third of a point, of one point that is there to win |
 | **Saturn** | Its faint inner ring is often missing, and the edges of the rings have the largest errors. A model of the rings would need the blur's wings to a few per cent (section 15) |
