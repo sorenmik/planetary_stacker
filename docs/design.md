@@ -506,18 +506,24 @@ Neither draws anything. How they were taught and how well they do is in
     `scenes.jupiter_map` is 1.6 to 2.1 times as strong as on Hubble's maps at every size from 0.35 to 12 degrees, that of `scenes.saturn_map`
     three to five times up to 1.5 degrees. Taught on these, it took calm real clouds for a wide blur: on Jupiter it made the blur wider in
     84 % of the stacks, hoped for 1.7 points from that and lost 0.5. Now the lessons have their own ground (`teach_ground.py`).
-  * *The examination* is 1,127 stacks of simulated recordings of maps of the real surfaces, which are in no lesson. It wins 3.5 points instead
-    of 0.9, and makes 13 % worse by more than half a point instead of 28 %. The table is in
+  * *The examination* is 1,127 stacks of simulated recordings of maps of the real surfaces, which are in no lesson. It wins 3.7 points instead
+    of 0.9, and makes 11 % worse by more than half a point instead of 28 %. The table is in
     [How it works](how-it-works.md#12-the-two-trained-networks). On the bench's richer ground it wins less than before: 1.8 points instead
     of 2.5, and 10 % get worse instead of 4 %.
   * *What to leave alone* was chosen on the recordings with the first half of the seeds, with a loss counted twice, and checked on the other half.
   * *Uranus and Neptune* got worse in 69 % and 42 % of the stacks before. In some old lessons the truth of a very small planet was drawn too
     small, so darkening its edge was rewarded. A lesson whose truth does not fit the outline in the stack is now refused (`teach_recorded.py`).
   * *White* stays where it was typed. One that was found on the recipe's picture goes up when the sharper picture would burn out. Held, it
-    burnt out more than 1 % of the disk on 49 % of the Neptunes, now on 27 %. Letting it rise brings 1.0 of the 3.5 points, most of it on Neptune
+    burnt out more than 1 % of the disk on 49 % of the Neptunes, now on 27 %. Letting it rise brings 1.0 of the points, most of it on Neptune
     (14.8 points instead of 8.1).
-  * *Still weak:* Uranus gets worse in 24 % of the stacks, and the Moon in 21 %, mostly because black is raised too far. Where they get worse
-    they lose 6.7 and 3.5 points on average, and would lose 1.9 and 0.6 with black left alone. But black also brings most of the gain.
+  * *Black* stays below half the brightness of the darkest place that belongs to the object (`most_black`): the 75th percentile of the brightness
+    along a planet's edge (the median of a crescent's edge is dark), or the 0.1st of a piece of the Moon. Before, black was raised far above
+    the light that really lay beside small disks, and ate into them. 450 limits of this kind were compared on one half of the recordings.
+    The best lie on a flat top (half, the 75th to 95th percentile, at the edge itself), and the other half agrees: Uranus 20 % worse instead of
+    24 %, Neptune 8 instead of 13, disks under 16 px 11 instead of 18, and no planet loses more than 0.02 points. On the Moon it costs 0.1 points, with 16 % worse instead of 21 %.
+  * *Still weak:* planets under about 24 px wide, by their sharpness. Where the recipe's picture has less than 50 points, more strength wins 43 on
+    average and never loses; where it has 85 or more, 62 % of the pictures that get more strength are worse for it. So the recipe is
+    wrong for some of these small disks, and that should be mended there and not by the AI. The Moon gets worse in 16 %, mostly still by black.
   * It has to be taught again when the look or the automatic sharpening changes much. After the changes of December 2026 the first networks
     made 24 % of the lessons' stacks worse, the ones taught again 6 %.
   * The recipe itself is right on real ground: strength ± 0.15, or a blur 6 % narrower or wider, win nothing on Jupiter or Saturn and lose up
@@ -788,6 +794,8 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 | *Ask the AI* taught again only because the blur from the limb was made 5 % narrower: from nothing with 4,200 lessons, with 7,300, or the old networks going on with the new lessons | On 288 stacks of 96 recordings never seen 0.3 points worse, 0.4 worse, and the same (0.06 worse, ± 0.10). On the bench the first came to 74.4, the last to 74.5, the old ones to 74.6 | It moves the controls away from what was measured, so a small change of the measured blur alters little |
 | *Ask the AI*: lessons on a Moon whose small craters are less steep than the bench's | On 141 stacks of real ground it won 2.2 points instead of 3.5 | Nearly every piece of the bench's Moon has black shadow, so it should have taught that a picture without black is hazy. Why calmer ground does worse was not found |
 | *Ask the AI*: one set of networks for the planets and the Moon, the Moon's lessons as before | As good on the maps (3.5 points), but a real photograph got a black of 7.7 % of white instead of 3.7 %, and ground beside the terminator was lost | Not found. The Moon kept the networks of December 2026 |
+| *Ask the AI*: one upper limit for black, the same for every picture (0 to 10 % of white instead of 15 %) | No better on 1,127 stacks, a loss counted twice: 3.0 points at most on planets, as without it | The largest steps win the most where there is haze. What is too much depends on the picture |
+| *Ask the AI*: black only as far as its networks agree on it (1 to 8 times their spread taken off) | On planets 0.1 points at best, on the Moon 0.2 better on one half of the recordings and 0.2 worse on the other | They agree with each other where they are wrong |
 | *Ask the AI* with white free too, beside sharpness, blur, noise and black | On the same 288 stacks 3.0 points instead of 2.5 | It makes a real Saturn as much too bright as all eight controls do |
 | *Ask the AI* more careful, or less, when it moved eight controls: 1, 3 or 4 times the spread between its networks taken off instead of 2, or nothing done below 2 points instead of 1 | On 210 stacks of 70 recordings the more careful ones win 0.2 to 0.4 points less, the less careful one the same with more pictures made worse | Taught on its own choices, it already knows well enough how much it wins |
 | For the trained noise remover: a network twice as large in each layer, or the second layer looked at px by px as the finest is | The same score on 200 simulated stacks (within 0.05 points), three times the time to ask | What it is told decides, not its size |

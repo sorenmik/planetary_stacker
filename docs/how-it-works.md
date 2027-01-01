@@ -485,17 +485,17 @@ is the AI as it was taught in December 2026.
 
 | Real ground | Stacks | Points won on average | Got worse | Worst |
 |---|---|---|---|---|
-| Mercury | 127 | 2.4 (before: 1.4) | 14 % (before: 19 %) | −10.8 (before: −7.3) |
+| Mercury | 127 | 2.4 (before: 1.4) | 14 % (before: 19 %) | −8.9 (before: −7.3) |
 | Venus | 144 | 1.0 (before: 0.7) | 12 % (before: 17 %) | −7.2 (before: −5.1) |
-| Mars | 140 | 0.9 (before: 0.1) | 6 % (before: 26 %) | −33.0 (before: −34.0) |
-| Jupiter | 144 | 0.6 (before: 0.3) | 3 % (before: 8 %) | −1.4 (before: −1.2) |
+| Mars | 140 | 1.0 (before: 0.1) | 5 % (before: 26 %) | −33.0 (before: −34.0) |
+| Jupiter | 144 | 0.5 (before: 0.3) | 2 % (before: 8 %) | −1.0 (before: −1.2) |
 | Saturn | 144 | 1.8 (before: 1.2) | 11 % (before: 15 %) | −4.7 (before: −14.1) |
-| Uranus | 143 | 2.9 (before: −4.1) | 24 % (before: 69 %) | −33.8 (before: −26.4) |
-| Neptune | 144 | 14.8 (before: 4.1) | 13 % (before: 42 %) | −13.6 (before: −33.7) |
-| The Moon | 141 | 3.8 (before: 3.5) | 21 % (before: 23 %) | −9.9 (before: −22.0) |
-| All | 1,127 | 3.5 (before: 0.9) | 13 % (before: 28 %) | −33.8 (before: −34.0) |
+| Uranus | 143 | 3.8 (before: −4.1) | 20 % (before: 69 %) | −24.9 (before: −26.4) |
+| Neptune | 144 | 15.0 (before: 4.1) | 8 % (before: 42 %) | −9.2 (before: −33.7) |
+| The Moon | 141 | 3.7 (before: 3.5) | 16 % (before: 23 %) | −9.7 (before: −22.0) |
+| All | 1,127 | 3.7 (before: 0.9) | 11 % (before: 28 %) | −33.0 (before: −34.0) |
 
-Of all these pictures 39 % get better and 48 % stay as they are. Look at the result, and press **Undo** when you like the recipe
+Of all these pictures 40 % get better and 49 % stay as they are. Look at the result, and press **Undo** when you like the recipe
 better.
 
 It leaves **Sharpness** alone on Saturn and the Moon, and **Blur** on Mars, Uranus and Neptune. There it lost more than it won
@@ -509,13 +509,18 @@ Moon that is 1 or 2 %, which nobody sees. On Neptune it is often a third, and br
 The Moon has networks of its own, those of December 2026. New ones, taught together with the planets, won as much on the maps,
 but made a real photograph so dark that ground beside the terminator was lost.
 
-Where the Moon, Uranus or Neptune get worse, it is mostly because the **Black point** is set too high. The Moon loses 3.5 points
-on average there, and would lose 0.6 without it. On the Moon that is probably because a plain in even light has no black shadow,
-which looks like haze in the numbers that the AI gets.
+The **Black point** never goes higher than half the brightness of the darkest place that belongs to the object: the lit edge of
+a planet, or the darkest ground on a piece of the Moon. Higher up it takes away the object and not the haze. Without this limit
+24 % of the pictures of Uranus got worse, 13 % of Neptune's and 21 % of the Moon's. Where a piece of the Moon has real black
+shadow, there is no haze left to take out, and black stays.
+
+What still goes wrong: on the Moon the black point is still often a little too high, as a plain in even light looks like haze in
+the numbers that the AI gets. On planets less than about 24 px wide it is the sharpness. The AI adds much of it there. That helps
+where the recipe's picture is poor, and does harm where it was good already.
 
 On the bench's own richer ground, as in the lessons of December 2026, it now wins less: 1.8 points instead of 2.5 on 288 stacks
-of 96 recordings, and 10 % get worse instead of 4 %. On 11 pictures of the test bench the average goes from 75.7 to 75.8 points;
-the AI of December 2026 brought it to 76.2, mostly by one picture of Mars.
+of 96 recordings, and 10 % get worse instead of 4 %. On 11 pictures of the test bench the average stays at 75.7 points; the AI of
+December 2026 brought it to 76.2, mostly by one picture of Mars.
 
 The maps: Jupiter, Saturn, Uranus and Neptune from Hubble's OPAL programme (A. Simon, doi 10.17909/T9G593, CC BY 4.0), Mars and
 Mercury from NASA's Mars Global Surveyor and MESSENGER, the Moon from the wide angle camera of Lunar Reconnaissance Orbiter

@@ -252,10 +252,30 @@ def free(x: np.ndarray, stays: dict | None = None) -> dict[str, tuple]:
     return {n: reach for n, reach in FREE.items() if n not in (STAYS if stays is None else stays).get(kind, ())}
 
 
-def best_moves(x: np.ndarray, net: Nets, doubt: float = DOUBT, stays: dict | None = None) -> tuple[dict, float]:
+def most_black(stack: Stack, light_: np.ndarray) -> float:
+    """How far black may go up, in parts of white: half way to the darkest place that belongs to the object. That is the lit edge
+    of a planet, or the darkest ground of a piece of the Moon (none of it is in full shadow when there is haze to take out).
+    Higher up it takes away the object itself. light_: the recipe's picture with its light as it is (white = 1, gamma 1)."""
+    lum = np.ascontiguousarray(light_ if light_.ndim == 2 else light_ @ LUMA, np.float32)
+    o = stack.outline
+    if o is None:
+        there = stack.weight > 0.5 * float(stack.weight.max())
+        return 0.5 * max(float(np.percentile(lum[there], 0.1)), 0.0) if there.any() else 0.0
+    a, pole = np.arange(0, 2 * math.pi, 1 / max(8.0, o.radius)), math.radians(o.pole_deg)
+    across, along = o.radius * np.cos(a), o.radius * o.ratio * np.sin(a)
+    x, y = o.cx + across * math.cos(pole) + along * math.sin(pole), o.cy + across * math.sin(pole) - along * math.cos(pole)
+    edge = cv2.remap(lum, x.astype(np.float32), y.astype(np.float32), cv2.INTER_LINEAR, borderValue=0)
+    return 0.5 * max(float(np.percentile(edge, 75)), 0.0)  # (half of the edge of a crescent is in the dark)
+
+
+def best_moves(x: np.ndarray, net: Nets, doubt: float = DOUBT, stays: dict | None = None,
+               black: float | None = None) -> tuple[dict, float]:
     """The moves that the networks think best for a stack, and the points they expect from them. One control after the other is
-    tried at every place, until none of them wants to move. stays: as `free`."""
+    tried at every place, until none of them wants to move. stays: as `free`. black: how far it may go up, `most_black`."""
     able = free(x, stays)
+    if black is not None and "black" in able:
+        lo, hi, step = able["black"]
+        able["black"] = (lo, min(hi, black), step)
     grid = {n: np.append(np.arange(lo, hi + 1e-6, step), 0.0).astype(np.float32) for n, (lo, hi, step) in able.items()}
     reach = np.array([MOVES[n][1] - MOVES[n][0] for n in NAMES], np.float32)
 
@@ -342,10 +362,11 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
         start = f.finish(asked)
     job.step(0.9, "Asking the AI")
     gain, note = 0.0, ""
+    most = most_black(stack, f.finish(replace(asked, gamma=1.0, local_contrast=0.0)).image)
     if moves is None:
         x = features(stack, start)
         net = nets(_kind(stack))
-        moves, gain = best_moves(x, net)
+        moves, gain = best_moves(x, net, black=most)
         if gain < LEAST:
             moves, gain = {}, 0.0
         part = float(np.clip((STRANGE[1] - net.strange(x)) / (STRANGE[1] - STRANGE[0]), 0, 1))
@@ -354,6 +375,8 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
             note = "This stack is unlike those the AI has learned from, so it " + (
                 "moved the controls only a part of the way." if part > 0.05 else "left them alone.")
             moves = moves if part > 0.05 else {}
+    elif moves.get("black", 0.0) > most:  # (the steps of another recording)
+        moves = moves | {"black": most}
     settings, was = typed(start, moves, asked), typed(start)
     names = SETS
     if moves and asked.white is None:

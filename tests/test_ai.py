@@ -11,7 +11,7 @@ from planetary_stacker.finish import ai, numbers
 from planetary_stacker.finish.finish import Finisher
 from planetary_stacker.finish.recipe import built_in
 from planetary_stacker.finish.trial import Blur, observed, planet
-from planetary_stacker.model import FinishSettings
+from planetary_stacker.model import FinishSettings, Outline, Stack
 
 
 @pytest.fixture(scope="module")
@@ -45,7 +45,7 @@ def test_the_moon_has_networks_of_its_own(stack, monkeypatch):
     assert others is ai.nets("") is ai.nets("mars") and moon is not others and ai.MOON.stat().st_size < 1_000_000
     assert moon.middle.shape == others.middle.shape and not np.array_equal(moon.middle, others.middle)
     asked = []
-    monkeypatch.setattr(ai, "best_moves", lambda x, net: (asked.append(net), ({}, 0.0))[1])
+    monkeypatch.setattr(ai, "best_moves", lambda x, net, **k: (asked.append(net), ({}, 0.0))[1])
     of_the_moon = replace(stack, meta=type(stack.meta)(stack.meta))
     of_the_moon.meta.put("object", "moon", "typed in")
     ai.suggest(stack), ai.suggest(of_the_moon)
@@ -120,7 +120,7 @@ def test_it_leaves_the_look_alone(stack, monkeypatch):
         moves, _ = ai.best_moves(x + np.random.default_rng(seed).normal(0, 1, len(x)).astype(np.float32) * net.spread, net)
         assert set(moves) <= {"strength", "blur", "denoise", "black"} and moves.get("black", 0) >= 0
     look = replace(built_in("jupiter").finish, saturation=1.23, gamma=1.15, local_contrast=0.07)
-    monkeypatch.setattr(ai, "best_moves", lambda *a: ({"strength": 0.2, "black": 0.03}, 4.0))
+    monkeypatch.setattr(ai, "best_moves", lambda *a, **k: ({"strength": 0.2, "black": 0.03}, 4.0))
     said = ai.suggest(stack, look)
     s = said.settings
     assert (s.saturation, s.gamma, s.local_contrast) == (1.23, 1.15, 0.07) and s.black > said.start.black + 0.01
@@ -138,7 +138,7 @@ def test_nothing_burns_out_when_it_sharpens(monkeypatch):
     s.scale = scale
     s.meta.put("object", "uranus", "typed in")
     moves = {"strength": 1.0, "black": 0.02}
-    monkeypatch.setattr(ai, "best_moves", lambda *a: (moves, 4.0))
+    monkeypatch.setattr(ai, "best_moves", lambda *a, **k: (moves, 4.0))
     look, f = built_in("uranus").finish, Finisher(s)
     said = ai.suggest(s, look, f)
     held = ai.typed(f.finish(look), moves, look)  # (with white where it was)
@@ -149,6 +149,38 @@ def test_nothing_burns_out_when_it_sharpens(monkeypatch):
     assert ai.suggest(s, look, f, moves=moves).settings == said.settings
     typed = ai.suggest(s, replace(look, black=0.0, white=0.7), f).settings
     assert typed.black + typed.white == pytest.approx(0.7, abs=2e-4)
+
+
+def test_black_goes_at_most_half_way_up_to_the_object(stack, monkeypatch):
+    """Higher up it takes away the edge of a small planet, or makes a plain of the Moon dark that lies in even light."""
+    o = Outline(40.0, 45.0, 20.0, 0.8, 30.0)
+    y, x = np.mgrid[:90, :80].astype(np.float32)
+    dx, dy, a = x - o.cx, y - o.cy, math.radians(o.pole_deg)
+    out = np.hypot(dx * math.cos(a) + dy * math.sin(a), (dx * math.sin(a) - dy * math.cos(a)) / o.ratio) / o.radius
+    disk = np.clip(0.5 - 5 * (out - 1), 0, 1).astype(np.float32) * 0.8  # (0.4 at its edge, which is 4 px wide)
+    s = Stack(disk, disk, disk, np.ones_like(disk), outline=o)
+    assert ai.most_black(s, disk) == pytest.approx(0.2, abs=0.01)
+    assert ai.most_black(s, np.repeat(disk[..., None], 3, 2)) == pytest.approx(ai.most_black(s, disk), abs=1e-3)
+    half = np.where(x > 40, disk, 0)  # lit from one side: what counts is the edge that is lit
+    assert ai.most_black(s, half) == pytest.approx(0.2, abs=0.01)
+    # a piece of the Moon: its darkest ground. What was never recorded does not count; with full shadow nothing is haze
+    ground = np.full((90, 80), 0.5, np.float32)
+    ground[:30] = 0.3
+    there = np.ones_like(ground)
+    ground[:, :10], there[:, :10] = 0, 0
+    s = Stack(ground, ground, ground, there)
+    assert ai.most_black(s, ground) == pytest.approx(0.15, abs=1e-3)
+    ground[60:, 60:] = 0
+    assert ai.most_black(s, ground) == 0
+    # the search keeps to it, and so do the steps of another recording of the night
+    net, f = ai.nets(), Finisher(stack)
+    feat = ai.features(stack, f.finish(built_in("jupiter").finish))
+    for seed in range(8):
+        far = feat + np.random.default_rng(seed).normal(0, 1, len(feat)).astype(np.float32) * net.spread
+        assert ai.best_moves(far, net, black=0.01)[0].get("black", 0) <= 0.01
+        assert "black" not in ai.best_moves(far, net, black=0.0)[0]
+    monkeypatch.setattr(ai, "most_black", lambda *a: 0.012)
+    assert ai.suggest(stack, None, f, moves={"black": 0.1}).moves == {"black": 0.012}
 
 
 def test_it_leaves_alone_what_it_does_not_do_well():
@@ -176,7 +208,7 @@ def test_what_it_leaves_alone_stays_as_the_user_typed_it(key, typed, monkeypatch
     s.scale = scale
     s.meta.put("object", key, "typed in")
     moves = {n: v for n, v in {"strength": 0.2, "denoise": 0.5, "black": 0.03}.items() if n not in ai.STAYS[key]}
-    monkeypatch.setattr(ai, "best_moves", lambda *a: (moves, 4.0))
+    monkeypatch.setattr(ai, "best_moves", lambda *a, **k: (moves, 4.0))
     look = replace(built_in(key).finish, **typed)
     mine = round(4.5 * scale, 2)
     said = ai.suggest(s, look), ai.suggest(s, replace(look, psf_fwhm=mine))
@@ -198,7 +230,7 @@ def test_it_is_careful_with_what_it_does_not_know(stack, advice, monkeypatch):
     net = ai.nets()
     x = ai.features(stack, Finisher(stack).finish(built_in("jupiter").finish))
     assert net.strange(net.middle) == 0 and net.strange(np.stack([x, x])).shape == (2,)
-    monkeypatch.setattr(ai, "best_moves", lambda *a: ({"strength": 0.4, "denoise": 0.2}, 4.0))
+    monkeypatch.setattr(ai, "best_moves", lambda *a, **k: ({"strength": 0.4, "denoise": 0.2}, 4.0))
     said = {}
     for much in (0.0, 1.0, 5.0):
         monkeypatch.setattr(ai.Nets, "strange", lambda self, x, much=much: much)

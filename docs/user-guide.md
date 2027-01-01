@@ -311,8 +311,9 @@ joined without the map.
 **Ask the AI** (key A) sets four controls: **Sharpness**, **Blur** and **Denoise all** here, and **Black point** on the
 **Colour** tab: a darker sky takes haze away. A small network has learned from thousands of simulated stacks which settings bring
 a picture nearest to the truth. The look stays yours: **Saturation**, **Gamma**, **Local contrast** and **White point** stay as
-you or the recipe have set them. Only a **White point** on **Auto** goes up when a place that got sharper would burn out. On
-Saturn and the Moon **Sharpness** stays too, and on Mars, Uranus and Neptune **Blur**: there the program's own values are better.
+you or the recipe have set them. Only a **White point** on **Auto** goes up when a place that got sharper would burn out. The
+**Black point** never goes higher than half the brightness of the planet's edge, or of the darkest ground on the Moon. On Saturn
+and the Moon **Sharpness** stays too, and on Mars, Uranus and Neptune **Blur**: there the program's own values are better.
 
 * It never touches the picture. The picture is made from the controls, as always. If you set the same controls to the same
   numbers by hand, you get exactly the same picture.

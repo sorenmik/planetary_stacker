@@ -49,12 +49,14 @@ between minor versions. The program shows its version in the window title, write
   away. Saturation, gamma, local contrast and the white point stay as you or the recipe have set them. Until now it changed them too, which
   made Saturn too bright and Mars pale.
 - **Ask the AI has been taught again**, on surfaces as strong as the real ones. Before, it had learned on invented ones with too much
-  detail. Tried on maps of spacecraft and of the Hubble telescope, it made 28 % of the pictures worse; now it is 13 %, and it wins 3.5
+  detail. Tried on maps of spacecraft and of the Hubble telescope, it made 28 % of the pictures worse; now it is 11 %, and it wins 3.7
   points of 100 on average instead of 0.9. Uranus and Neptune gain most: it used to make them too dark. On Jupiter it mostly leaves
   the picture as it is, because the program's own settings are good there.
 - **Ask the AI leaves more alone.** **Sharpness** stays on Saturn and the Moon, and **Blur** on Mars, Uranus and Neptune: there the
   program's own values are better. Everywhere else, a blur that it does not want to move now stays on **Auto**: until now it was rounded, and
   that alone could change the picture a little.
+- **Ask the AI no longer raises the Black point too far.** It stays below half the brightness of the planet's edge, or of the darkest
+  ground on the Moon. Small planets keep their size, and a picture of the Moon that has real black shadow is not made darker.
 - **Ask the AI no longer burns out small planets.** A **White point** on **Auto** goes up when a place that got sharper would become
   plain white. That helps Uranus and Neptune most.
 - **Small, very blurred planets**, such as Uranus or a thin Mercury in poor air, could get a blur of nearly 100 px, which spoiled the

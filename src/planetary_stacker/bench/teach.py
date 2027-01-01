@@ -553,9 +553,8 @@ def examine(seed: int) -> tuple | None:
     f = finisher_for(stack)
     start = f.finish(look)
     aim = Aim(truth, look, start.image.ndim == 3)
-    moves, hoped = ai.best_moves(ai.features(stack, start), ai.nets(ai._kind(stack)))
-    after = f.finish(ai.typed(start, moves, look))
-    return seed, key, aim.score(start.image)[0], aim.score(after.image)[0], hoped, moves
+    said = ai.suggest(stack, look, f)  # (as the program asks it, with all its limits)
+    return seed, key, aim.score(start.image)[0], aim.score(f.finish(said.settings).image)[0], said.gain, said.moves
 
 
 def test(count: int, seed: int, workers: int) -> None:
