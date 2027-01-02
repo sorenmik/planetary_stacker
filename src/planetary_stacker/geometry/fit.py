@@ -33,7 +33,14 @@ PHASE_SHIFTS = 0.97  # with less of the disk lit than this, its middle is looked
 BANDED = ("jupiter", "saturn")  # belts along the latitudes
 PHASE_TELLS_PX = 0.25  # the dark sliver of the phase must be this wide to say where the Sun is
 SETTLED = "Derotating two stacks of the night tells which it is, or say it on the Derotate tab."
-SURE_PER_BLUR = 0.7  # in bad air the measured size can be off by so many times blur / radius (trials on simulated planets)
+SURE_PER_BLUR = 0.8  # in bad air the measured size can be off by so many times blur / radius (trials on simulated planets)
+SURE_OF = {"mars": 0.12}  # and by at least this part of it here: haze and dark plains at the limb pass for a larger disk
+UNEXPLAINED = 0.16  # of the planet's brightness: a fit that leaves more than this has failed, and its size says nothing (0.13 at most
+# on 720 simulated stacks where it found the planet, 0.19 and more where it did not)
+# The limb darkening (Minnaert's exponent) is at most this. A darker limb on a larger disk looks much like the wide wings that the
+# air gives a blur, and the fit took that: simulated Mars came out 6 to 11 % too large. (Sharp real pictures: Mars 0.72, Uranus 0.77,
+# Neptune 0.70, Jupiter 0.97 to 1.07)
+MOST_DARK, MOST_DARK_OF = 1.15, {"mars": 0.9, "mercury": 0.9, "uranus": 1.1, "neptune": 1.1}
 
 
 @dataclass
@@ -92,7 +99,7 @@ class _Model:
             far = 1.0 + self.beyond / (start.radius * self.ratio)
             self.use = (light.rho > BAND_INSIDE) & (light.rho < far)
             # the model is only worked out where the blur can carry it into the band
-            reach = (3.0 * _most_blur(start.radius) + 3.0) / (start.radius * self.ratio)
+            reach = (3.0 * _most_blur(start.radius, known=True) + 3.0) / (start.radius * self.ratio)
             self.only = (light.rho > BAND_INSIDE - reach) & (light.rho < far + reach)
         self.v = self.sub[self.use]
 
@@ -178,9 +185,10 @@ class _Model:
         self.gain = tuple((c, g / norm) for c, g in tables)
 
 
-def _most_blur(radius: float) -> float:
-    """The widest blur (Gaussian sigma, px) that is tried: bad air hides a third of a small disk."""
-    return max(3.0, 0.06 * radius, min(0.3 * radius, 8.0))
+def _most_blur(radius: float, known: bool = False) -> float:
+    """The widest blur (Gaussian sigma, px) that is tried: bad air hides a third of a disk. (It was 8 px at most once. Where the
+    real one is wider, the size gave way instead.) known: the size is, so the blur may be wider without the two being mixed up."""
+    return max(3.0, (0.45 if known else 0.3) * radius)
 
 
 def _solve(model: _Model, p: np.ndarray, free: tuple[int, ...], iters: int = 12) -> tuple[np.ndarray, float, np.ndarray]:
@@ -188,9 +196,11 @@ def _solve(model: _Model, p: np.ndarray, free: tuple[int, ...], iters: int = 12)
     if model.v.size < 3 * len(free):  # (it went off the picture)
         raise ValueError("no round planet fits what is in this picture")
     steps = np.array([0.05, 0.05, 0.05, 0.05, 0.05, 0.02])
+    dark = MOST_DARK_OF.get(model.body.key, MOST_DARK)
+    p = np.array([*p[:5], min(p[5], dark)])
     far = 0.6 * p[2]  # (no first guess is worse than this: further away the fit has lost the planet)
     lo = np.array([p[0] - far, p[1] - far, max(MIN_RADIUS / 2, 0.6 * p[2]), -np.inf, 0.3, 0.3])
-    hi = np.array([p[0] + far, p[1] + far, 1.6 * p[2], np.inf, _most_blur(p[2]), 1.6])
+    hi = np.array([p[0] + far, p[1] + far, 1.6 * p[2], np.inf, _most_blur(p[2], known=2 not in free), dark])
     free = list(free)
     r = model.residuals(p)
     cost = float(r @ r)
@@ -268,6 +278,12 @@ def _first_guess(lum: np.ndarray, body, bv, sky: float | None) -> tuple[float, f
         ys, xs = np.nonzero(labels == k)
         along = (xs - cx) * vec[0, 1] + (ys - cy) * vec[1, 1]
         radius = 0.5 * float(np.percentile(along, 99.7) - np.percentile(along, 0.3)) / RING_OUTER
+        # rings seen from the side can be too faint to count as a part of the bright object: then that is the globe alone. The
+        # other way across it is the globe's own size, with and without rings
+        across = (xs - cx) * short[0] + (ys - cy) * short[1]
+        globe = 0.5 * float(np.percentile(across, 99.7) - np.percentile(across, 0.3)) / apparent_ratio(bv)
+        if radius < 0.75 * globe:
+            radius = globe
     else:
         radius = math.sqrt(area / (math.pi * apparent_ratio(bv) * max(0.3, min(1.0, bv.illuminated))))
         if bv.illuminated < PHASE_SHIFTS:
@@ -562,7 +578,7 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
     if expected is not None:
         d_r = outline.radius / expected.radius - 1.0
         numbers["radius_against_imager"] = d_r
-        sure = max(0.02, 3 * res.radius_sigma / outline.radius, SURE_PER_BLUR * blur / outline.radius)
+        sure = max(_unsure(b.key, blur / outline.radius), 3 * res.radius_sigma / outline.radius)
         ok = abs(d_r) < sure
         if north_deg is not None:
             d_p = _angle_diff(outline.pole_deg, pole_deg_for(bv, north_deg, mir))
@@ -574,7 +590,8 @@ def find_outline(stack_or_image, body, time: float, scale: float | None = None, 
                     found_north = north_deg_for(bv, outline.pole_deg, mir)
                     res.question = (f"North seems to be {abs(d_p):.0f}° away from where the imager wrote it "
                                     f"(found {found_north:.0f}°, written {north_deg % 360:.0f}°). Which is right?")
-        res.other_size = abs(d_r) >= sure
+        failed = numbers["left_over_rms"] > UNEXPLAINED * abs(numbers["level"])
+        res.other_size = abs(d_r) >= sure and not failed
         res.agrees = bool(ok)
     return res
 
@@ -650,12 +667,19 @@ def _told_by_moons(stack: Stack, outline: Outline, body, time: float, side_known
     return taken[4], len(same) == 1
 
 
+def _unsure(key: str, blur: float) -> float:
+    """By what part of it the size that the fit finds can be off. blur: of the radius."""
+    return max(SURE_OF.get(key, 0.02), SURE_PER_BLUR * blur)
+
+
 def _as_written(found: tuple, lum: np.ndarray, radius: float, middle: tuple | None, free: tuple) -> tuple | None:
     """(cost, parameters, model) with the size that the imager's scale gives, when the fit came to another one (by 4 to 50 %)
     although the picture does not really tell: in bad air a larger disk with a softer edge looks nearly the same. None: the
-    fit stands. A scale that is wrong (another Barlow lens) is still found, since a sharp edge in the wrong place fits badly."""
+    fit stands. A scale that is wrong (another Barlow lens) is still found, since a sharp edge in the wrong place fits badly.
+    Where the two differ by less than the fit can be off (`_unsure`), the written size counts however well the other fits."""
     _, p, mdl = found
-    if not 0.04 < abs(p[2] / radius - 1.0) < 0.5:
+    off = abs(p[2] / radius - 1.0)
+    if not 0.04 < off < 0.5:
         return None
     q = np.array([*(middle or p[:2]), radius, p[3], min(p[4], 2.0), 0.8])
     held = tuple(i for i in free if i != 2)
@@ -667,7 +691,7 @@ def _as_written(found: tuple, lum: np.ndarray, radius: float, middle: tuple | No
         q, cost, _ = _solve(other, q, held)
         # both on the same pixels, around the one disk and around the other: around a disk that is much too large there is only
         # sky, which fits every disk
-        for at in (q, p):
+        for at in (q, p) if off >= _unsure(mdl.body.key, p[4] / p[2]) else ():
             written, fitted = _refit_band(other, lum, at), _refit_band(mdl, lum, at)
             if not fitted.v.size or np.sum(written.residuals(q) ** 2) >= UNSURE * np.sum(fitted.residuals(p) ** 2):
                 return None

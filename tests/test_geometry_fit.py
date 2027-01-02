@@ -21,6 +21,10 @@ T0 = sim.utc(2024, 10, 29, 6, 25)
 ARCSEC = {"jupiter": 22.6, "saturn": 9.2, "mars": 4.5}
 
 
+def _arcsec(body, time=T0):
+    return body_view_at(as_body(body), time).radius_arcsec
+
+
 def _case(body, radius, north, mirrored, blur, noise=0.002, seed=0, centre_off=(1.3, -0.7)):
     size = int(radius * (5.4 if body == "saturn" else 2.7))
     o = outline_for(body, T0, ARCSEC[body] / radius, north, mirrored, (size / 2 + centre_off[0], size / 2 + centre_off[1]))
@@ -330,6 +334,56 @@ def test_the_written_scale_counts_when_the_picture_does_not_tell():
         wrong = find_outline(sharp, "jupiter", T0, scale=k * right, north_deg=33.0, mirrored=False, quick=k != 1.1)
         assert abs(_errors(wrong, o)[1]) < 0.5 and wrong.other_size and not wrong.agrees, k
     assert not find_outline(sharp, "jupiter", T0, scale=right, north_deg=33.0, mirrored=False).other_size
+
+
+def _winged(body, radius, blur, time=T0, part=0.45, wide=2.5, noise=0.002):
+    """As `_case`, blurred as the air does it: a part of the light lies in wide wings."""
+    size = int(radius * (5.4 if body == "saturn" else 2.7) + 8 * blur)
+    o = outline_for(body, time, body_view_at(as_body(body), time).radius_arcsec / radius, 33.0, False, (size / 2 + 1.3, size / 2 - 0.7))
+    img = sum(p * sim.picture(body, time, o, (size, size), b)[0] for p, b in ((1 - part, blur), (part, wide * blur)))
+    return img + np.random.default_rng(1).normal(0, noise, img.shape).astype(np.float32), o
+
+
+def test_wide_wings_of_the_blur_do_not_make_mars_larger():
+    """A darker limb on a larger disk looks much the same. Mars came out 6 to 11 % too large, and its right scale was replaced."""
+    img, o = _winged("mars", 25.0, 2.0)
+    scale = _arcsec("mars") / 25.0
+    found = find_outline(img, "mars", T0)
+    assert found.k <= 0.9 and abs(_errors(found, o)[1]) < 6.0
+    told = find_outline(img, "mars", T0, scale=scale, north_deg=33.0, mirrored=False)
+    assert abs(_errors(told, o)[1]) < 4.5 and not told.other_size
+    near, far = (find_outline(img, "mars", T0, scale=k * scale, north_deg=33.0, mirrored=False) for k in (0.93, 0.7))
+    assert not near.other_size and near.outline.radius == pytest.approx(25.0 / 0.93, rel=0.045)  # (as written: nobody can tell)
+    assert far.other_size and abs(_errors(far, o)[1]) < 6.0
+
+
+def test_a_blur_of_more_than_eight_pixels_on_a_large_disk():
+    """The fit went no further than 8 px once, and the size gave way: 12 to 14 % on simulated recordings of Mars. In such air it
+    cannot be exact: it has to know by how much it may be off."""
+    img, o = _case("jupiter", 75.0, 33.0, False, 13.0)
+    found = find_outline(img, "jupiter", T0)
+    assert abs(_errors(found, o)[1]) < 7.0 and found.blur == pytest.approx(13.0, rel=0.12)  # (measured: 5.7 %; 8.8 % before)
+    told = find_outline(img, "jupiter", T0, scale=ARCSEC["jupiter"] / 75.0, north_deg=33.0, mirrored=False)
+    assert abs(_errors(told, o)[1]) < 1.0 and not told.other_size
+
+
+def test_saturn_when_its_rings_are_seen_from_the_side():
+    """The thin rings are so faint then that the globe alone was taken for globe and rings: less than half the size."""
+    when = sim.utc(2025, 4, 20, 6)
+    assert abs(body_view_at(as_body("saturn"), when).sub_obs_lat) < 4
+    img, o = _winged("saturn", 40.0, 4.0, when)
+    for scale in (None, _arcsec("saturn", when) / 40.0):
+        found = find_outline(img, "saturn", when, scale=scale, north_deg=33.0, mirrored=False)
+        assert abs(_errors(found, o)[1]) < 3.0 and not found.other_size
+
+
+def test_a_fit_that_failed_does_not_change_the_scale(monkeypatch):
+    img, o = _case("jupiter", 60.0, 33.0, False, 1.5)
+    wrong = 0.63 * ARCSEC["jupiter"] / 60.0
+    assert find_outline(img, "jupiter", T0, scale=wrong, north_deg=33.0, mirrored=False).other_size
+    monkeypatch.setattr("planetary_stacker.geometry.fit.UNEXPLAINED", 1e-4)
+    found = find_outline(img, "jupiter", T0, scale=wrong, north_deg=33.0, mirrored=False)
+    assert not found.other_size and not found.agrees
 
 
 def test_the_measured_scale_is_used_unless_another_was_typed_in():

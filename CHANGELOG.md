@@ -30,6 +30,11 @@ between minor versions. The program shows its version in the window title, write
 - **Mars has a soft edge.** The haze over the edge of Mars is real, so it now fades out softly and slightly bluish. Before, the edge was
   cut off sharply and had the colour of the ground beside it. A small Mars in haze gains most: its edge no longer looks torn, and it is
   sharpened less. This also works when the file does not say that the planet is Mars.
+- **The image scale in the file is kept when it is right.** On small or blurred planets, Mars above all, the program often took the planet
+  for larger than it is, and then put a wrong scale in place of the right one. Now it knows how far its own measurement can be off. A
+  scale that is clearly wrong is still replaced, and you are told so.
+- **Saturn with its rings seen from the side**, as in 2025 and 2026, is found at its right size. Its thin rings could be too faint to
+  be noticed, and the globe was then taken for globe and rings together.
 - **No second rim on Jupiter.** Weeks away from opposition the Sun lights a planet a little from the side, and the sharpening made a dark and
   a bright line inside the edge of that. The edge is now worked out with the Sun where it stood on that day.
 - **The shadow of a moon on Jupiter is black**, no longer grey. What keeps dark lines away from strong edges took it for one of them.

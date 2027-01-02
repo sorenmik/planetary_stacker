@@ -579,8 +579,14 @@ the PNG carries them. A change that breaks this breaks a promise to the user, an
 
 * **Outline** (`fit.py`): a globe as the ephemeris says it looked, darkened toward the limb and blurred, is laid on the stack and changed
   until it fits. Saturn is drawn with its rings. It is fitted on a stack, not on frames: from single frames north is off by degrees.
-  When the size surely does not fit the written image scale (more than 2 %, 3 sigma and 0.7 × blur / radius), the measured scale is used
-  for everything, unless the user typed one in. With a written scale of half the true one the bench's Jupiter had 57 points and has 73,
+  When the size surely does not fit the written image scale (more than 2 %, on Mars 12 %, 3 sigma and 0.8 × blur / radius), the measured
+  scale is used for everything, unless the user typed one in. When the two differ by less, the planet is drawn with the written size. The fit
+  mixes up three things on a blurred disk: its size, its blur and how dark its limb is. So the limb darkening is held to what sharp real
+  pictures show (`MOST_DARK`), the blur may grow with the disk (`_most_blur`), and a fit that leaves too much of the light unexplained does
+  not count (`UNEXPLAINED`). Of 721 simulated stacks with the right scale written, 40 lost it before this and 5 after; the disk was more than
+  5 % off on 118 and on 5. Of 1,058 with a scale 20 % too small or 25 % too large, 928 were found out before and 922 after. The finished
+  pictures stayed as they were on average, but for a Saturn with its rings from the side. Without a written scale Mars is still typically
+  5 % off (10 % before), Neptune 9 %. Giving the fitted blur wide wings was tried and did not help. With a written scale of half the true one the bench's Jupiter had 57 points and has 73,
   as with the right one; Mars 45 and 84, Saturn 62 and 83. A scale written too large had cost less, or even helped a little.
 * **North and mirrored**: from the imager; else from the way the detail moves between two stacks; else from the places of Jupiter's moons,
   for which one picture is enough. What cannot be known is said and not guessed.

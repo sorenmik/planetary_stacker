@@ -406,6 +406,16 @@ that a 20 cm telescope shows. So the time for one recording is short, and the no
 It is laid on the stack and changed until it fits: the middle, the size, the direction of the axis. On Jupiter and Saturn the
 belts tell the direction as well. Saturn is drawn with its rings.
 
+**How large is it?** The size in pixels also tells how much sky one pixel shows, as the planet's real size that night is known.
+But in bad air a slightly larger disk with a darker edge looks almost like a smaller one that is blurred more. So the program
+reckons with how far off it can be: by 2 % on a sharp picture, by more in bad air, and always by 12 % on Mars, where haze and
+dark plains lie at the edge. Only when the scale in the file is further off than that is the measured one used, and you are
+told. Otherwise the file counts.
+
+Measured on 721 simulated stacks with the right scale in the file: it was replaced by a wrong one on 40 of them before January
+2027, on 5 now. Of 1,058 stacks with a scale 20 % too small or 25 % too large, 922 were found out, 928 before. A scale that is
+wrong by a few percent only shows on a sharp picture.
+
 **Which way does it turn?** Planetary Imager writes down where north is and whether the picture is mirrored. When that is
 missing, two stacks of one night tell it: the detail must move the right way from one to the other. One picture of Jupiter is
 enough when moons stand beside it: their places are known for every minute, and they fit only one way. Without moons, one picture
@@ -614,6 +624,9 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
 
 ### Where it is weaker
 
+* Without an image scale in the file, the size of a small or blurred planet is not exact: typically 5 % off on Mars and Uranus
+  and 9 % on Neptune, in simulated recordings. Where the blur is as wide as half the disk it can be a third and more. Type the
+  scale in when you know it.
 * Saturn's faint inner ring (the C ring) is often missing. Its light is hard to tell from the blur of the bright ring beside it.
   When it stands out in a good part of the gap between the globe and the bright rings, it stays. When only pieces of it do, the
   gap is emptied as the sky is, and only what is brighter than 15 % of the globe stays. Measured, simulated: the gap is then 2.5
