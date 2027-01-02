@@ -226,6 +226,12 @@ small planet the edge may only be what the edges of large ones were found to be.
 less than 24 pixels wide, made from maps of the real surfaces: 81 points of 100 on average instead of 64. Before, 67 of
 them had less than 50 points, now 9. One in seven lost more than half a point.
 
+On a small Mars in haze the edge itself is soft, and a part of that passes for blur. On a large disk the two can be told apart,
+on a small one they cannot. So where the edge looks like that (see *Mars ends softly* below), the disk is less than eight blurs
+wide and the detail cannot say how wide the blur is, 0.7 of the blur is taken. On 11 of 56 simulated Mars of 30 to 60 pixels
+that made the picture better by more than half a point, by 5.4 at most, and it made none worse. Disks less than 28 pixels wide
+are left out, as their edge does not tell what shape the blur has.
+
 A piece of the Moon has no such edge. When the recording says how good the seeing was, the program uses that. Planetary Imager
 writes it down when it has measured it. Otherwise only the fading of the detail is left, and then the program has to know how
 fast the detail would fade without any blur. The Moon, with its craters and shadows, has more fine detail than a planet. When
@@ -293,13 +299,26 @@ sunlit edge is a fifth closer to the truth.
 
 **Mars ends softly.** The clean edge of other planets is about half as wide as the finest detail, and its rim takes its colour
 from the disk just inside it, because a colour that is blurred more than the others would leave a coloured ring. On Mars haze
-lies over the edge. It is real, bluish, and fades out. So its edge is made as soft as the finest detail, but no softer than
-0.6 of the blur, and the rim keeps its own colour. When a lens draws one colour larger than the others, that difference is
+lies over the edge. It is real, bluish, and fades out. So its edge is made 0.6 of the blur wide, however fine the detail on the
+disk is, and the rim keeps its own colour. When a lens draws one colour larger than the others, that difference is
 taken out at the rim. When the colours do not fit each other at all, the rim is coloured as on other planets.
 
-Measured: on 15 simulated recordings of Mars no result lost more than 0.3 points of 100. Where the edge itself is soft, the
-false bright ring inside it fell from 2.5 to 4.5 % of the disk's brightness to 0.7 to 1.4 %. Where there is haze, blue at the
-edge is 1.6 times as strong as red there, compared with the middle of the disk; in truth it is 1.7 times, and it was 1.4 before.
+Measured when this was built: on 15 simulated recordings of Mars no result lost more than 0.3 points of 100. Where the edge
+itself is soft, the false bright ring inside it fell from 2.5 to 4.5 % of the disk's brightness to 0.7 to 1.4 %. Where there is
+haze, blue at the edge is 1.6 times as strong as red there, compared with the middle of the disk; in truth it is 1.7 times, and
+it was 1.4 before.
+
+Until January 2027 the edge was never made softer than the finest detail or than 6 pixels. On a Mars of 30 to 60 pixels in haze
+that cut it off too hard, and the worst pictures had a torn rim. Measured on 56 simulated pictures of that size, made from
+NASA's map, together with the narrower blur of section 5: 73.7 points of 100 on average instead of 70.9. Eighteen became better
+by more than half a point and one worse, by 0.7. The worst of them went from 20 points to 45. On all 140 simulated pictures of
+Mars the average rose from 70.8 to 72.0; six lost more than half a point, 5.1 at
+most. The largest losses are on large, very blurred disks.
+
+A file of another program does not always say which planet it shows. The edge itself can tell: the air leaves wide wings around
+every point, and a soft edge of the planet's own does not. Where the blur read from the edge has no such wings, the planet gets
+the soft edge as well. Of 26 simulated Mars like that, 25 had haze. A few other planets look like it too. On 80 stacks without
+a name that were not Mars, two got better by more than half a point and one worse, by 1.6.
 
 A strong edge inside the planet, such as the edge of a polar cap, gets such lines too. They are held back there. But the shadow
 of a moon is no such line: it is a black spot smaller than the blur, and the blur has filled it with light. So a small dark
@@ -609,9 +628,9 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
   (Venus, Mars far from opposition), on Saturn when the glow is less than a fifth of the light, and in a picture without sky.
   There the glow can still pass for blur. If the picture is too sharp: move the slider to **Softer**, or type in the **Blur**
   of another recording of the same evening.
-* A hazy Mars of 30 to 60 pixels has a soft edge of its own, and a part of that can be taken for blur. In one simulated recording
-  the blur came out at 9.7 pixels where 6 gave the best picture, and that was too sharp. The same help: **Softer**, or a **Blur**
-  typed in.
+* A small Mars in haze has a soft edge of its own, and a part of that is taken for blur. The program makes up for it, but not in
+  full: in one simulated recording it takes 6.9 pixels where the true blur is 4. The same help: **Softer**, or a **Blur** typed
+  in. No real recording of a small Mars in haze has been tried yet.
 * In poor seeing the bench says that the moons beside the planet are further from the truth: 21 to 25 % against 5 to 9 %. Nearly
   all of that is the way of measuring. A moon's light is right to 1 to 4 % and its place to 0.05 arc seconds in any seeing. Its
   edge is drawn as soft as the planet's limb, which in poor seeing is about as soft as the telescope's own limit. The bench then

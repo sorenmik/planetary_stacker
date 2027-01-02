@@ -13,8 +13,8 @@ import pytest
 
 from planetary_stacker.finish import disk, trial
 from planetary_stacker.finish.blur import Blur, from_telescope
-from planetary_stacker.finish.finish import (AIRY_EDGE, LEAST_OF_LIMB, LIMB_BLUR, Finisher, _away, _clean_edge, _lines_beside,
-                                               _sky_kept)
+from planetary_stacker.finish.finish import (AIRY_EDGE, AIRY_SHAPE, LEAST_OF_LIMB, LIMB_BLUR, Finisher, _away, _clean_edge,
+                                               _lines_beside, _sky_kept)
 from planetary_stacker.finish.which import finisher_for
 from planetary_stacker.geometry.planet import PlanetView
 from planetary_stacker.jobs import Job, Stopped
@@ -313,9 +313,56 @@ def test_the_limb_of_mars_is_soft_and_keeps_its_own_colour(monkeypatch):
     assert _blue_to_red(plain, o, 0.94, 0.98) < 0.8 * true
     assert _edge_width(lin, o) > _edge_width(plain, o)
     d, blur = f.prepared()["detail"], f.prepared()["blurs"][1].fwhm(1)
-    assert _clean_edge(d, blur, True) * 2.355 == pytest.approx(min(d.detail_px, AIRY_EDGE * blur))
-    assert _clean_edge(d, blur, True) > 1.2 * _clean_edge(d, blur)
+    own = f.prepared()["soft_rim"]
+    assert own == pytest.approx(AIRY_EDGE * blur) and _clean_edge(d, blur, own) * 2.355 == pytest.approx(own)
+    assert _clean_edge(d, blur, own) > 1.2 * _clean_edge(d, blur)
     assert _rise(lin, o) < 1.0  # (no second ring outside)
+
+
+def _small_mars(soft: float, key: str | None, radius: float = 20) -> tuple[np.ndarray, Outline, Stack]:
+    """A small Mars with an edge of its own that is so soft (px at half height; 0: a hard one). key: what the stack says it is."""
+    size = int(2 * radius + 70)
+    truth, o, scale = trial.planet("mars", radius, (size, size + 10), datetime(2022, 12, 10, 3, tzinfo=timezone.utc))
+    if soft:
+        part = np.clip((_radius(truth.shape, o) - 0.80) / 0.12, 0, 1)[..., None]
+        truth = ((1 - part) * truth + part * cv2.GaussianBlur(truth, (0, 0), soft / 2.355)).astype(np.float32)
+    meta = Meta()
+    if key:
+        meta.put("object", key, "file")
+    return truth, o, trial.observed(truth, Blur(4.0, 1.0), 0.001, outline=o, scale=scale, meta=meta)
+
+
+@pytest.mark.parametrize("key", ["mars", None])
+def test_a_small_mars_with_a_soft_edge_keeps_it_soft(key, monkeypatch):
+    """Two simulated Mars of 35 and 40 px in haze came out with an edge cut off hard: 20 and 58 points of 100, where the edge as
+    soft as it is gives 45 and 72. The blur was not to blame: with the right one the edge was as hard."""
+    truth, o, stack = _small_mars(9.0, key)
+    f = Finisher(stack)
+    assert f.prepared()["airy"] and (key or f.prepared()["limb"].blur.shape > AIRY_SHAPE)
+    lin = f.linear(FinishSettings())[0]
+    monkeypatch.setattr("planetary_stacker.finish.finish.AIRY_EDGE", 0.3)
+    hard = Finisher(stack).linear(FinishSettings())[0]
+    true = _edge_width(truth, o)
+    assert abs(_edge_width(lin, o) - true) < 0.6 * abs(_edge_width(hard, o) - true)
+
+
+@pytest.mark.parametrize("soft, radius, narrower", [(9.0, 20, True), (0.0, 20, False), (9.0, 60, False), (3.0, 7, False)])
+def test_a_part_of_a_small_soft_limb_is_not_blur(soft, radius, narrower):
+    """A soft edge of the planet's own passes for blur on a small disk. On a larger one the limb is right, and on a dot it does not
+    say of what shape the blur is."""
+    p = Finisher(_small_mars(soft, "mars", radius)[2]).prepared()
+    said, used = p["limb"].blur_of(1).fwhm(1), p["blurs"][1].fwhm(1)
+    assert (p["blurs"][1].source == "soft limb") == narrower
+    if narrower:
+        assert abs(used - 4.0) < abs(LIMB_BLUR * said - 4.0) and used == pytest.approx(0.7 * LIMB_BLUR * said, rel=0.02)
+        assert p["soft_rim"] > AIRY_EDGE * used  # (the edge stays as soft as the limb says)
+
+
+def test_a_planet_without_a_name_has_a_hard_edge_unless_its_limb_says_otherwise():
+    assert not Finisher(_small_mars(0.0, None)[2]).prepared()["airy"]
+    stack = _stack(radius=30)[2]
+    stack.meta.pop("object")
+    assert not Finisher(stack).prepared()["airy"]
 
 
 @pytest.mark.parametrize("larger, own", [(1.02, True), (1.08, False)])

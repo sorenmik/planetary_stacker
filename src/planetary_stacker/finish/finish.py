@@ -65,7 +65,16 @@ SIZES_FOR_ROOM, ROOM_ABOVE, LEAST_FROM_FEW = 5.5, 1.25, 0.85
 RIND_DEG, RIND_FINE = 10.0, 0.4  # degrees along the limb, blurs across it: so long and so thin a line there is no detail
 NO_GROUND = ("jupiter", "uranus", "neptune")  # (on Mars the edge of a dark plain can run along the limb; Saturn has its rings)
 AIRY = ("mars",)  # its thin air and the haze in it end softly and bluish at the limb: no hard edge, and that colour is real
-AIRY_EDGE = 0.6  # of the blur: softer than that no such edge is made
+AIRY_EDGE = 0.6  # of the blur: so soft such an edge is made
+# A planet whose name is not known has such an edge too when its limb says a blur so near to a Gaussian (`Blur.shape`): the air
+# leaves wide wings, a soft edge of the planet's own has none. Of 26 simulated Mars above this, 25 had one. (Not on a disk whose
+# radius is less than a blur: that is a dot, and its limb says nothing of the kind)
+AIRY_SHAPE = 1.2
+# On a small disk a part of the blur that such a limb says is the planet's own softness: this much of it is taken where the detail
+# cannot tell. Small: its radius is less than so many blurs. (On a larger one the blur's wings are seen beside the soft edge, and
+# the limb is right: of ten simulated Mars of 30 px and more the seven below 3.5 blurs gained by this, the three above 5 lost.)
+# And a radius of at least so many px: the limb of a smaller one does not tell the blur's shape
+AIRY_BLUR, AIRY_SMALL, AIRY_LEAST = 0.7, 4.0, 14.0
 # of the edge's blur: so far from the middle one of the three a colour's edge may lie there (further off it is believed less and
 # less, at twice as far not at all), and from so far on the rim's own colour is not shown. (At most 0.09 on 14 simulated
 # recordings and a real one; 1.6 on one whose colours do not fit each other)
@@ -272,6 +281,8 @@ class Finisher:
             p["model_sharp"], p["model_blur"] = sharp, limb.through(sharp)
             guess = limb.blur.fwhm(min(1, nc - 1))
             p["clean_limb"] = limb
+            if st.meta.get_value("object") is None:
+                p["airy"] = limb.blur.shape > AIRY_SHAPE and limb.outline.radius > guess
             if p["airy"] and limb.grow:
                 # (the rim keeps its own colour: then the colours' edges must lie at nearly one place. One that a lens draws
                 # larger would stand out as a ring. Where they lie far apart the colours cannot be told at the rim)
@@ -342,6 +353,12 @@ class Finisher:
             if most is not None and most < have:
                 blurs = [replace(b, source="limb and detail") for b in _as_wide(blurs, max(most, least * have), mid)]
             blurs = _as_wide(blurs, LIMB_BLUR * blurs[mid].fwhm(mid), mid)
+            if p["airy"]:
+                p["soft_rim"] = AIRY_EDGE * blurs[mid].fwhm(mid)
+                small = AIRY_LEAST < limb.outline.radius < AIRY_SMALL * have
+                if small and limb.blur.shape > AIRY_SHAPE and sizes < SIZES_TO_TELL:
+                    least = min(AIRY_BLUR * LIMB_BLUR * have, blurs[mid].fwhm(mid))
+                    blurs = [replace(b, source="soft limb") for b in _as_wide(blurs, least, mid)]
         elif rim is not None:
             blurs = [rim] * nc
         else:
@@ -432,7 +449,7 @@ class Finisher:
             # detail. Through a wrong one it would leave a ring)
             model_blur = p["model_blur"] if by_limb else edges[1]
             # the clean edge: as soft as the finest detail that is real, and never sharper than the pixels can show
-            soft = _clean_edge(d, blurs[min(1, nc - 1)].fwhm(min(1, nc - 1)), p["airy"])
+            soft = _clean_edge(d, blurs[min(1, nc - 1)].fwhm(min(1, nc - 1)), p.get("soft_rim"))
             model_clean = cv2.GaussianBlur(model_sharp, (0, 0), soft)
             if model_clean.ndim == 2:
                 model_clean = model_clean[..., None]
@@ -554,8 +571,8 @@ class Finisher:
             # thing in the sky)
             far = beyond.min(axis=2)
             rest = rest - _glow(rest, far, int(max(float(far.max()), 1.0)) + 1, falling=False)
-        kept = _sky_kept(rest, _mean(n), p["level"], blur_px, beyond, max(1.5, 2.5 * _clean_edge(p["detail"], blur_px, p["airy"])),
-                         2.0 * lost, p["few"])
+        kept = _sky_kept(rest, _mean(n), p["level"], blur_px, beyond,
+                         max(1.5, 2.5 * _clean_edge(p["detail"], blur_px, p.get("soft_rim"))), 2.0 * lost, p["few"])
         return x * kept + model * bal * ((1.0 - kept) * outside), kept
 
     @staticmethod
@@ -892,11 +909,12 @@ def finish(stack: Stack, settings: FinishSettings | None = None, job: Job | None
 
 
 # ---------------------------------------------------------------------- helpers
-def _clean_edge(d: detail_.Detail, blur_px: float, airy: bool = False) -> float:
+def _clean_edge(d: detail_.Detail, blur_px: float, own: float | None = None) -> float:
     """How soft (sigma, px) a model's clean edge is made: as the finest detail that is real. A disk of a few pixels has no
-    detail to go by; its edge is made at least twice as sharp as the blur left it."""
-    if airy:
-        return float(np.clip(d.detail_px, 1.0, max(1.0, min(6.0, AIRY_EDGE * blur_px)))) / 2.355
+    detail to go by; its edge is made at least twice as sharp as the blur left it. own: so soft (px at half height) the
+    planet's own edge is (see AIRY); a harder one would be wrong however fine the detail is."""
+    if own is not None:
+        return max(1.0, own) / 2.355
     return float(np.clip(d.detail_px / 2.27, 1.0, max(1.0, min(6.0, 0.5 * blur_px)))) / 2.355
 
 

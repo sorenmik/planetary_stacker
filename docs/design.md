@@ -487,8 +487,8 @@ blur was read from a limb softer than the detail. Strength of the detail in gree
 | Our finished picture before | 1.50 | 1.39 | 1.32 | 1.12 |
 | With the detail as a check on the limb's blur | 1.04 | 0.98 | 1.00 | 1.00 |
 
-The limb of Mars has its own rule (`AIRY`), as its haze is real: no hard edge, and bluish. The clean edge is as soft as the finest detail
-(at most `AIRY_EDGE` of the blur) and `_plain_rim` leaves it alone. The three colours' edges may then lie only as far apart as they do on
+The limb of Mars has its own rule (`AIRY`), as its haze is real: no hard edge, and bluish. The clean edge is `AIRY_EDGE` of the blur wide
+(of the measured one, also when another is typed in) and `_plain_rim` leaves it alone. The three colours' edges may then lie only as far apart as they do on
 recordings whose colours fit (`RIM_APART`); from `RIM_LOST` on the rim is coloured as on other planets. The finished picture of the same
 recording against his six (the edge in % of the radius from 80 to 20 % of the brightness, the colours at 0.97 of the radius as a part of
 those half way out):
@@ -501,6 +501,13 @@ those half way out):
 
 On 15 simulated recordings it cost 0.1 points of 100 on average and 0.3 at most. An edge as soft as 0.8 of the blur comes nearer to his width
 (about 5 %) and costs up to 0.5. Without the model of the disk the real edge looks much the same, but a ring stands round it.
+
+A small Mars in haze (30 to 60 px wide) needed two more things. Its edge was held to the finest detail and to 6 px at most, and that was
+the larger fault: with the true blur put in by hand the pictures were no better. And a part of the softness went into the blur. The sign
+for it is `Blur.shape` above `AIRY_SHAPE`: the fitted blur has hardly any wings, where the air leaves wide ones. Then `AIRY_BLUR` of the
+blur is taken, where the disk is small in blurs (`AIRY_SMALL`) but not a dot (`AIRY_LEAST`) and the detail cannot tell. The same sign
+gives a planet without a name the soft edge. The limits come from 140 simulated pictures (48 recordings) and both halves of them agree, but
+only ten recordings decide `AIRY_SMALL`: seven on one side, three on the other.
 
 *Ask the AI* was taught again with this look and today's sharpening, see [the two networks](#the-two-networks).
 

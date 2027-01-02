@@ -566,4 +566,4 @@ def _far(a: FinishSettings, b: FinishSettings) -> float:
 def _blur_from(pic) -> str:
     where = str(pic.info.get("blur_from", "")) if pic is not None else ""
     return {"limb": "from the limb", "detail": "from the detail", "limb and detail": "from limb and detail",
-            "telescope": "from the telescope", "assumed": "a guess"}.get(where, html.escape(where))
+            "soft limb": "from the soft limb", "telescope": "from the telescope", "assumed": "a guess"}.get(where, html.escape(where))
