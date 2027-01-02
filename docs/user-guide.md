@@ -323,6 +323,8 @@ and the Moon **Sharpness** stays too, and on Mars, Uranus and Neptune **Blur**: 
   detail which becomes visible is worth more than the grain. If you see it differently, move **Sharpness** back.
 * The same stack with the same recipe gets the same answer every time. It works on this computer, and nothing is sent.
   [What it has learned, and how well it does](how-it-works.md#12-the-two-trained-networks).
+* A small planet in much blur, such as most pictures of Uranus and Neptune, it leaves as it is, and says so: nothing that it
+  knows is better there than the program's own values.
 * It has not learned the Sun, and very large mosaics are too large for it.
 
 **Choose by eye** works like this. Six versions are shown, or fewer when the control stands at its end and nothing goes further.

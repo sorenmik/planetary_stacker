@@ -387,7 +387,30 @@ The steps of `Finisher`:
    takes no more than a quarter off the limb's blur (`LEAST_OF_LIMB`). With 5.5 to 7.5 sizes (`SIZES_FOR_ROOM`) and no glow, 1.25 times the
    blur that the detail says with its usual fall is the most (`ROOM_ABOVE`), and no more than 15 % is taken off (`LEAST_FROM_FEW`). Without
    that, two simulated Mars with a soft limb lost 11 and 13 points, finished. With 5 sizes or fewer small noisy disks got worse, so there the
-   limb is believed. Saturn's blur comes from the seeing of the frames and is right as it is. A surface without
+   limb is believed. Saturn's blur comes from the seeing of the frames and is right as it is.
+   *A disk that is small beside its blur* (Uranus, Neptune, a distant Mars) has only its limb to tell the blur. Four things went wrong there
+   until January 2027. `sharp_limb`, which asks whether the light ends alike all the way round, looked for the brightness inside the edge
+   further in than its rays reached, and said "no limb" on 18 of 20 disks with a radius under 6 px. The table of the model (`_hankel`) ended
+   1.6 radii from the middle, with up to 8 % of the disk's brightness where it is dark, and the sky is measured further out: now
+   `_hankel_far` goes to 10 radii for disks up to 60 px (`NEAR_DISK`), right to 0.3 %. The stacker's outline holds all the blurred light
+   and can be twice too large: `find_outline` tries again from 0.65 times of it. And many limbs fit equally well, so slope, darkening and
+   size of each colour stay within what large disks were found to have (`SLOPES`, `APART`, fading out between 3 and 6 blurs of radius,
+   `SMALL`); a limb fitted more than 0.4 radii away from the outline is none (`FARTHEST`). On 772 simulated planets up to 62 px of radius on
+   real ground, finished, in points:
+
+   | Radius | Stacks | Before | Now | Under 50 points, before and now |
+   |---|---|---|---|---|
+   | up to 6 px | 57 | 33.1 | 84.2 | 47, 0 |
+   | 6 to 8 px | 74 | 71.5 | 81.1 | 10, 2 |
+   | 8 to 12 px | 119 | 73.4 | 79.4 | 10, 7 |
+   | 12 to 20 px | 167 | 72.4 | 77.0 | 18, 5 |
+   | 20 to 40 px | 205 | 75.8 | 77.4 | 12, 6 |
+   | 40 to 62 px | 150 | 76.2 | 76.5 | 4, 4 |
+
+   Larger disks and the bench stay as they were (75.7). Of the 772, 50 % win and 14 % lose more than half a point, most of these at a radius of 6 to 40 px.
+   A glow round a disk under 60 px is also measured better with the longer table: a quarter of the light was read as 0.47, now as 0.25.
+
+   A surface without
    the seeing in its file has only the fading of the detail: its power is taken to fall as k^-2.4 on the Moon (`MOON_FALLS`), k^-3 on planets
    (`FALLS`) and k^-1.7 on the Sun (`sun/finish.py`). The Moon's value is a middle one: NASA's maps give 2.2 to 3.3 from place to place.
 4. **Sharpen** with a Wiener filter: each size is brought back as far as the blur made it weak, and kept by the share of it that is real.
@@ -506,8 +529,9 @@ Neither draws anything. How they were taught and how well they do is in
     `scenes.jupiter_map` is 1.6 to 2.1 times as strong as on Hubble's maps at every size from 0.35 to 12 degrees, that of `scenes.saturn_map`
     three to five times up to 1.5 degrees. Taught on these, it took calm real clouds for a wide blur: on Jupiter it made the blur wider in
     84 % of the stacks, hoped for 1.7 points from that and lost 0.5. Now the lessons have their own ground (`teach_ground.py`).
-  * *The examination* is 1,127 stacks of simulated recordings of maps of the real surfaces, which are in no lesson. It wins 3.7 points instead
-    of 0.9, and makes 11 % worse by more than half a point instead of 28 %. The table is in
+  * *The examination* is 1,127 stacks of simulated recordings of maps of the real surfaces, which are in no lesson. It won 3.7 points instead
+    of 0.9, and made 11 % worse by more than half a point instead of 28 %. Since the recipe's own pictures of small disks got better (section 7)
+    it wins 1.0 and makes 6 % worse. The table of today is in
     [How it works](how-it-works.md#12-the-two-trained-networks). On the bench's richer ground it wins less than before: 1.8 points instead
     of 2.5, and 10 % get worse instead of 4 %.
   * *What to leave alone* was chosen on the recordings with the first half of the seeds, with a loss counted twice, and checked on the other half.
@@ -521,9 +545,11 @@ Neither draws anything. How they were taught and how well they do is in
     the light that really lay beside small disks, and ate into them. 450 limits of this kind were compared on one half of the recordings.
     The best lie on a flat top (half, the 75th to 95th percentile, at the edge itself), and the other half agrees: Uranus 20 % worse instead of
     24 %, Neptune 8 instead of 13, disks under 16 px 11 instead of 18, and no planet loses more than 0.02 points. On the Moon it costs 0.1 points, with 16 % worse instead of 21 %.
-  * *Still weak:* planets under about 24 px wide, by their sharpness. Where the recipe's picture has less than 50 points, more strength wins 43 on
-    average and never loses; where it has 85 or more, 62 % of the pictures that get more strength are worse for it. So the recipe is
-    wrong for some of these small disks, and that should be mended there and not by the AI. The Moon gets worse in 16 %, mostly still by black.
+  * *Small, blurred planets* it leaves alone: those whose radius is less than 6 times the blur (`FEW_BLURS`). It had learned to add much
+    strength there, which made up for a blur that was read too narrow. With the blur right, its steps win nothing (0.02 points less on average) and
+    make 14 % of all pictures worse instead of 6 %. The limit was chosen on one half of the recordings and holds on the other (5 and 7 % worse).
+    The networks still learned from lessons finished with the wrong blur: teaching them again may win something back there.
+  * *Still weak:* the Moon gets worse in 16 %, mostly by black, and Venus in 13 %.
   * It has to be taught again when the look or the automatic sharpening changes much. After the changes of December 2026 the first networks
     made 24 % of the lessons' stacks worse, the ones taught again 6 %.
   * The recipe itself is right on real ground: strength ± 0.15, or a blur 6 % narrower or wider, win nothing on Jupiter or Saturn and lose up
@@ -788,6 +814,11 @@ Measured on the bench and on two real recordings, and not kept. Whoever wants to
 | For the Moon without the seeing: a value below 2.4 | Simulated pieces gain more, 4.3 points at 2.2 and 5.1 at 2.0 instead of 3.3 | On two real recordings the shadows beside bright ground then become darker than black, more than they do with the right blur on a simulated one (one of the two a little at 2.4 already) |
 | At the limb: a blur whose width changes slowly with the direction (up to four waves round the disk), as a telescope out of collimation has | In three real recordings the limb asks for it, 20 % wider on one side and 25 % narrower on the other. But in simulated ones with a round blur it finds 20 to 70 % as well, and the limb of Mars comes out up to three times further from the truth | Belts, plains and a cap at the limb look like another blur. The thin line it leaves is taken out by itself |
 | The blur from the frames instead of the limb: how much single frames differ from their mean, by size of detail, says how strong the air was (speckle imaging; the planet itself drops out) | On 16 simulated stacks 16 % off on average, mostly too narrow; the limb with the detail as a check is 7 % off. On a real Jupiter 40 % too narrow | It sees only what changes from frame to frame. Coma, a wrong focus and the movement within an exposure are the same in all of them |
+| Small disks: the limb held to one shape for all colours | 0.7 points worse on average on real ground, mostly Uranus; fine on Mars | The colours of Uranus do end differently. A narrow room for each colour (`APART`) keeps that and no coloured rings |
+| Small disks: only the slope held back, not each colour's size and darkening | No better and no worse in points | A coloured ring comes from a size or a darkening of its own in one colour. The points hardly see it, the eye does |
+| Small disks: the planet's size from the date and the scale instead of from the fit | Right to 1 %, and no better once the model's table reached far enough | The fit then finds the size by itself |
+| Small disks: looking for the limb 12 px further along each ray | No better | The model ended too near, not the look |
+| Small disks: a Mars without its soft rim | 1 to 1.5 points worse | The soft rim is real there too |
 | The mean of the limb's blur and the one from the fading of the detail | 10 % off on 14 simulated stacks, where today's rule is 7 % off; no answer on two small or noisy ones | The fading of the detail needs a guess at the planet's own detail. As an upper limit it does not |
 | Twice as many frames as reckoned | Finished pictures 0.4 points worse on average | See `suggest_percent` |
 | Each size of detail from as many frames as serve it best: stacks of six shares of the frames (2 to 100 %), joined with the best weight at each size, as sharp as the usual stack | Signal against noise 1.2 to 2.2 times as good. Yet on nine simulated recordings, with the same blur taken out, six finished pictures lose 0.4 to 1.0 points, one loses 6.9, one wins 0.7 and a dim Saturn wins 9.0. On a real Jupiter no better than one stack of 36 % of the frames | Noise is not what limits these pictures. Sharpening groups of frames by their own blur and adding them up is the same arithmetic |
@@ -850,7 +881,8 @@ A list, not a promise. The limits that a user notices are in [How it works](how-
 | **The graphics card elsewhere** | Tried on one AMD chip. NVIDIA, Intel, Linux and the Raspberry Pi are open. So is measuring the frames on the card |
 | **Row and column noise** | Not found in the recording itself, so stripes need a flat |
 | **Enlarging** | Never chosen by itself. The *Stack* tab only tells when it is worth a try |
-| **A limb softer than the detail** | Why it is so on real recordings is not known. Ruled out by simulation: a glow of 6 % of the light, nine minutes of rotation, colours spread by the air. Where fewer than 5.5 sizes are sure (a small or noisy disk) the limb's blur is still taken, and may be too wide |
+| **A limb softer than the detail** | Why it is so on real recordings is not known. Ruled out by simulation: a glow of 6 % of the light, nine minutes of rotation, colours spread by the air. Where fewer than 5.5 sizes are sure (a small or noisy disk) the limb's blur is still taken, and may be too wide: on one simulated, hazy Mars with a radius of 20 px it was 9.7 px where 6 is best, and cost 11 points. Of 41 such Mars with a radius of 16 to 28 px, 15 lost by the longer table of January 2027, one of them 33 points, though they win 0.9 on average |
+| **Small disks lit from the side** | Mercury and Mars of a few pixels far from opposition sometimes get a wrong limb, and lose a few points |
 | **Blur in haze** | With a third to a half of the light in the glow it comes out within a quarter of the truth on most simulated stacks, and 40 % off on one in ten. The goal was a tenth. On small disks and on planets lit from the side no glow is looked for. The bench has no hazy recording yet, and no real one was tried |
 | **The trained noise remover** | On a large mosaic in colour it takes 1.8 times as long as the usual one. It wins a third of a point, of one point that is there to win |
 | **Saturn** | Its faint inner ring is often missing, and the edges of the rings have the largest errors. A model of the rings would need the blur's wings to a few per cent (section 15) |

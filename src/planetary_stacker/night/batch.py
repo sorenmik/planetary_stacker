@@ -613,7 +613,7 @@ class _Run:
             if first:
                 state.keep_look(p.look, plain, _shared(recipe.finish, advice.start), advice.moves)
             recipe = replace(recipe, name=ai.NAME, finish=advice.settings)
-            notes = [*notes, ai.told(advice.settings, stack), *([advice.note] if advice.note else [])]
+            notes = [*notes, ai.told(advice.settings, stack, bool(advice.moves)), *([advice.note] if advice.note else [])]
         else:
             if self.plan.options.ai and not p.tile:
                 notes = [*notes, f"{ai.can_say(stack)} Finished as the recipe says."]

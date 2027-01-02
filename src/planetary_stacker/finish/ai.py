@@ -14,7 +14,8 @@ as a telescope, the air, haze and a camera would, and finishes each with many se
 truth each setting brings such a picture (the truth finished with the look of the object's own recipe). Here it is asked about
 many settings for the stack at hand, and the best answer counts. Several networks, taught apart from each other, have to agree:
 where they do not, the settings stay near those of the recipe. The same when a stack is unlike all that it has learned from
-(`Nets.strange`): then it goes only a part of the way, or stays, and says so.
+(`Nets.strange`): then it goes only a part of the way, or stays, and says so. A planet that is small beside its blur
+(`FEW_BLURS`) it leaves as the recipe has it.
 
 No picture of anybody's went into it, and nothing is sent anywhere.
 """
@@ -165,7 +166,7 @@ def typed(start: Picture, moves: dict | None = None, asked: FinishSettings | Non
     new_white = _shown("white", new_black + white * math.exp(m["white"]) * (1 - m["black"])) - new_black
     found = float(u.psf_fwhm)
     blur = _shown("psf_fwhm", float(np.clip(found * math.exp(m["blur"]), 0.02, 20.0)))
-    if asked is not None and blur == _shown("psf_fwhm", found):
+    if asked is not None and (not m["blur"] or blur == _shown("psf_fwhm", found)):
         blur = asked.psf_fwhm
     colour = start.image.ndim == 3
     return replace(
@@ -243,6 +244,7 @@ def nets(kind: str = "") -> Nets | None:
 DOUBT = 1.0  # where the networks do not agree, so many times their spread is taken off
 EFFORT = 0.10  # points that moving a control from one end of its usual range to the other must bring
 LEAST = 0.3  # points of 100: with less to win, the recipe's settings stay
+FEW_BLURS = 6.0  # a planet whose radius is fewer widths of its blur is left alone: nothing that the AI knows makes it better
 STRANGE = (0.7, 1.3)  # (`Nets.strange`) from here on it goes only a part of the way; and from here on it moves nothing
 
 
@@ -314,8 +316,10 @@ def best_moves(x: np.ndarray, net: Nets, doubt: float = DOUBT, stays: dict | Non
 SETS = ("strength", "psf_fwhm", "denoise", "black")  # what the user reads about
 
 
-def told(settings: FinishSettings, stack: Stack) -> str:
+def told(settings: FinishSettings, stack: Stack, moved: bool = True) -> str:
     """For who was not there when it was asked: the page of the night, the notes in a file."""
+    if not moved:
+        return "The AI has left the controls where the recipe has them."
     return f"The AI has set the controls: {numbers.in_a_row(SETS, settings, stack)}."
 
 
@@ -363,7 +367,10 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
     job.step(0.9, "Asking the AI")
     gain, note = 0.0, ""
     most = most_black(stack, f.finish(replace(asked, gamma=1.0, local_contrast=0.0)).image)
-    if moves is None:
+    o = stack.outline
+    if moves is None and o is not None and not stack.surface and o.radius < FEW_BLURS * float(start.info.get("blur_px") or 0.0):
+        moves, note = {}, "This planet is so small and blurred that nothing is better than the normal settings, so the AI left them alone."
+    elif moves is None:
         x = features(stack, start)
         net = nets(_kind(stack))
         moves, gain = best_moves(x, net, black=most)
@@ -377,7 +384,8 @@ def suggest(stack: Stack, look: FinishSettings | None = None, finisher=None, job
             moves = moves if part > 0.05 else {}
     elif moves.get("black", 0.0) > most:  # (the steps of another recording)
         moves = moves | {"black": most}
-    settings, was = typed(start, moves, asked), typed(start)
+    # (when nothing is moved, nothing is written down either: the picture stays as it is to the last digit)
+    settings, was = typed(start, moves, asked) if moves else asked, typed(start)
     names = SETS
     if moves and asked.white is None:
         # (sharper or with less blur, a small planet's middle rises above the white that was found before: it goes up with it)

@@ -167,9 +167,12 @@ def test_blur_from_the_detail_alone():
 
 
 @pytest.mark.parametrize("key, radius", [("mars", 5), ("mars", 9), ("uranus", 5)])
-def test_a_small_very_blurred_disk_does_not_get_an_endless_blur(key, radius):
+@pytest.mark.parametrize("edge", [True, False])
+def test_a_small_very_blurred_disk_does_not_get_an_endless_blur(key, radius, edge, monkeypatch):
     """Without an edge to measure, the blur was read from the detail. A dot has none: the search ran to its end, 100 px, and the
     picture was a glow that filled the frame."""
+    if not edge:
+        monkeypatch.setattr(disk, "fit_disk", lambda *a, **k: None)
     truth, outline, scale = trial.planet(key, radius, (80, 90))
     meta = Meta()
     meta.put("object", key, "typed in")
@@ -177,7 +180,7 @@ def test_a_small_very_blurred_disk_does_not_get_an_endless_blur(key, radius):
     stack = trial.observed(truth, Blur(5.0, 2.0), noise=0.0003, outline=outline, scale=scale, meta=meta)
     f = Finisher(stack)
     p = f.prepared()
-    assert p["limb"] is None and 2.0 < p["blurs"][1].fwhm(1) < 8.0
+    assert (p["limb"] is not None) == edge and (3.5 if edge else 2.0) < p["blurs"][1].fwhm(1) < (6.5 if edge else 8.0)
     lum = f.finish(built_in(key).finish).image.mean(axis=2)
     assert (lum > 0.3 * lum.max()).sum() < 4 * math.pi * (radius + 2.5) ** 2
 

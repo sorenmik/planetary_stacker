@@ -190,6 +190,14 @@ def test_thick_haze_does_not_pass_for_blur_either(jupiter, part, width, wings):
     assert _error(f, truth) < 1.6 * _error(clear, truth)
 
 
+@pytest.mark.parametrize("part", [0.25, 0.5])
+def test_the_glow_round_a_small_disk_is_measured(part):
+    """Its model ended 0.6 radii outside the disk, where a glow does not: a quarter of the light was taken for nearly a half."""
+    _, _, stack = _stack("jupiter", 40, Blur(2.2, 1.1))
+    halo = Finisher(_hazed(stack, part, 25, "gauss")).prepared()["blurs"][1].halo
+    assert halo == pytest.approx(part, abs=0.08)
+
+
 def test_the_sky_is_empty_in_thick_haze():
     """A glow that falls slowly and reaches further than the limb of a small disk can tell. What the model of it leaves in
     the sky is glow still: it stayed as a grey ring round the planet, a twentieth as bright as the planet, and the picture
@@ -213,11 +221,11 @@ def test_the_sky_is_empty_in_thick_haze():
         k = float((lin * t).sum() / (lin ** 2).sum())
         return float(np.sqrt(((lin * k - t) ** 2).mean() / (t ** 2).mean())), lin
     f = Finisher(_all(stack, change))
-    assert f.prepared()["blurs"][0].halo == pytest.approx(0.5, abs=0.12)
+    assert 0.25 < f.prepared()["blurs"][0].halo < 0.62  # (the middle of such a glow is as narrow as the blur's own wings)
     far, lin = error(f)
     yy, xx = np.mgrid[:h, :w]
     assert float(lin[np.hypot(xx - o.cx, yy - o.cy) > o.radius + 12].max()) < 0.002 * float(lin.max())
-    assert far < 2.5 * error(Finisher(stack))[0]
+    assert far < 1.2 * error(Finisher(stack))[0]
 
 
 def test_a_clear_planet_has_no_glow(jupiter):
@@ -636,6 +644,52 @@ def test_a_disk_of_a_few_pixels_is_not_made_softer_than_it_was():
         x, aim = a.mean(axis=2), truth.mean(axis=2) ** (1 / made.settings.gamma)
         return float(np.sqrt(np.mean((x / np.percentile(x, 99.5) - aim / np.percentile(aim, 99.5)) ** 2)))
     assert off(made.image) < 0.75 * off(plain.image)
+
+
+SMALL = [("uranus", 5, 3.0), ("uranus", 5, 5.0), ("neptune", 4, 4.0), ("neptune", 6, 7.0), ("mars", 7, 5.0), ("uranus", 9, 9.0), ("mars", 12, 7.0)]
+
+
+@pytest.mark.parametrize("key, radius, blur", SMALL)
+@pytest.mark.parametrize("larger", [1.0, 1.6])
+def test_the_blur_of_a_planet_of_a_few_pixels_is_read_from_its_edge(key, radius, blur, larger):
+    """Also when the outline that the stacker drew holds all of its blurred light, and is far too large."""
+    _, o, stack = _stack(key, radius, Blur(blur))
+    stack.outline = replace(o, radius=larger * radius)
+    f = Finisher(stack)
+    p, info = f.prepared(), f.finish(FinishSettings()).info
+    assert p["limb"] is not None and info["blur_from"].startswith("limb")
+    assert info["blur_px"] == pytest.approx(blur, rel=0.22)
+    assert p["limb"].outline.radius == pytest.approx(radius, rel=0.2)
+
+
+def test_the_model_of_a_small_disk_ends_in_a_dark_sky():
+    """The sky beside a planet of a few pixels is measured many radii away: the model has to know how dark it is there."""
+    radius, blur, fine = 5.0, Blur(5.0), 4
+    y, x = np.mgrid[-256:256, -256:256].astype(np.float64) / fine
+    sharp = np.sqrt(np.clip(1 - (x * x + y * y) / radius ** 2, 0, 1)) ** 0.7
+    k = np.hypot(np.fft.fftfreq(512)[:, None], np.fft.rfftfreq(512)[None, :]) * fine
+    seen = np.fft.irfft2(np.fft.rfft2(sharp) * blur.otf(k.astype(np.float32)), s=(512, 512))[256, 256:]
+    at = np.array([-5.0, -2.5, 0.0, 2.5, 5.0, 10.0, 20.0, 40.0])
+    want = np.interp(radius + at, np.arange(256) / fine, seen)
+    assert np.abs(disk.profile_model(at, radius, 0.7, blur)[0] - want).max() < 0.006
+
+
+@pytest.mark.parametrize("key, radius, blur", SMALL)
+def test_a_planet_of_a_few_pixels_gets_no_rings_and_no_hole(key, radius, blur):
+    """Many limbs look the same there. The one that fits best by chance had a dark middle, or one size in red and one in blue."""
+    _, _, stack = _stack(key, radius, Blur(blur))
+    limb = Finisher(stack).prepared()["limb"]
+    assert np.ptp(limb.q) <= 2 * disk.APART[0][0] + 1e-6 and np.ptp(limb.slope) <= 2 * disk.APART[0][1] + 1e-6
+    assert np.ptp(limb.grow) <= 2 * disk.APART[0][2] * limb.outline.radius + 1e-6
+    assert min(limb.slope) >= disk.SLOPES[0][0] - disk.APART[0][1] - 1e-6
+
+
+def test_an_edge_that_runs_out_of_the_picture_of_it_is_none():
+    """Saturn's rings in a recording without a name were taken for a disk, and the blur came out wider than the globe."""
+    _, o, stack = _stack("uranus", 40, Blur(5.0))
+    img, base = stack.image - stack.black, from_telescope(None, None, stack.scale, True)
+    assert disk.fit_limb(img, o, base) is not None
+    assert disk.fit_limb(img, replace(o, radius=40 / 1.45), base) is None
 
 
 def test_dark_ground_in_haze_is_not_taken_for_sky():

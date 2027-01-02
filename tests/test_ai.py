@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from planetary_stacker import cli, pipeline
-from planetary_stacker.finish import ai, numbers
+from planetary_stacker.finish import ai, disk, numbers
 from planetary_stacker.finish.finish import Finisher
 from planetary_stacker.finish.recipe import built_in
 from planetary_stacker.finish.trial import Blur, observed, planet
@@ -72,6 +72,8 @@ def test_every_number_is_one_that_its_control_can_show(stack, advice):
     assert None not in (s.black, s.white, s.gamma) and s.balance is None
     # a blur that is not moved stays on Auto, or what the user has typed: to the step of its control it would be another one
     usual, hand = built_in("jupiter").finish, replace(built_in("jupiter").finish, psf_fwhm=3.0)
+    wide = replace(pic, settings=replace(pic.settings, psf_fwhm=26.5))  # (wider than its control goes)
+    assert ai.typed(wide, {"strength": 0.1}, usual).psf_fwhm is None
     assert ai.typed(pic, {"strength": 0.1}, usual).psf_fwhm is None and ai.typed(pic, {"blur": 1e-4}, usual).psf_fwhm is None
     assert ai.typed(pic, {"blur": 0.1}, usual).psf_fwhm == pytest.approx(1.1 * pic.settings.psf_fwhm, abs=0.03)
     assert ai.typed(Finisher(stack).finish(hand), {"strength": 0.1}, hand).psf_fwhm == 3.0
@@ -139,6 +141,8 @@ def test_nothing_burns_out_when_it_sharpens(monkeypatch):
     s.meta.put("object", "uranus", "typed in")
     moves = {"strength": 1.0, "black": 0.02}
     monkeypatch.setattr(ai, "best_moves", lambda *a, **k: (moves, 4.0))
+    monkeypatch.setattr(ai, "FEW_BLURS", 0.0)
+    monkeypatch.setattr(disk, "fit_disk", lambda *a, **k: None)  # (where the edge can be measured, nothing burns out here)
     look, f = built_in("uranus").finish, Finisher(s)
     said = ai.suggest(s, look, f)
     held = ai.typed(f.finish(look), moves, look)  # (with white where it was)
@@ -149,6 +153,20 @@ def test_nothing_burns_out_when_it_sharpens(monkeypatch):
     assert ai.suggest(s, look, f, moves=moves).settings == said.settings
     typed = ai.suggest(s, replace(look, black=0.0, white=0.7), f).settings
     assert typed.black + typed.white == pytest.approx(0.7, abs=2e-4)
+
+
+def test_a_small_blurred_planet_is_left_alone(stack, monkeypatch):
+    """Nothing that the AI knows makes it better than the normal settings do (measured on maps of the real surfaces)."""
+    monkeypatch.setattr(ai, "best_moves", lambda *a, **k: ({"strength": 1.0}, 4.0))
+    truth, outline, scale = planet("uranus", 7, (52, 52))
+    s = observed(truth, Blur(4.0), outline=outline, scale=scale)
+    said = ai.suggest(s)
+    assert said.moves == {} and said.gain == 0 and said.changed == [] and "small" in said.note
+    look, f = built_in("uranus").finish, Finisher(s)
+    left = ai.suggest(s, look, f)
+    assert left.settings.black is None and np.array_equal(f.finish(left.settings).image, f.finish(look).image)  # (to the last digit)
+    assert ai.told(left.settings, s, bool(left.moves)) == "The AI has left the controls where the recipe has them."
+    assert ai.suggest(stack).moves  # (a large one is not)
 
 
 def test_black_goes_at_most_half_way_up_to_the_object(stack, monkeypatch):

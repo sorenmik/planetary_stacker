@@ -49,16 +49,20 @@ between minor versions. The program shows its version in the window title, write
   away. Saturation, gamma, local contrast and the white point stay as you or the recipe have set them. Until now it changed them too, which
   made Saturn too bright and Mars pale.
 - **Ask the AI has been taught again**, on surfaces as strong as the real ones. Before, it had learned on invented ones with too much
-  detail. Tried on maps of spacecraft and of the Hubble telescope, it made 28 % of the pictures worse; now it is 11 %, and it wins 3.7
-  points of 100 on average instead of 0.9. Uranus and Neptune gain most: it used to make them too dark. On Jupiter it mostly leaves
-  the picture as it is, because the program's own settings are good there.
+  detail. Tried on maps of spacecraft and of the Hubble telescope, it made 28 % of the pictures worse; now it is 6 %. It helps most on
+  the Moon and on Saturn. Small planets in much blur, such as most Uranus and Neptune, it leaves as they are, because the program's
+  own settings are better there.
 - **Ask the AI leaves more alone.** **Sharpness** stays on Saturn and the Moon, and **Blur** on Mars, Uranus and Neptune: there the
   program's own values are better. Everywhere else, a blur that it does not want to move now stays on **Auto**: until now it was rounded, and
-  that alone could change the picture a little.
+  that alone could change the picture a little. When it moves nothing at all, the picture stays as it is to the last digit.
 - **Ask the AI no longer raises the Black point too far.** It stays below half the brightness of the planet's edge, or of the darkest
   ground on the Moon. Small planets keep their size, and a picture of the Moon that has real black shadow is not made darker.
-- **Ask the AI no longer burns out small planets.** A **White point** on **Auto** goes up when a place that got sharper would become
-  plain white. That helps Uranus and Neptune most.
+- **Ask the AI no longer burns out the brightest places.** A **White point** on **Auto** goes up when a place that got sharper would
+  become plain white.
+- **Uranus, Neptune and a distant Mars come out at their right size.** The program often did not find the edge of a planet that is only
+  a few times as wide as the blur, and left it as a large pale blob, or drew coloured rings into it. Now it reads the blur from
+  the edge there too. On simulated pictures of planets less than 24 px wide that brings 17 points of 100 on average. Larger planets stay as
+  they were.
 - **Small, very blurred planets**, such as Uranus or a thin Mercury in poor air, could get a blur of nearly 100 px, which spoiled the
   picture. Now they are finished like the others.
 - **A very blurred planet** could stop the sharpening with an error. Now it is finished like the others.

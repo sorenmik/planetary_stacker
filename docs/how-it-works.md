@@ -217,6 +217,15 @@ December 2022 the blur came down from 4.1 to 3.3 pixels. Before, the detail of 0
 next to the coarse detail, as in Damian Peach's picture of the same side; now it is as strong as there. On 13 simulated
 recordings nothing got worse.
 
+On Uranus, Neptune or a distant Mars the whole planet is often only a few times as wide as the blur, and nothing but the edge can
+tell how wide the blur is. Until January 2027 the program often did not find the edge of such a planet. It then took a blur of
+1 or 2 pixels where it was 5 to 9, and the planet stayed a pale blob, up to twice too large. Now it looks for the edge further
+in and further out, and knows how dark the sky has to be many widths away from a small planet. There is a risk: many edges look
+the same when they are so blurred, and the one that fits best by chance can have a dark middle or a coloured ring. So on a
+small planet the edge may only be what the edges of large ones were found to be. Measured on 250 simulated pictures of planets
+less than 24 pixels wide, made from maps of the real surfaces: 81 points of 100 on average instead of 64. Before, 67 of
+them had less than 50 points, now 9. One in seven lost more than half a point.
+
 A piece of the Moon has no such edge. When the recording says how good the seeing was, the program uses that. Planetary Imager
 writes it down when it has measured it. Otherwise only the fading of the detail is left, and then the program has to know how
 fast the detail would fade without any blur. The Moon, with its craters and shadows, has more fine detail than a planet. When
@@ -480,23 +489,28 @@ a wider blur, and sharpened too much. Now the strength of every size was measure
 lessons have a ground of their own. The maps themselves are in no lesson, so they can be the exam.
 
 This is how it does on real ground: simulated recordings of maps that the Hubble telescope and spacecraft have made, all of them
-with telescopes, air and cameras that it has never seen. Points are of 100, "worse" is by more than half a point, and "before"
-is the AI as it was taught in December 2026.
+with telescopes, air and cameras that it has never seen. Points are of 100, against the recipe's own settings. "Better" and
+"worse" are by more than half a point.
 
-| Real ground | Stacks | Points won on average | Got worse | Worst |
-|---|---|---|---|---|
-| Mercury | 127 | 2.4 (before: 1.4) | 14 % (before: 19 %) | −8.9 (before: −7.3) |
-| Venus | 144 | 1.0 (before: 0.7) | 12 % (before: 17 %) | −7.2 (before: −5.1) |
-| Mars | 140 | 1.0 (before: 0.1) | 5 % (before: 26 %) | −33.0 (before: −34.0) |
-| Jupiter | 144 | 0.5 (before: 0.3) | 2 % (before: 8 %) | −1.0 (before: −1.2) |
-| Saturn | 144 | 1.8 (before: 1.2) | 11 % (before: 15 %) | −4.7 (before: −14.1) |
-| Uranus | 143 | 3.8 (before: −4.1) | 20 % (before: 69 %) | −24.9 (before: −26.4) |
-| Neptune | 144 | 15.0 (before: 4.1) | 8 % (before: 42 %) | −9.2 (before: −33.7) |
-| The Moon | 141 | 3.7 (before: 3.5) | 16 % (before: 23 %) | −9.7 (before: −22.0) |
-| All | 1,127 | 3.7 (before: 0.9) | 11 % (before: 28 %) | −33.0 (before: −34.0) |
+| Real ground | Stacks | Points won on average | Got better | Got worse | Worst |
+|---|---|---|---|---|---|
+| Mercury | 127 | 1.7 | 17 % | 2 % | −3.7 |
+| Venus | 144 | 0.9 | 23 % | 13 % | −7.2 |
+| Mars | 140 | 0.1 | 3 % | 1 % | −0.8 |
+| Jupiter | 144 | 0.5 | 28 % | 2 % | −0.8 |
+| Saturn | 144 | 1.4 | 41 % | 10 % | −3.9 |
+| Uranus | 143 | 0.0 | 0 % | 0 % | 0.0 |
+| Neptune | 144 | 0.0 | 0 % | 0 % | 0.0 |
+| The Moon | 141 | 3.7 | 67 % | 16 % | −9.7 |
+| All | 1,127 | 1.0 | 22 % | 6 % | −9.7 |
 
-Of all these pictures 40 % get better and 49 % stay as they are. Look at the result, and press **Undo** when you like the recipe
-better.
+The AI as it was taught in December 2026 made 28 % of these pictures worse. Look at the result, and press **Undo** when you
+like the recipe better.
+
+A planet whose radius is less than six times the width of its blur it leaves alone, and says so. That is nearly every Uranus
+and Neptune, and every second planet in this table. Until January 2027 it won much there, up to 15 points on Neptune, but only
+because the recipe's pictures of small planets were poor. Now the program reads their blur from the edge, and there is nothing
+left to win: with its steps 14 % of all pictures got worse, without them 6 %.
 
 It leaves **Sharpness** alone on Saturn and the Moon, and **Blur** on Mars, Uranus and Neptune. There it lost more than it won
 with them. That was chosen on one half of the recordings and holds on the other. Uranus and Neptune did badly before because of a
@@ -504,19 +518,18 @@ mistake in their lessons: the truth that the AI learned from was sometimes too s
 it their edge, too dark.
 
 A white point that the program has found itself goes up when a place that got sharper would burn out. On large planets and the
-Moon that is 1 or 2 %, which nobody sees. On Neptune it is often a third, and brings 7 of the points in the table.
+Moon that is 1 or 2 %, which nobody sees.
 
 The Moon has networks of its own, those of December 2026. New ones, taught together with the planets, won as much on the maps,
 but made a real photograph so dark that ground beside the terminator was lost.
 
 The **Black point** never goes higher than half the brightness of the darkest place that belongs to the object: the lit edge of
 a planet, or the darkest ground on a piece of the Moon. Higher up it takes away the object and not the haze. Without this limit
-24 % of the pictures of Uranus got worse, 13 % of Neptune's and 21 % of the Moon's. Where a piece of the Moon has real black
-shadow, there is no haze left to take out, and black stays.
+21 % of the pictures of the Moon got worse. Where a piece of the Moon has real black shadow, there is no haze left to take out,
+and black stays.
 
 What still goes wrong: on the Moon the black point is still often a little too high, as a plain in even light looks like haze in
-the numbers that the AI gets. On planets less than about 24 px wide it is the sharpness. The AI adds much of it there. That helps
-where the recipe's picture is poor, and does harm where it was good already.
+the numbers that the AI gets. On Venus it now and then takes away too much sharpness.
 
 On the bench's own richer ground, as in the lessons of December 2026, it now wins less: 1.8 points instead of 2.5 on 288 stacks
 of 96 recordings, and 10 % get worse instead of 4 %. On 11 pictures of the test bench the average stays at 75.7 points; the AI of
@@ -596,6 +609,9 @@ Rest the pointer on a value on the **Quality** tab to read whether it was writte
   (Venus, Mars far from opposition), on Saturn when the glow is less than a fifth of the light, and in a picture without sky.
   There the glow can still pass for blur. If the picture is too sharp: move the slider to **Softer**, or type in the **Blur**
   of another recording of the same evening.
+* A hazy Mars of 30 to 60 pixels has a soft edge of its own, and a part of that can be taken for blur. In one simulated recording
+  the blur came out at 9.7 pixels where 6 gave the best picture, and that was too sharp. The same help: **Softer**, or a **Blur**
+  typed in.
 * In poor seeing the bench says that the moons beside the planet are further from the truth: 21 to 25 % against 5 to 9 %. Nearly
   all of that is the way of measuring. A moon's light is right to 1 to 4 % and its place to 0.05 arc seconds in any seeing. Its
   edge is drawn as soft as the planet's limb, which in poor seeing is about as soft as the telescope's own limit. The bench then

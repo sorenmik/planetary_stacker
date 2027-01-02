@@ -121,7 +121,12 @@ def find_outline(lum: np.ndarray, start: Outline | None = None, rounds: int = 3)
     found = _outline(lum, start, rounds, 90, N_ANGLES // 4)
     # when a tenth of the edge and more is far steeper than the rest (a large polar cap on Mars), the rest seems to be none.
     # Then the usual steepness is what counts, and most of the way round has to lie on the ellipse
-    return found if found is not None else _outline(lum, start, rounds, 50, N_ANGLES * 2 // 3)
+    if found is None:
+        found = _outline(lum, start, rounds, 50, N_ANGLES * 2 // 3)
+    if found is None and start is not None and start.radius < NEAR_DISK:
+        # (round a planet of a few pixels the start holds all of its blurred light, and can be twice too large)
+        found = _outline(lum, replace(start, radius=0.65 * start.radius), rounds, 90, N_ANGLES // 4)
+    return found
 
 
 def _outline(lum: np.ndarray, start: Outline | None, rounds: int, steep: float, enough: int) -> Outline | None:
@@ -196,6 +201,21 @@ def _hankel() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarra
     return rho_in, kap, rho_out, fwd, back
 
 
+NEAR_DISK = 60.0  # px: up to this radius the sky beside the disk is near in radii, and `_hankel_far` is used
+
+
+@lru_cache(maxsize=1)
+def _hankel_far() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The same for a small disk, from its middle to ten radii out: where the sky beside a planet of a few pixels is measured is
+    many of its radii away."""
+    rho_in = (np.arange(1000) + 0.5) / 1000
+    kap = (np.arange(1200) + 0.5) * 0.05
+    rho_out = np.concatenate([np.arange(0, 0.4, 0.01), np.arange(0.4, 1.6, 0.0025), np.arange(1.6, 3.0, 0.02), np.arange(3.0, 10.05, 0.1)])
+    fwd = (_j0(2 * math.pi * kap[:, None] * rho_in[None, :]) * rho_in[None, :] * (2 * math.pi / 1000)).astype(np.float32)
+    back = (_j0(2 * math.pi * rho_out[:, None] * kap[None, :]) * kap[None, :] * (2 * math.pi * 0.05)).astype(np.float32)
+    return rho_in, kap, rho_out, fwd, back
+
+
 def _side_light(rho: np.ndarray, mu: np.ndarray, cosine: np.ndarray | float, angle: float, q: float) -> np.ndarray:
     """How much brighter or darker a place of the disk is than with the Sun right behind us, when it shines from `angle`
     (radians) beside that; cosine: of the direction on the disk from the Sun's side to the place's. Minnaert's law is
@@ -228,18 +248,19 @@ def profile_model(x: np.ndarray, radius: float, q: float, blur: Blur, channel: i
         s = s * np.maximum(1 + side[1] * (1 - rho), 0.05)
         return [(s * (_side_light(rho, mu, c, side[0], q) - 1)).astype(s.dtype) for c in SIDES]
     if radius <= 400:
-        rho_in, kap, rho_out, fwd, back = _hankel()
+        rho_in, kap, rho_out, fwd, back = _hankel_far() if radius <= NEAR_DISK else _hankel()
+        kink = 2 * math.pi * (kap[1] - kap[0]) ** 2 / 24
         mu = np.sqrt(1 - rho_in * rho_in)
         otf = blur.otf((kap / radius).astype(np.float32), channel)
         out = []
         if side is not None:  # (the same as below for all rows at once)
             ft = fwd @ np.stack(rows(rho_in, mu, np.power(mu, q).astype(np.float32)), axis=1)
-            g = back @ (ft * otf[:, None]) - (2 * math.pi * 0.2 ** 2 / 24) * ft[0]
+            g = back @ (ft * otf[:, None]) - kink * ft[0]
             return np.array([np.interp(1 + x / radius, rho_out, g[:, i]) for i in range(g.shape[1])])
         for f in rows(rho_in, mu, np.power(mu, q).astype(np.float32)):
             ft = fwd @ f
-            # summing k * F(k) in steps of 0.2 from 0.1 on is off by a constant (the kink of |k| at 0): taken out
-            g = back @ (ft * otf) - (2 * math.pi * 0.2 ** 2 / 24) * float(ft[0])
+            # summing k * F(k) in steps, from half a step on, is off by a constant (the kink of |k| at 0): taken out
+            g = back @ (ft * otf) - kink * float(ft[0])
             out.append(np.interp(1 + x / radius, rho_out, g))
         return np.array(out)
     n, dx = 4096, 0.25
@@ -465,6 +486,14 @@ HALO_PART = 0.2  # the same where only a part of the limb is free (Saturn in its
 HALO_BETTER = 0.8  # times the misfit without a glow: only a fit that is so much better is taken
 HALO_DISK = 10.0  # times the blur's width: on a disk with a smaller radius no glow is taken
 GLOW_FROM = 1.2  # times the blur's width: from so far outside the limb on, the light there tells how much glow there is
+FARTHEST = 0.4  # of the radius: an edge fitted so far from the outline lies where the look at it ends, and is none (Saturn's rings taken
+# for a disk). On blurred planets of a few pixels it was 0.31 at most
+# On a disk that is small beside its blur many limbs look the same, and the one that fits best by chance can have a dark middle or
+# another size in each colour. There the limb may be only what the limbs of large planets were found to be (each: on a small disk, on
+# a large one):
+SMALL = (3.0, 6.0)  # the disk's radius in widths of the blur: small up to the first, large from the second on
+SLOPES = ((-0.35, 0.7), (-0.8, 3.0))  # how the brightness changes towards the middle (see `profile_model`)
+APART = ((0.2, 0.35, 0.015), (1.0, 4.0, 0.15))  # how far one colour can be from all together: darkening, slope, size (of the radius)
 SHAPES = (0.8, 2.0)  # of the blur's wings: from wide ones (haze, a stack of sharp and less sharp frames) to a Gaussian's
 
 
@@ -485,9 +514,15 @@ def _glow_rows(radius: float, q: float, blur: Blur, channel: int, reach: tuple[f
     return sigmas, at, np.array(rows), GLOW_FROM * wide
 
 
+def _between(small: tuple, large: tuple, blurs: float) -> tuple:
+    """What holds on a disk with a radius of so many blurs, from what holds on a small one and on a large one (see `SMALL`)."""
+    return tuple(float(np.interp(blurs, SMALL, v)) for v in zip(small, large))
+
+
 def _fit_profile(x: np.ndarray, target: np.ndarray, wx: np.ndarray, radius: float, blur: Blur, channel: int, q: float,
                  dr: float = 0.0, sky_at: float | None = None,
-                 glow: tuple | None = None) -> tuple[np.ndarray, float, float, float, np.ndarray]:
+                 glow: tuple | None = None,
+                 slopes: tuple[float, float] | None = None) -> tuple[np.ndarray, float, float, float, np.ndarray]:
     """The model profile with the best brightness and slope: (profile, brightness, slope, light lost with the sky's level,
     brightness of each part of the glow).
 
@@ -505,10 +540,16 @@ def _fit_profile(x: np.ndarray, target: np.ndarray, wx: np.ndarray, radius: floa
     if sky_at is not None:
         b, there = b[:, :-1] - b[:, -1:], b[:, -1]
 
+    least, most = slopes or _between(*SLOPES, radius / max(blur.seeing, 1e-3))
+
     def disk(of: np.ndarray) -> tuple[float, float]:
         sol, *_ = np.linalg.lstsq((b * wx).T, of * wx, rcond=None)
         amp = float(sol[0]) if abs(sol[0]) > 1e-12 else 1e-12
-        return amp, float(np.clip(sol[1] / amp, -0.8, 3.0))
+        slope = float(np.clip(sol[1] / amp, least, most))
+        if slope != sol[1] / amp and least > SLOPES[1][0]:  # (held back: the brightness that goes with this slope)
+            m = (b[0] + slope * b[1]) * wx
+            amp = float(m @ (of * wx)) / max(float(m @ m), 1e-20) or 1e-12
+        return amp, slope
 
     amp, slope = disk(target)
     parts, lost = np.zeros(0), 0.0
@@ -625,7 +666,9 @@ def sharp_limb(lum: np.ndarray, outline: Outline, seeing: float) -> np.ndarray:
     lit from the front that differs by a third at most from one direction to another (dark belts), at the edge of night it is
     wider by six tenths and more. seeing: of the blur, px."""
     r = outline.radius * math.sqrt(outline.ratio)
-    x = np.arange(-min(0.45 * r, 60.0), min(0.5 * r, 40.0), STEP)
+    # (as far in as the brightness beside the edge is looked for: on a small, blurred disk that is most of the way to its middle)
+    reach_in = max(min(0.45 * r, 60.0), min(3.0 * seeing + 2.0, r, 60.0))
+    x = np.arange(-reach_in, min(max(0.5 * r, 2.5 * seeing), 40.0), STEP)
     pol = unwrap(cv2.GaussianBlur(lum, (0, 0), 0.7), outline, x)
     n = N_ANGLES // 24
     pol = cv2.blur(np.concatenate([pol[-n:], pol, pol[:n]]), (1, 2 * n + 1))[n:-n]
@@ -633,6 +676,7 @@ def sharp_limb(lum: np.ndarray, outline: Outline, seeing: float) -> np.ndarray:
     at = np.argmax(np.where(np.abs(x) < max(2.5 * seeing, 5.0), fall, -np.inf), axis=1)
     rel = x[None, :] - x[at][:, None]
     inside = (rel < -seeing) & (rel > -2 * seeing - 2)  # just inside the edge: how bright it is there
+    inside[:, 0] |= ~inside.any(axis=1)  # (a disk no larger than its blur: in its middle)
     top = (pol * inside).sum(axis=1) / np.maximum(inside.sum(axis=1), 1)
     steep = fall[np.arange(N_ANGLES), at]
     ok = (steep > 0) & (top > 0.3 * np.percentile(top, 80))
@@ -824,7 +868,7 @@ def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = Tr
                 # (this fit took the side that fades out for a limb further in: there the fit with that light starts from)
                 _, w, moved = max(like, key=lambda v: v[0])
                 side = w, shift - _slow_round(moved, wgt)
-        return (best, q, see, shp), shift, wgt, left, (halo, mix), rough, side
+        return (best, q, see, shp), shift, wgt, left, (halo, mix), rough, side, slope
 
     plain = fitted(False)
     if plain is None:
@@ -835,7 +879,7 @@ def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = Tr
         beside = fitted(False, plain[6][0], (plain[0][0], plain[6][1]))
         if beside is not None and beside[5] < 1.05 * plain[5]:
             plain, way = beside, plain[6][0]
-    (best, q, see, shp), shift, wgt, left, *_ = plain
+    (best, q, see, shp), shift, wgt, left, *_, slope_all = plain
     # thin cloud, dew and dust spread a part of the light far around the planet. Fitted as blur, that glow makes the blur come
     # out up to twice too wide, and a little of it a quarter too narrow (the wings take it, and the middle gets thin). So the
     # limb is fitted once more with a glow beside the blur, and where there is glow and that fits clearly better, it counts.
@@ -845,8 +889,10 @@ def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = Tr
     if hazy is not None and hazy[4][0] > (HALO_LEAST if use is None else HALO_PART) and hazy[3] < HALO_BETTER * left:
         # (on a disk that is small beside its blur the two cannot be told apart)
         if R > HALO_DISK * replace(base, seeing=hazy[0][2], shape=hazy[0][3]).fwhm(0 if nc == 1 else 1):
-            (best, q, see, shp), shift, wgt, left, (halo, mix), *_ = hazy
+            (best, q, see, shp), shift, wgt, left, (halo, mix), *_, slope_all = hazy
             base = replace(base, halo=min(halo, 0.9), halo_px=max(sg for _, sg in mix), halo_mix=mix)
+    if abs(best[0]) > FARTHEST * R:
+        return None
     blur = replace(base, seeing=see, shape=shp, source="limb")
     o_fit = replace(o, radius=o.radius * (1 + best[0] / R))
     R2 = o_fit.radius * math.sqrt(o_fit.ratio)
@@ -855,6 +901,7 @@ def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = Tr
     there = in_frame(mxs, mys)
     wx = near_limb(see) * along(there, there, wgt)[1]
     qs, sees, amps, slopes, grows, losses = [], [], [], [], [], []
+    room_q, room_slope, room_size = _between(*APART, R2 / blur.fwhm(0 if nc == 1 else 1))
     ends = np.ones(N_ANGLES)
     if phased:  # the model's limb ends some degrees past the last direction that has one
         t = np.nonzero(use)[0]
@@ -863,23 +910,28 @@ def fit_limb(img: np.ndarray, outline: Outline, base: Blur, fit_shape: bool = Tr
     for c in range(nc):
         pol = cv2.remap(np.ascontiguousarray(chans[..., c]), mxs, mys, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         mean = along(pol, there, wgt)[0]
-        qc, sc, dr = q, see, 0.0
+        qc, sc, dr, among = q, see, 0.0, None
         if way is not None:  # (the light from the side as all colours together have it; each colour's own follows below)
             m, amp, slope, *_ = _fit_profile(x, mean, wx, R2, blur, c, q, 0.0, sky_at)
             lit = amp * from_side(way, profile_model(x, R2, q, blur, c, (sun[0], slope)))
             near = np.abs(x) < max(2.5 * see, 4.0)
             mean = along(pol - each_way(pol[:, near], (m + lit)[:, near])[0][:, None] * lit, there, wgt)[0]
         if nc > 1:
-            far = 0.15 * R2
+            far = room_size * R2
+            among = (max(slope_all - room_slope, SLOPES[1][0]), min(slope_all + room_slope, SLOPES[1][1]))
+
+            def near_all(v: float) -> float:
+                return min(max(v, q - room_q), q + room_q)
 
             def cost_c(p, mean=mean, c=c):
                 qq, ss, _ = _clip_params(p[0], p[1], shp)
-                mm = _fit_profile(x, mean, wx, R2, replace(blur, seeing=ss), c, qq, float(np.clip(p[2], -far, far)), sky_at)[0]
+                mm = _fit_profile(x, mean, wx, R2, replace(blur, seeing=ss), c, near_all(qq), float(np.clip(p[2], -far, far)), sky_at,
+                                  slopes=among)[0]
                 return float(np.mean((wx * (mm - mean)) ** 2)) + 10 * (max(0, -p[0]) + max(0, p[0] - 1.0))
             pc, _ = nelder_mead(cost_c, [q, see, 0.0], [0.1, 0.2 * see, 0.5], iters=80, tol=1e-7)
             qc, sc, _ = _clip_params(pc[0], pc[1], shp)
-            dr = float(np.clip(pc[2], -far, far))
-        m, amp, slope, lost, _ = _fit_profile(x, mean, wx, R2, replace(blur, seeing=sc), c, qc, dr, sky_at)
+            qc, dr = near_all(qc), float(np.clip(pc[2], -far, far))
+        m, amp, slope, lost, _ = _fit_profile(x, mean, wx, R2, replace(blur, seeing=sc), c, qc, dr, sky_at, slopes=among)
         grows.append(dr)
         losses.append(lost)
         near = np.abs(x - dr) < max(2.5 * sc, 4.0)
